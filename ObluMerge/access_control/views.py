@@ -98,6 +98,10 @@ def get_allowed_apps_for_user(user, effective_perms):
     if has_incentives:
         apps.append({"id": "incentives", "label": "Incentives", "icon": "trophy"})
 
+    # 7. Calls & Tracking (All authenticated users: self for employees, team/all for managers/admins)
+    if user.is_authenticated:
+        apps.append({"id": "calls", "label": "Calls", "icon": "call"})
+
     return apps
 
 
