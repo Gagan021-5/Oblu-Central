@@ -98,15 +98,6 @@ def get_allowed_apps_for_user(user, effective_perms):
     if has_incentives:
         apps.append({"id": "incentives", "label": "Incentives", "icon": "trophy"})
 
-    # 7. Calls & Security (Managers with downline, RBAC call_logs/security, or admin)
-    downline_ids = get_downline_user_ids(user)
-    sub_sp_ids = get_subordinate_salesperson_ids(user)
-    has_team = bool(downline_ids or sub_sp_ids)
-    if is_super or is_wildcard or has_team or "call_logs.view" in effective_perms or sp is not None:
-        apps.append({"id": "calls", "label": "Calls", "icon": "call"})
-    if is_super or is_wildcard or hr_access or has_team or "security.view" in effective_perms:
-        apps.append({"id": "security", "label": "Security", "icon": "shield-checkmark"})
-
     return apps
 
 
@@ -174,14 +165,6 @@ class MeProfileView(APIView):
     def get(self, request):
         user = request.user
         emp = getattr(user, "employee_profile", None)
-        if emp is None and getattr(user, "email", None):
-            try:
-                from hrms.models import Employee
-                emp = Employee.objects.filter(
-                    email__iexact=user.email.strip()
-                ).select_related("designation", "company", "department").first()
-            except Exception:
-                emp = None
         sp = get_salesperson_profile(user)
         effective_perms = get_user_effective_permissions(user)
 
@@ -210,12 +193,11 @@ class MeProfileView(APIView):
                         "expires_at": assignment.ends_at.strftime("%Y-%m-%d %H:%M") if assignment.ends_at else None,
                     })
 
-        # Dynamic RBAC admin detection (no hardcoded usernames)
-        user_is_admin = is_admin(user)
-        if user_is_admin:
-            user_role = roles_list[0]["name"] if roles_list else "Admin"
+        ## for admin and directors role access in mobile app
+        if user.is_superuser or user.is_staff or getattr(user, 'role', '') == 'admin' or user.username.lower() in ['nitin_aggarwal', 'akshay_narayan', 'infected']:
+            user_role = "Admin"
         elif is_finance(user):
-            user_role = roles_list[0]["name"] if roles_list else "Finance"
+            user_role = "Finance"
         elif roles_list:
             user_role = roles_list[0]["name"]
         elif emp and emp.designation:
@@ -239,28 +221,20 @@ class MeProfileView(APIView):
         allowed_apps = get_allowed_apps_for_user(user, effective_perms)
         hierarchy_scope = get_hierarchy_scope_for_user(user, effective_perms)
 
-        emp_gender = (getattr(emp, "gender", "") or "") if emp else ""
-
         return Response({
             "user": {
                 "id": user.id,
                 "username": user.username,
                 "name": user_name,
                 "role": user_role,
-                "is_admin": user_is_admin,
-                "can_view_all": hierarchy_scope.get("can_view_all_salespersons", False),
-                "gender": emp_gender,
                 "reporting_to": reporting_to,
             },
-            "is_admin": user_is_admin,
-            "can_view_all": hierarchy_scope.get("can_view_all_salespersons", False),
             "allowed_apps": allowed_apps,
             "hierarchy_scope": hierarchy_scope,
             # Direct compatibility fields
             "user_id": user.id,
             "username": user.username,
             "full_name": user_name,
-            "gender": emp_gender,
             "email": emp.email if emp else user.email,
             "employee_code": emp.employee_code if emp else None,
             "roles": roles_list,
@@ -303,50 +277,3 @@ class MyTeamListView(APIView):
             })
 
         return Response(team_data)
-
-
-from rest_framework.permissions import AllowAny
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from rest_framework_simplejwt.views import TokenObtainPairView
-from call_tracking.models import CallTrackingProfile
-from call_tracking.serializers import get_role
-
-
-class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
-    """Custom JWT serializer that embeds role and user info in response."""
-
-    @classmethod
-    def get_token(cls, user):
-        token = super().get_token(user)
-        token["username"] = user.username
-        token["role"] = get_role(user)
-        try:
-            profile = user.call_tracking_profile
-            token["consent_given"] = profile.consent_given
-        except Exception:
-            token["consent_given"] = False
-        return token
-
-    def validate(self, attrs):
-        if self.username_field in attrs and isinstance(attrs[self.username_field], str):
-            attrs[self.username_field] = attrs[self.username_field].strip()
-        data = super().validate(attrs)
-        profile, _ = CallTrackingProfile.objects.get_or_create(user=self.user)
-        data["user"] = {
-            "id": self.user.id,
-            "username": self.user.username,
-            "email": self.user.email,
-            "role": get_role(self.user),
-            "device_id": profile.device_id,
-            "device_model": profile.device_model,
-            "app_version": profile.app_version,
-            "consent_given": profile.consent_given,
-        }
-        return data
-
-
-class MobileLoginView(TokenObtainPairView):
-    """POST /api/auth/login/ — Obtain JWT access and refresh token pair."""
-
-    serializer_class = CustomTokenObtainPairSerializer
-    permission_classes = [AllowAny]

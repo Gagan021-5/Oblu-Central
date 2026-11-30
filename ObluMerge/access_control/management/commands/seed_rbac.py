@@ -3,6 +3,66 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from access_control.models import Role, Permission, RolePermission
 
+# Baseline self-service permissions granted to every employee in the company
+BASE_EMPLOYEE_PERMS = {
+    "employee.view_self": "self",
+    "employee.doc_upload": "self",
+    "attendance.punch": "self",
+    "attendance.view": "self",
+    "attendance.regularize_apply": "self",
+    "leave.apply": "self",
+    "leave.view": "self",
+    "payroll.view_payslip": "self",
+    "hiring.my_interviews": "self",
+    "policy.view": "all",
+    "notice.view": "all",
+    "asset.view_self": "self",
+}
+
+# Manager permissions (supervision over direct & indirect reports)
+MANAGER_TEAM_PERMS = {
+    "manager.dashboard": "team",
+    "employee.view": "team",
+    "attendance.view": "team",
+    "attendance.regularize_review": "team",
+    "leave.approve": "team",
+    "leave.view": "team",
+    "hiring.interview_feedback": "team",
+}
+
+# HR Administrator permissions (organization-wide)
+HR_ADMIN_PERMS = {
+    "org.manage": "all",
+    "employee.manage": "all",
+    "employee.view": "all",
+    "employee.enroll_face": "all",
+    "attendance.manage": "all",
+    "attendance.view": "all",
+    "attendance.kiosk": "all",
+    "attendance.live_track": "all",
+    "leave.manage": "all",
+    "leave.approve": "all",
+    "leave.view": "all",
+    "hiring.manage": "all",
+    "hiring.view": "all",
+    "payroll.view": "all",
+    "payroll.run": "all",
+    "policy.manage": "all",
+    "notice.manage": "all",
+    "asset.manage": "all",
+}
+
+# Payroll & Accounts Operations permissions
+PAYROLL_ACCOUNTS_PERMS = {
+    "payroll.manage": "all",
+    "payroll.view": "all",
+    "payroll.run": "all",
+    "payroll.payout": "all",
+    "payroll.salary_structure": "all",
+    "payroll.loans": "all",
+    "employee.bank_verify": "all",
+}
+
 ROLE_MATRIX = {
     # =========================================================================
     # 👑 Super Admin (Full Unrestricted System Access)
@@ -23,12 +83,27 @@ ROLE_MATRIX = {
             "stock.request": "all",
             "credit.overdue": "all",
             "inventory.view": "all",
+            "inventory.manage": "all",
+            "inventory.po_view": "all",
+            "inventory.po_manage": "all",
+            "inventory.analytics": "all",
             "product_price.view": "all",
             "product_tier.manage": "all",
             "analytics.view": "all",
             "customer.unassigned": "all",
+            # Incentive Calculator
+            "incentive.view_all": "all",
+            "incentive.manage_payout": "all",
+            "incentive.manage_config": "all",
+            # HRMS Global
+            **HR_ADMIN_PERMS,
+            **PAYROLL_ACCOUNTS_PERMS,
+            **MANAGER_TEAM_PERMS,
+            **BASE_EMPLOYEE_PERMS,
         }
     },
+
+
 
     # =========================================================================
     # 💼 Sales Head (Sales Leadership & Approval Authority)
@@ -47,6 +122,10 @@ ROLE_MATRIX = {
             "credit.overdue": "all",            # Approves overdue credit bypass
             "stock.request": "all",
             "product_price.view": "all",
+            "customer.unassigned": "all",
+            "incentive.view_all": "all",
+            **MANAGER_TEAM_PERMS,
+            **BASE_EMPLOYEE_PERMS,
         }
     },
 
@@ -58,30 +137,61 @@ ROLE_MATRIX = {
         "perms": {
             "customer.view_all": "all",
             "customer.view": "all",
+            "customer.unassigned": "all",
+            "customer.edit_credit": "all",
             "customer.edit": "all",
             "payment.view": "all",
             "proforma.create": "all",
             "proforma.view": "all",
             "stock.request": "all",
-            "inventory.view": "all",
             "product_price.view": "all",
+            "incentive.view_all": "all",
+            **MANAGER_TEAM_PERMS,
+            **BASE_EMPLOYEE_PERMS,
         }
     },
 
     # =========================================================================
     # 📊 Accounts & Operations (Finance, Dispatch Queue & Tier Slabs)
     # =========================================================================
-     "accounts_operations": {
-        "display_name": "Accounts & Operations",
+     "accounts": {
+        "display_name": "Accounts",
         "perms": {
-            "customer.view_all": "all",
-            "customer.view": "all",
-            "payment.view": "all",
+            "proforma.view": "all",
             "dispatch.queue": "all",
             "proforma.dispatch": "all",
             "stock.request": "all",
             "inventory.view": "all",
+            "inventory.manage": "all",
+            "inventory.po_view": "all",
+            "inventory.po_manage": "all",
+            "inventory.analytics": "all",
             "product_tier.manage": "all",
+            "incentive.view_all": "all",
+            "incentive.manage_payout": "all",
+            "incentive.manage_config": "all",
+            **PAYROLL_ACCOUNTS_PERMS,
+            **BASE_EMPLOYEE_PERMS,
+        }
+    },
+    "operations": {
+        "display_name": "Operations",
+        "perms": {
+            "proforma.view": "all",
+            "dispatch.queue": "all",
+            "proforma.dispatch": "all",
+            "stock.request": "all",
+            "inventory.view": "all",
+            "inventory.manage": "all",
+            "inventory.po_view": "all",
+            "inventory.po_manage": "all",
+            "inventory.analytics": "all",
+            "product_tier.manage": "all",
+            "incentive.view_all": "all",
+            "incentive.manage_payout": "all",
+            "incentive.manage_config": "all",
+            **PAYROLL_ACCOUNTS_PERMS,
+            **BASE_EMPLOYEE_PERMS,
         }
     },
 
@@ -93,6 +203,7 @@ ROLE_MATRIX = {
         "display_name": "Warehouse",
         "perms": {
             "proforma.dispatch": "all",
+            **BASE_EMPLOYEE_PERMS,
 
         }
     },
@@ -108,8 +219,10 @@ ROLE_MATRIX = {
             "payment.view": "team",
             "proforma.create": "team",
             "proforma.view": "team",
-            "stock.request": "team",
             "product_price.view": "all",
+            "incentive.view_team": "team",
+            **MANAGER_TEAM_PERMS,
+            **BASE_EMPLOYEE_PERMS,
         }
     },
 
@@ -124,8 +237,10 @@ ROLE_MATRIX = {
             "payment.view": "team",
             "proforma.create": "team",
             "proforma.view": "team",
-            "stock.request": "team",
             "product_price.view": "all",
+            "incentive.view_self": "self",
+            **MANAGER_TEAM_PERMS,
+            **BASE_EMPLOYEE_PERMS,
         }
     },
 
@@ -141,6 +256,8 @@ ROLE_MATRIX = {
             "proforma.view": "self",
             "stock.request": "self",
             "product_price.view": "all",
+            "incentive.view_self": "self",
+            **BASE_EMPLOYEE_PERMS,
         }
     },
 
@@ -148,9 +265,23 @@ ROLE_MATRIX = {
     # 👥 Human Resources
     # =========================================================================
     "hr": {
-        "display_name": "Human Resources",
+        "display_name": "HR Manager",
         "perms": {
-            "customer.view": "all",
+            **HR_ADMIN_PERMS,
+            **BASE_EMPLOYEE_PERMS,
+        }
+    },
+    "manager": {
+        "display_name": "Reporting Manager",
+        "perms": {
+            **MANAGER_TEAM_PERMS,
+            **BASE_EMPLOYEE_PERMS,
+        }
+    },
+    "employee": {
+        "display_name": "Employee",
+        "perms": {
+            **BASE_EMPLOYEE_PERMS,
         }
     },
 }

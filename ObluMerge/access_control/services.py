@@ -20,7 +20,33 @@ def get_user_effective_permissions(user):
     if user.is_superuser or is_admin(user):
         return {"*": {"all"}}
 
-    # 2. Fallback for accounts/finance users (ONLY their specific permissions, NO price approval, NO quotation)
+    # 2. Dynamic RBAC RoleAssignments take priority over legacy flags
+    emp = getattr(user, "employee_profile", None)
+    if emp is not None:
+        now = timezone.now()
+        active_assignments = RoleAssignment.objects.filter(
+            employee=emp,
+            is_active=True
+        ).filter(
+            Q(starts_at__isnull=True) | Q(starts_at__lte=now)
+        ).filter(
+            Q(ends_at__isnull=True) | Q(ends_at__gte=now)
+        )
+
+        role_ids = active_assignments.values_list("role_id", flat=True)
+        role_perms = RolePermission.objects.filter(
+            role_id__in=role_ids
+        ).select_related("permission")
+
+        perm_map = {}
+        for rp in role_perms:
+            key = rp.permission.permission_key
+            perm_map.setdefault(key, set()).add(rp.default_scope)
+
+        if perm_map:
+            return perm_map
+
+    # 3. Fallback for legacy accounts/finance users without dynamic RoleAssignments
     u_lower = user.username.lower()
     if getattr(user, "is_accountant", False) or u_lower in ["accounts", "accountant", "finance"]:
         return {
@@ -31,9 +57,10 @@ def get_user_effective_permissions(user):
             "product_price.view": {"all"},
             "stock.request": {"all"},
             "customer.view": {"all"},
+            "payment.view": {"all"},
         }
 
-    # 3. Fallback for warehouse user
+    # 4. Fallback for legacy warehouse user
     if "warehouse" in u_lower:
         return {
             "proforma.dispatch": {"all"},
@@ -41,55 +68,32 @@ def get_user_effective_permissions(user):
             "stock.request": {"all"},
         }
 
-    emp = getattr(user, "employee_profile", None)
-    if not emp:
-        # Check if user is a salesperson or sales leadership
-        sp = SalesPerson.objects.filter(user=user).first()
-        u_role = getattr(user, "role", "").lower()
-        if sp or any(r in u_role for r in ["sales", "head", "manager", "rsm", "asm", "rep"]) or u_lower in ["bhavya", "vibhuti", "vibhuti_panwar", "aman"]:
-            is_head = any(r in u_role for r in ["head", "director", "gm", "general manager", "business manager"]) or u_lower in ["bhavya", "vibhuti", "vibhuti_panwar"]
-            is_rsm_flag = any(r in u_role for r in ["rsm", "manager"]) or (sp and sp.team_members.exists())
-            sales_scope = "all" if is_head else "team" if is_rsm_flag else "self"
-            perm_dict = {
-                "proforma.view": {sales_scope},
-                "proforma.create": {sales_scope},
-                "customer.view": {sales_scope},
-                "customer.manage": {sales_scope},
-                "lead.view": {sales_scope},
-                "stock.request": {sales_scope},
-                "product_price.view": {"all"},
-                "incentive.view_self": {"self"},
-            }
-            if is_head:
-                perm_dict["incentive.view_all"] = {"all"}
-                perm_dict["incentive.view_team"] = {"all"}
-            elif is_rsm_flag:
-                perm_dict["incentive.view_team"] = {"team"}
-            return perm_dict
-        return {}
+    # 5. Fallback for legacy salesperson/sales leadership without dynamic RoleAssignments
+    sp = SalesPerson.objects.filter(user=user).first()
+    u_role = getattr(user, "role", "").lower()
+    if sp or any(r in u_role for r in ["sales", "head", "manager", "rsm", "asm", "rep"]) or u_lower in ["bhavya", "vibhuti", "vibhuti_panwar", "aman"]:
+        is_head = any(r in u_role for r in ["head", "director", "gm", "general manager", "business manager"]) or u_lower in ["bhavya", "vibhuti", "vibhuti_panwar"]
+        is_rsm_flag = any(r in u_role for r in ["rsm", "manager"]) or (sp and sp.team_members.exists())
+        sales_scope = "all" if is_head else "team" if is_rsm_flag else "self"
+        perm_dict = {
+            "proforma.view": {sales_scope},
+            "proforma.create": {sales_scope},
+            "customer.view": {sales_scope},
+            "customer.manage": {sales_scope},
+            "lead.view": {sales_scope},
+            "stock.request": {sales_scope},
+            "product_price.view": {"all"},
+            "payment.view": {sales_scope},
+            "incentive.view_self": {"self"},
+        }
+        if is_head:
+            perm_dict["incentive.view_all"] = {"all"}
+            perm_dict["incentive.view_team"] = {"all"}
+        elif is_rsm_flag:
+            perm_dict["incentive.view_team"] = {"team"}
+        return perm_dict
 
-    now = timezone.now()
-    active_assignments = RoleAssignment.objects.filter(
-        employee=emp,
-        is_active=True
-    ).filter(
-        Q(starts_at__isnull=True) | Q(starts_at__lte=now)
-    ).filter(
-        Q(ends_at__isnull=True) | Q(ends_at__gte=now)
-    )
-
-    role_ids = active_assignments.values_list("role_id", flat=True)
-
-    role_perms = RolePermission.objects.filter(
-        role_id__in=role_ids
-    ).select_related("permission")
-
-    perm_map = {}
-    for rp in role_perms:
-        key = rp.permission.permission_key
-        perm_map.setdefault(key, set()).add(rp.default_scope)
-
-    return perm_map
+    return {}
 
 
 def get_object_owner_user_id(obj):
