@@ -2,7 +2,6 @@
  * Oblu Employee Device Status Screen
  * High-performance, flicker-free connection hub with dedicated Light and Dark/Black theme modes.
  */
-
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
@@ -156,7 +155,7 @@ export default function StatusScreen() {
     (async () => {
       const granted = await checkPermissionReadOnly();
       await refreshStats();
-      registerBackgroundSync().catch(() => {});
+      registerBackgroundSync().catch(() => { });
       if (granted) {
         await performSync();
       }
@@ -261,97 +260,96 @@ export default function StatusScreen() {
           />
         }
       >
-      {/* Header */}
-      <View style={styles.topRow}>
-        <View style={styles.userHeaderLeft}>
-          <TouchableOpacity
-            style={[
-              styles.backNavBtn,
-              {
-                backgroundColor: isDark ? "#121F1B" : "#FFFFFF",
-                borderColor: isDark ? "#294039" : "#D8E0DC",
-              },
-            ]}
-            onPress={() => {
-              if (router.canGoBack()) {
-                router.back();
-              } else {
-                const isAdmin = (user?.role || "").toLowerCase().includes("admin");
-                router.replace(isAdmin ? "/(admin)/users" : "/(employee)");
-              }
-            }}
-            activeOpacity={0.7}
-          >
-            <Ionicons
-              name="arrow-back"
-              size={18}
-              color={isDark ? "#F1F7F4" : "#101513"}
-            />
-          </TouchableOpacity>
-          <View style={styles.headerInfo}>
-            <Text
-              style={[styles.greetingTitle, { color: colors.textPrimary }]}
-              numberOfLines={1}
+        {/* Header */}
+        <View style={styles.topRow}>
+          <View style={styles.userHeaderLeft}>
+            <TouchableOpacity
+              style={[
+                styles.backNavBtn,
+                {
+                  backgroundColor: isDark ? "#121F1B" : "#FFFFFF",
+                  borderColor: isDark ? "#294039" : "#D8E0DC",
+                },
+              ]}
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  const isAdmin = (user?.role || "").toLowerCase().includes("admin");
+                  router.replace(isAdmin ? "/(admin)/users" : "/(employee)");
+                }
+              }}
+              activeOpacity={0.7}
             >
-              Hello, {user?.username ?? "Team Member"}
-            </Text>
-            <View style={styles.appStatusPill}>
-              <View style={[styles.statusDotLive, { backgroundColor: colors.emerald }]} />
-              <Text style={[styles.greetingSubtitle, { color: colors.primary }]}>
-                Oblu Sync Active
+              <Ionicons
+                name="arrow-back"
+                size={18}
+                color={isDark ? "#F1F7F4" : "#101513"}
+              />
+            </TouchableOpacity>
+            <View style={styles.headerInfo}>
+              <Text
+                style={[styles.greetingTitle, { color: colors.textPrimary }]}
+                numberOfLines={1}
+              >
+                Hello, {user?.username ?? "Team Member"}
               </Text>
+              <View style={styles.appStatusPill}>
+                <View style={[styles.statusDotLive, { backgroundColor: colors.emerald }]} />
+                <Text style={[styles.greetingSubtitle, { color: colors.primary }]}>
+                  Oblu Sync Active
+                </Text>
+              </View>
             </View>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <SubAppHomeButton size={38} />
+            {/* Top Right Appearance / Theme Mode Toggle */}
+            <TouchableOpacity
+              style={[
+                styles.actionButton,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorder,
+                },
+              ]}
+              onPress={() => setMode(isDark ? "light" : "dark")}
+              activeOpacity={0.75}
+              accessibilityLabel="Toggle Dark / Light Theme"
+            >
+              <Ionicons
+                name={isDark ? "sunny-outline" : "moon-outline"}
+                size={18}
+                color={isDark ? "#35D6A0" : "#00A879"}
+              />
+            </TouchableOpacity>
+
+            {/* Profile Avatar Button (Navigates to profile where employee details and sign out are located) */}
+            <TouchableOpacity
+              style={[
+                styles.avatarButton,
+                {
+                  backgroundColor: isDark ? "#1B2B25" : "#00A879",
+                  borderColor: isDark ? "#35D6A0" : "rgba(0, 168, 121, 0.3)",
+                },
+              ]}
+              onPress={() => router.push("/(employee)/profile" as any)}
+              activeOpacity={0.8}
+              accessibilityLabel="View Profile"
+            >
+              <Text
+                style={[
+                  styles.avatarText,
+                  { color: isDark ? "#35D6A0" : "#FFFFFF" },
+                ]}
+              >
+                {avatarInitials}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <SubAppHomeButton size={38} />
-          {/* Top Right Appearance / Theme Mode Toggle */}
-          <TouchableOpacity
-            style={[
-              styles.actionButton,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.cardBorder,
-              },
-            ]}
-            onPress={() => setMode(isDark ? "light" : "dark")}
-            activeOpacity={0.75}
-            accessibilityLabel="Toggle Dark / Light Theme"
-          >
-            <Ionicons
-              name={isDark ? "sunny-outline" : "moon-outline"}
-              size={18}
-              color={isDark ? "#35D6A0" : "#00A879"}
-            />
-          </TouchableOpacity>
-
-          {/* Profile Avatar Button (Navigates to profile where employee details and sign out are located) */}
-          <TouchableOpacity
-            style={[
-              styles.avatarButton,
-              {
-                backgroundColor: isDark ? "#1B2B25" : "#00A879",
-                borderColor: isDark ? "#35D6A0" : "rgba(0, 168, 121, 0.3)",
-              },
-            ]}
-            onPress={() => router.push("/(employee)/profile" as any)}
-            activeOpacity={0.8}
-            accessibilityLabel="View Profile"
-          >
-            <Text
-              style={[
-                styles.avatarText,
-                { color: isDark ? "#35D6A0" : "#FFFFFF" },
-              ]}
-            >
-              {avatarInitials}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {canViewTeamCalls && (
         <TouchableOpacity
           onPress={() => router.push("/(admin)/call-logs" as any)}
           activeOpacity={0.8}
@@ -378,36 +376,55 @@ export default function StatusScreen() {
                 justifyContent: "center",
               }}
             >
-              <Ionicons name="people-outline" size={20} color="#FFFFFF" />
+              <Ionicons name={canViewTeamCalls ? "people-outline" : "call-outline"} size={20} color="#FFFFFF" />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: Typography.bold, fontSize: 14, color: colors.textPrimary }}>
-                Team Call Logs & Recordings
+                {canViewTeamCalls ? "Team Call Logs & Recordings" : "My Call Logs & Recordings"}
               </Text>
               <Text style={{ fontFamily: Typography.regular, fontSize: 12, color: colors.textSecondary }}>
-                View calls & recordings for your downline team
+                {canViewTeamCalls
+                  ? "View your own & downline team calls and recordings"
+                  : "View your synced call history & recordings"}
               </Text>
             </View>
           </View>
-          <Ionicons name="chevron-forward" size={18} color="#159A7C" />
-        </TouchableOpacity>
-      )}
+            <Ionicons name="chevron-forward" size={18} color="#159A7C" />
+          </TouchableOpacity>
 
-      {/* Primary Connection Status Card */}
-      <View
-        style={[
-          styles.heroCard,
-          {
-            backgroundColor: colors.card,
-            borderColor: colors.cardBorder,
-          },
-          Shadows.cardElevated,
-        ]}
-      >
-        <View style={styles.statusIconContainer}>
+        {/* Primary Connection Status Card */}
+        <View
+          style={[
+            styles.heroCard,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.cardBorder,
+            },
+            Shadows.cardElevated,
+          ]}
+        >
+          <View style={styles.statusIconContainer}>
+            <View
+              style={[
+                styles.statusIconBg,
+                {
+                  backgroundColor: permissionActive
+                    ? colors.emeraldLight
+                    : colors.amberLight,
+                },
+              ]}
+            >
+              <Ionicons
+                name={permissionActive ? "shield-checkmark" : "warning-outline"}
+                size={34}
+                color={permissionActive ? colors.emerald : colors.amber}
+              />
+            </View>
+          </View>
+
           <View
             style={[
-              styles.statusIconBg,
+              styles.statusBadge,
               {
                 backgroundColor: permissionActive
                   ? colors.emeraldLight
@@ -415,211 +432,193 @@ export default function StatusScreen() {
               },
             ]}
           >
-            <Ionicons
-              name={permissionActive ? "shield-checkmark" : "warning-outline"}
-              size={34}
-              color={permissionActive ? colors.emerald : colors.amber}
+            <View
+              style={[
+                styles.greenDot,
+                {
+                  backgroundColor: permissionActive ? colors.emerald : colors.amber,
+                },
+              ]}
             />
+            <Text
+              style={[
+                styles.statusBadgeText,
+                {
+                  color: permissionActive ? colors.emerald : colors.amber,
+                },
+              ]}
+            >
+              {permissionActive ? "CONNECTED & ACTIVE" : "PERMISSION REQUIRED"}
+            </Text>
           </View>
+
+          <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
+            Activity Sync
+          </Text>
+          <Text style={[styles.heroDescription, { color: colors.textSecondary }]}>
+            {permissionActive
+              ? "Your device is connected to the team workspace. New call logs are automatically captured and synced to the CRM."
+              : "Call log permission is required on this device to track business calls and sync with your team."}
+          </Text>
+
+          {/* Sync Now Button */}
+          <TouchableOpacity
+            style={[
+              styles.syncNowButton,
+              {
+                backgroundColor: colors.mintTintedSurface,
+                borderColor: colors.primaryBorder,
+              },
+            ]}
+            onPress={handleManualSync}
+            disabled={syncingNow}
+            activeOpacity={0.75}
+          >
+            {syncingNow ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <>
+                <Ionicons name="cloud-upload-outline" size={16} color={colors.primary} />
+                <Text style={[styles.syncNowText, { color: colors.primary }]}>
+                  Sync Activity Now
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* ── Status Diagnostics Card ──────────────────────────── */}
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
+            DEVICE & CONNECTION STATUS
+          </Text>
         </View>
 
         <View
           style={[
-            styles.statusBadge,
+            styles.detailsCard,
             {
-              backgroundColor: permissionActive
-                ? colors.emeraldLight
-                : colors.amberLight,
+              backgroundColor: colors.card,
+              borderColor: colors.cardBorder,
             },
+            Shadows.card,
           ]}
         >
-          <View
-            style={[
-              styles.greenDot,
-              {
-                backgroundColor: permissionActive ? colors.emerald : colors.amber,
-              },
-            ]}
-          />
-          <Text
-            style={[
-              styles.statusBadgeText,
-              {
-                color: permissionActive ? colors.emerald : colors.amber,
-              },
-            ]}
-          >
-            {permissionActive ? "CONNECTED & ACTIVE" : "PERMISSION REQUIRED"}
-          </Text>
-        </View>
-
-        <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
-          Activity Sync
-        </Text>
-        <Text style={[styles.heroDescription, { color: colors.textSecondary }]}>
-          {permissionActive
-            ? "Your device is connected to the team workspace. New call logs are automatically captured and synced to the CRM."
-            : "Call log permission is required on this device to track business calls and sync with your team."}
-        </Text>
-
-        {/* Sync Now Button */}
-        <TouchableOpacity
-          style={[
-            styles.syncNowButton,
-            {
-              backgroundColor: colors.mintTintedSurface,
-              borderColor: colors.primaryBorder,
-            },
-          ]}
-          onPress={handleManualSync}
-          disabled={syncingNow}
-          activeOpacity={0.75}
-        >
-          {syncingNow ? (
-            <ActivityIndicator size="small" color={colors.primary} />
-          ) : (
-            <>
-              <Ionicons name="cloud-upload-outline" size={16} color={colors.primary} />
-              <Text style={[styles.syncNowText, { color: colors.primary }]}>
-                Sync Activity Now
-              </Text>
-            </>
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* ── Status Diagnostics Card ──────────────────────────── */}
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
-          DEVICE & CONNECTION STATUS
-        </Text>
-      </View>
-
-      <View
-        style={[
-          styles.detailsCard,
-          {
-            backgroundColor: colors.card,
-            borderColor: colors.cardBorder,
-          },
-          Shadows.card,
-        ]}
-      >
-        {/* Sync Status Row */}
-        <View style={styles.detailRow}>
-          <View
-            style={[
-              styles.detailIconBg,
-              { backgroundColor: colors.primaryLight },
-            ]}
-          >
-            <Ionicons name="sync-outline" size={18} color={colors.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
-              Sync Channel
-            </Text>
-            <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
-              {refreshing ? "Refreshing..." : "Active (Background)"}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.statusTag,
-              { backgroundColor: colors.emeraldLight },
-            ]}
-          >
-            <Text style={[styles.statusTagText, { color: colors.emerald }]}>
-              Online
-            </Text>
-          </View>
-        </View>
-
-        <View style={[styles.divider, { backgroundColor: colors.borderLight }]} />
-
-        {/* Last Sync Time Row */}
-        <View style={styles.detailRow}>
-          <View
-            style={[
-              styles.detailIconBg,
-              { backgroundColor: colors.cyanLight },
-            ]}
-          >
-            <Ionicons name="time-outline" size={18} color={colors.cyan} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
-              Last Synchronized
-            </Text>
-            <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
-              {lastSync || "Just now"}
-            </Text>
-          </View>
-        </View>
-
-        <View style={[styles.divider, { backgroundColor: colors.borderLight }]} />
-
-        {/* Permission Row */}
-        <TouchableOpacity
-          style={styles.detailRow}
-          onPress={handlePermissionRequest}
-          activeOpacity={0.7}
-        >
-          <View
-            style={[
-              styles.detailIconBg,
-              {
-                backgroundColor: permissionActive
-                  ? colors.emeraldLight
-                  : colors.amberLight,
-              },
-            ]}
-          >
-            <Ionicons
-              name={
-                permissionActive
-                  ? "checkmark-circle-outline"
-                  : "alert-circle-outline"
-              }
-              size={18}
-              color={permissionActive ? colors.emerald : colors.amber}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
-              Call Log Permission
-            </Text>
-            <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
-              {permissionActive ? "Permission Granted" : "Permission Required"}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.statusTag,
-              {
-                backgroundColor: permissionActive
-                  ? colors.emeraldLight
-                  : colors.amberLight,
-              },
-            ]}
-          >
-            <Text
+          {/* Sync Status Row */}
+          <View style={styles.detailRow}>
+            <View
               style={[
-                styles.statusTagText,
-                { color: permissionActive ? colors.emerald : colors.amber },
+                styles.detailIconBg,
+                { backgroundColor: colors.primaryLight },
               ]}
             >
-              {permissionActive ? "Granted" : "Tap to Grant"}
-            </Text>
+              <Ionicons name="sync-outline" size={18} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
+                Sync Channel
+              </Text>
+              <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
+                {refreshing ? "Refreshing..." : "Active (Background)"}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.statusTag,
+                { backgroundColor: colors.emeraldLight },
+              ]}
+            >
+              <Text style={[styles.statusTagText, { color: colors.emerald }]}>
+                Online
+              </Text>
+            </View>
           </View>
-        </TouchableOpacity>
-      </View>
+
+          <View style={[styles.divider, { backgroundColor: colors.borderLight }]} />
+
+          {/* Last Sync Time Row */}
+          <View style={styles.detailRow}>
+            <View
+              style={[
+                styles.detailIconBg,
+                { backgroundColor: colors.cyanLight },
+              ]}
+            >
+              <Ionicons name="time-outline" size={18} color={colors.cyan} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
+                Last Synchronized
+              </Text>
+              <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
+                {lastSync || "Just now"}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: colors.borderLight }]} />
+
+          {/* Permission Row */}
+          <TouchableOpacity
+            style={styles.detailRow}
+            onPress={handlePermissionRequest}
+            activeOpacity={0.7}
+          >
+            <View
+              style={[
+                styles.detailIconBg,
+                {
+                  backgroundColor: permissionActive
+                    ? colors.emeraldLight
+                    : colors.amberLight,
+                },
+              ]}
+            >
+              <Ionicons
+                name={
+                  permissionActive
+                    ? "checkmark-circle-outline"
+                    : "alert-circle-outline"
+                }
+                size={18}
+                color={permissionActive ? colors.emerald : colors.amber}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
+                Call Log Permission
+              </Text>
+              <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
+                {permissionActive ? "Permission Granted" : "Permission Required"}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.statusTag,
+                {
+                  backgroundColor: permissionActive
+                    ? colors.emeraldLight
+                    : colors.amberLight,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusTagText,
+                  { color: permissionActive ? colors.emerald : colors.amber },
+                ]}
+              >
+                {permissionActive ? "Granted" : "Tap to Grant"}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
 
       {/* Persistent Floating Bottom Navigation Dock */}
       <FloatingTabBar />
 
-      
+
     </View>
   );
 }

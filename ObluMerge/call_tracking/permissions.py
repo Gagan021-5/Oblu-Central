@@ -25,19 +25,15 @@ class IsAdminRole(BasePermission):
 
 class CanAccessCallTracking(BasePermission):
     """
-    Allows access to admins, users with RBAC call_logs/security permissions,
-    and managers who have downline subordinates in the org hierarchy.
+    Allows any authenticated user to access call tracking endpoints;
+    queryset & object visibility is strictly scoped by `_get_visible_call_users`:
+      - Admins / org-wide `call_logs.view` -> all employees
+      - Hierarchical managers -> self + downline employees
+      - Regular employees -> self only
     """
 
-    message = "You do not have permission to access team call tracking."
+    message = "Authentication required to access call tracking."
 
     def has_permission(self, request, view):
-        user = request.user
-        if not user or not user.is_authenticated:
-            return False
-        if is_admin(user) or can(user, "call_logs.view") or can(user, "security.view"):
-            return True
-        if get_downline_user_ids(user) or get_subordinate_salesperson_ids(user):
-            return True
-        return False
+        return bool(request.user and request.user.is_authenticated)
 
