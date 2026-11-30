@@ -397,7 +397,7 @@ class AdminCallLogView(generics.ListAPIView):
         start_date = self.request.query_params.get("start_date")
         if start_date:
             try:
-                start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+                start_dt = timezone.make_aware(datetime.strptime(start_date.strip(), "%Y-%m-%d"))
                 queryset = queryset.filter(timestamp__gte=start_dt)
             except ValueError:
                 pass
@@ -405,8 +405,8 @@ class AdminCallLogView(generics.ListAPIView):
         end_date = self.request.query_params.get("end_date")
         if end_date:
             try:
-                end_dt = datetime.strptime(f"{end_date} 23:59:59", "%Y-%m-%d %H:%M:%S")
-                queryset = queryset.filter(timestamp__lte=end_dt)
+                end_dt = timezone.make_aware(datetime.strptime(end_date.strip(), "%Y-%m-%d")) + timedelta(days=1)
+                queryset = queryset.filter(timestamp__lt=end_dt)
             except ValueError:
                 pass
 
@@ -450,12 +450,33 @@ class AdminStatsView(APIView):
         total_calls = logs.count()
         total_duration = logs.aggregate(total=Sum("duration"))["total"] or 0
 
-        # Type breakdown
+        # Type breakdown (all-time)
         calls_by_type = {
             "incoming": logs.filter(call_type="incoming").count(),
             "outgoing": logs.filter(call_type="outgoing").count(),
             "missed": logs.filter(call_type="missed").count(),
         }
+
+        # Current-day (24h window: 12:00 AM to 11:59:59 PM local time) breakdown
+        local_now = timezone.localtime(timezone.now())
+        today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_end = today_start + timedelta(days=1)
+        today_logs = logs.filter(timestamp__gte=today_start, timestamp__lt=today_end)
+        today_counts = {
+            row["call_type"]: row["cnt"]
+            for row in today_logs.values("call_type").annotate(cnt=Count("id"))
+        }
+        today_calls_by_type = {
+            "incoming": today_counts.get("incoming", 0),
+            "outgoing": today_counts.get("outgoing", 0),
+            "missed": today_counts.get("missed", 0),
+        }
+        today_total_calls = (
+            today_calls_by_type["incoming"]
+            + today_calls_by_type["outgoing"]
+            + today_calls_by_type["missed"]
+        )
+        today_total_duration = today_logs.aggregate(total=Sum("duration"))["total"] or 0
 
         # Top 5 contacted numbers
         phone_counts = Counter(logs.values_list("phone_number", flat=True))
@@ -492,6 +513,9 @@ class AdminStatsView(APIView):
                 "total_calls": total_calls,
                 "total_duration": total_duration,
                 "calls_by_type": calls_by_type,
+                "today_total_calls": today_total_calls,
+                "today_total_duration": today_total_duration,
+                "today_calls_by_type": today_calls_by_type,
                 "top_numbers": top_numbers,
                 "daily_trend": daily_trend,
             },

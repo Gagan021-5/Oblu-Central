@@ -444,16 +444,17 @@ export default function CallLogsScreen() {
     };
   }, [stats]);
 
-  const incomingCalls = stats?.calls_by_type?.incoming || 0;
-  const outgoingCalls = stats?.calls_by_type?.outgoing || 0;
-  const missedCalls = stats?.calls_by_type?.missed || 0;
-  const totalStatsCalls = stats?.total_calls || (incomingCalls + outgoingCalls + missedCalls) || 1;
+  const incomingCalls = stats?.today_calls_by_type?.incoming || 0;
+  const outgoingCalls = stats?.today_calls_by_type?.outgoing || 0;
+  const missedCalls = stats?.today_calls_by_type?.missed || 0;
+  const todayTotal = stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls);
+  const totalStatsCalls = todayTotal || 1;
   const incomingPct = Math.round((incomingCalls / totalStatsCalls) * 100);
   const outgoingPct = Math.round((outgoingCalls / totalStatsCalls) * 100);
   const missedPct = Math.round((missedCalls / totalStatsCalls) * 100);
   const connectedCalls = incomingCalls + outgoingCalls;
-  const connectRatePct = stats?.total_calls
-    ? Math.round((connectedCalls / stats.total_calls) * 100)
+  const connectRatePct = todayTotal
+    ? Math.round((connectedCalls / todayTotal) * 100)
     : 0;
 
   const trendSummary = useMemo(() => {
@@ -508,6 +509,10 @@ export default function CallLogsScreen() {
     async (pageNum?: number, append?: boolean) => {
       const targetPage = pageNum ?? 1;
       const shouldAppend = Boolean(append);
+      if (!shouldAppend) {
+        setPage(1);
+        setLoading(true);
+      }
       try {
         const queryParams: Record<string, string> = {
           page: targetPage.toString(),
@@ -816,14 +821,14 @@ export default function CallLogsScreen() {
       {/* ── VIEW 1: TIMELINE WITH LIVE KPI STRIP ────────────────── */}
       {activeMainTab === "timeline" ? (
         <>
-          {/* ── Clickable KPI Filter Cards (Total, Incoming, Outgoing, Missed) ── */}
+          {/* ── Clickable KPI Filter Cards (Today's Total, Incoming, Outgoing, Missed — resets at 12:00 AM) ── */}
           <View style={styles.kpiStrip}>
             {(
               [
                 {
                   key: "all" as FilterType,
                   label: "TOTAL",
-                  value: stats?.total_calls ?? logs.length,
+                  value: stats?.today_total_calls ?? 0,
                   color: t.text,
                   activeBorder: t.primary,
                   activeBg: isDark ? "rgba(16, 185, 129, 0.14)" : "#ECFDF5",
@@ -832,7 +837,7 @@ export default function CallLogsScreen() {
                 {
                   key: "incoming" as FilterType,
                   label: "INCOMING",
-                  value: incomingCalls,
+                  value: stats?.today_calls_by_type?.incoming ?? 0,
                   color: t.primary,
                   activeBorder: t.primary,
                   activeBg: isDark ? "rgba(16, 185, 129, 0.14)" : "#ECFDF5",
@@ -841,7 +846,7 @@ export default function CallLogsScreen() {
                 {
                   key: "outgoing" as FilterType,
                   label: "OUTGOING",
-                  value: outgoingCalls,
+                  value: stats?.today_calls_by_type?.outgoing ?? 0,
                   color: isDark ? "#60A5FA" : "#2563EB",
                   activeBorder: isDark ? "#60A5FA" : "#2563EB",
                   activeBg: isDark ? "rgba(59, 130, 246, 0.16)" : "rgba(37, 99, 235, 0.08)",
@@ -850,7 +855,7 @@ export default function CallLogsScreen() {
                 {
                   key: "missed" as FilterType,
                   label: "MISSED",
-                  value: missedCalls,
+                  value: stats?.today_calls_by_type?.missed ?? 0,
                   color: t.danger || "#EF4444",
                   activeBorder: t.danger || "#EF4444",
                   activeBg: isDark ? "rgba(239, 68, 68, 0.16)" : "rgba(239, 68, 68, 0.08)",
@@ -1371,7 +1376,7 @@ export default function CallLogsScreen() {
                       { color: t.text, fontVariant: ["tabular-nums"] },
                     ]}
                   >
-                    {stats?.total_calls || 0}
+                    {stats?.today_total_calls || 0}
                   </Text>
                   <Text style={[styles.analyticsKpiLbl, { color: t.textSecondary }]}>
                     Total Calls
@@ -1409,7 +1414,7 @@ export default function CallLogsScreen() {
                       { color: t.text, fontVariant: ["tabular-nums"] },
                     ]}
                   >
-                    {formatDuration(stats?.total_duration || 0)}
+                    {formatDuration(stats?.today_total_duration || 0)}
                   </Text>
                   <Text style={[styles.analyticsKpiLbl, { color: t.textSecondary }]}>
                     Talk Time
@@ -1443,8 +1448,10 @@ export default function CallLogsScreen() {
                       { color: t.text, fontVariant: ["tabular-nums"] },
                     ]}
                   >
-                    {stats?.total_calls
-                      ? formatDuration(Math.round(stats.total_duration / stats.total_calls))
+                    {stats?.today_total_calls
+                      ? formatDuration(
+                          Math.round((stats?.today_total_duration || 0) / stats.today_total_calls)
+                        )
                       : "0s"}
                   </Text>
                   <Text style={[styles.analyticsKpiLbl, { color: t.textSecondary }]}>
@@ -2056,6 +2063,9 @@ export default function CallLogsScreen() {
                       onPress={() => {
                         setDateError("");
                         setDatePreset(preset.id);
+                        if (preset.id !== "custom") {
+                          setEmployeeModalVisible(false);
+                        }
                       }}
                       style={[
                         styles.modalFilterChip,
