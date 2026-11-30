@@ -26,6 +26,7 @@ import {
   Platform,
   NativeModules,
   useWindowDimensions,
+  Animated,
 } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -41,6 +42,7 @@ import { SearchBar } from "@/components/ui/SearchBar";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { SkeletonCardList, SkeletonBlock } from "@/components/ui/SkeletonCard";
 import { SubAppHomeButton } from "@/components/navigation/SubAppHomeButton";
+import { triggerSelectionHaptic } from "@/utils/haptics";
 
 interface CallLogItem {
   id: number;
@@ -329,8 +331,25 @@ export default function CallLogsScreen() {
     return () => clearTimeout(timer);
   }, [searchPhone]);
 
-  // Segmented Main Tab: Timeline vs Analytics
+  // Segmented Main Tab: Timeline vs Analytics (Swiggy/Zomato spring pill + crossfade)
   const [activeMainTab, setActiveMainTab] = useState<"timeline" | "analytics">("timeline");
+  const [segmentTrackWidth, setSegmentTrackWidth] = useState(0);
+  const tabAnim = useRef(new Animated.Value(0)).current;
+
+  const switchMainTab = useCallback(
+    (nextTab: "timeline" | "analytics") => {
+      if (nextTab === activeMainTab) return;
+      triggerSelectionHaptic();
+      setActiveMainTab(nextTab);
+      Animated.spring(tabAnim, {
+        toValue: nextTab === "analytics" ? 1 : 0,
+        friction: 8,
+        tension: 120,
+        useNativeDriver: true,
+      }).start();
+    },
+    [activeMainTab, tabAnim]
+  );
 
   // Analytics & Reports state
   const [selectedStatsUser, setSelectedStatsUser] = useState<string>(params.user_id || "all");
@@ -506,10 +525,10 @@ export default function CallLogsScreen() {
   }, [selectedCall]);
 
   const fetchLogs = useCallback(
-    async (pageNum?: number, append?: boolean) => {
+    async (pageNum?: number, append?: boolean, silent?: boolean) => {
       const targetPage = pageNum ?? 1;
       const shouldAppend = Boolean(append);
-      if (!shouldAppend) {
+      if (!shouldAppend && !silent) {
         setPage(1);
         setLoading(true);
       }
@@ -576,7 +595,7 @@ export default function CallLogsScreen() {
     if (activeMainTab !== "timeline") return;
     const interval = setInterval(() => {
       if (!loadingMoreRef.current) {
-        fetchLogs(1, false);
+        fetchLogs(1, false, true);
         fetchStats();
       }
     }, 15000);
@@ -596,7 +615,7 @@ export default function CallLogsScreen() {
     setRefreshing(true);
     setPage(1);
     loadingMoreRef.current = false;
-    fetchLogs(1, false);
+    fetchLogs(1, false, true);
     fetchStats();
   }, [fetchLogs, fetchStats]);
 
@@ -753,6 +772,7 @@ export default function CallLogsScreen() {
 
       {/* ── Segmented Navigation: Timeline vs Analytics & Reports ─ */}
       <View
+        onLayout={(e) => setSegmentTrackWidth(e.nativeEvent.layout.width)}
         style={[
           styles.segmentTrack,
           {
@@ -761,15 +781,31 @@ export default function CallLogsScreen() {
           },
         ]}
       >
+        {segmentTrackWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.segmentPill,
+              {
+                width: (segmentTrackWidth - 8) / 2,
+                backgroundColor: t.primary,
+                transform: [
+                  {
+                    translateX: tabAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, (segmentTrackWidth - 8) / 2],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        )}
+
         <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setActiveMainTab("timeline")}
-          style={[
-            styles.segmentBtn,
-            activeMainTab === "timeline"
-              ? { backgroundColor: t.primary }
-              : { backgroundColor: "transparent" },
-          ]}
+          activeOpacity={0.85}
+          onPress={() => switchMainTab("timeline")}
+          style={styles.segmentBtn}
         >
           <Ionicons
             name="list"
@@ -790,14 +826,9 @@ export default function CallLogsScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setActiveMainTab("analytics")}
-          style={[
-            styles.segmentBtn,
-            activeMainTab === "analytics"
-              ? { backgroundColor: t.primary }
-              : { backgroundColor: "transparent" },
-          ]}
+          activeOpacity={0.85}
+          onPress={() => switchMainTab("analytics")}
+          style={styles.segmentBtn}
         >
           <Ionicons
             name="pie-chart"
@@ -818,9 +849,23 @@ export default function CallLogsScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* ── VIEW 1: TIMELINE WITH LIVE KPI STRIP ────────────────── */}
-      {activeMainTab === "timeline" ? (
-        <>
+      <View style={{ flex: 1 }}>
+        {/* ── VIEW 1: TIMELINE WITH LIVE KPI STRIP ────────────────── */}
+        <Animated.View
+          pointerEvents={activeMainTab === "timeline" ? "auto" : "none"}
+          style={{
+            flex: 1,
+            opacity: tabAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+            transform: [
+              {
+                translateX: tabAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, -18],
+                }),
+              },
+            ],
+          }}
+        >
           {/* ── Clickable KPI Filter Cards (Today's Total, Incoming, Outgoing, Missed — resets at 12:00 AM) ── */}
           <View style={styles.kpiStrip}>
             {(
@@ -1265,9 +1310,28 @@ export default function CallLogsScreen() {
               }}
             />
           )}
-        </>
-      ) : (
-        /* ── VIEW 2: FULL ANALYTICS & REPORTS ─────────────────── */
+        </Animated.View>
+
+        {/* ── VIEW 2: FULL ANALYTICS & REPORTS ─────────────────── */}
+        <Animated.View
+          pointerEvents={activeMainTab === "analytics" ? "auto" : "none"}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            opacity: tabAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
+            transform: [
+              {
+                translateX: tabAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [18, 0],
+                }),
+              },
+            ],
+          }}
+        >
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{
@@ -1753,7 +1817,8 @@ export default function CallLogsScreen() {
             </>
           )}
         </ScrollView>
-      )}
+        </Animated.View>
+      </View>
 
       {/* ── 4. Recorded Call Analysis Modal (Screen 4 of Reference) ─ */}
       <Modal
@@ -2897,11 +2962,19 @@ const styles = StyleSheet.create({
   // ── Segmented Switcher & Live KPI Strip ──
   segmentTrack: {
     flexDirection: "row",
+    position: "relative",
     marginHorizontal: Spacing.screenPadding,
     marginBottom: 12,
     padding: 4,
     borderRadius: 999,
     borderWidth: 1,
+  },
+  segmentPill: {
+    position: "absolute",
+    top: 4,
+    left: 4,
+    bottom: 4,
+    borderRadius: 999,
   },
   segmentBtn: {
     flex: 1,

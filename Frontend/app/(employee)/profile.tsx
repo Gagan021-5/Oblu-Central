@@ -22,41 +22,64 @@ import {
   UserPermissionProfile,
 } from "@/services/permissionService";
 
+// Module-level cache so revisiting Profile renders instantaneously without skeleton/spinner flash
+let cachedProfileUserId: number | null = null;
+let cachedPermProfile: UserPermissionProfile | null = null;
+let cachedDbEmployee: HRMSSelfProfile["employee"] = null;
+
 export default function EmployeeProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { user, logout } = useAuth();
+  const { user, permissionProfile, logout } = useAuth();
   const { t, isDark, mode, setMode } = useEmployeeTheme();
   const { colors } = useTheme();
 
-  const [profile, setProfile] = useState<UserPermissionProfile | null>(null);
-  const [dbEmployee, setDbEmployee] = useState<HRMSSelfProfile["employee"]>(null);
-  const [employeeProfileStatus, setEmployeeProfileStatus] = useState<"loading" | "loaded" | "error">("loading");
+  const hasWarmCache = Boolean(user?.id && cachedProfileUserId === user.id);
+
+  const [profile, setProfile] = useState<UserPermissionProfile | null>(
+    () => (hasWarmCache ? cachedPermProfile : null) || permissionProfile || null
+  );
+  const [dbEmployee, setDbEmployee] = useState<HRMSSelfProfile["employee"]>(
+    () => (hasWarmCache ? cachedDbEmployee : null)
+  );
+  const [employeeProfileStatus, setEmployeeProfileStatus] = useState<"loading" | "loaded" | "error">(
+    () => (hasWarmCache && cachedDbEmployee ? "loaded" : "loading")
+  );
   const [loggingOut, setLoggingOut] = useState(false);
 
-  // Fetch real authenticated profile and employee record from backend DB
+  // Fetch permissions and employee record in parallel, refreshing silently when cached
   useEffect(() => {
     let mounted = true;
     async function loadData() {
-      try {
-        const permProfile = await fetchUserPermissionsApi();
-        if (mounted && permProfile) {
-          setProfile(permProfile);
+      const [permRes, empRes] = await Promise.allSettled([
+        fetchUserPermissionsApi(),
+        fetchHRMSSelfProfileApi(),
+      ]);
+
+      if (!mounted) return;
+
+      if (permRes.status === "fulfilled" && permRes.value) {
+        setProfile(permRes.value);
+        if (user?.id) {
+          cachedProfileUserId = user.id;
+          cachedPermProfile = permRes.value;
         }
-      } catch (err) {
-        console.warn("[Profile] Error loading permissions:", err);
+      } else if (permRes.status === "rejected") {
+        console.warn("[Profile] Error loading permissions:", permRes.reason);
       }
 
-      try {
-        const employeeProfile = await fetchHRMSSelfProfileApi();
-        if (mounted) {
-          setDbEmployee(employeeProfile.employee);
-          setEmployeeProfileStatus("loaded");
+      if (empRes.status === "fulfilled") {
+        setDbEmployee(empRes.value.employee);
+        setEmployeeProfileStatus("loaded");
+        if (user?.id) {
+          cachedProfileUserId = user.id;
+          cachedDbEmployee = empRes.value.employee;
         }
-      } catch (err) {
-        console.warn("[Profile] Error loading linked employee record:", err);
-        if (mounted) setEmployeeProfileStatus("error");
+      } else {
+        console.warn("[Profile] Error loading linked employee record:", empRes.reason);
+        if (!cachedDbEmployee) {
+          setEmployeeProfileStatus("error");
+        }
       }
-
     }
     loadData();
     return () => {

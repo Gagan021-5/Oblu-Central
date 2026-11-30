@@ -13,11 +13,11 @@ export default function EmployeeLayout() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: t.bg },
-          animation: "none",
+          animation: "fade",
         }}
       >
         <Stack.Screen name="index" options={{ animation: "none" }} />
-        <Stack.Screen name="profile" options={{ animation: "slide_from_right" }} />
+        <Stack.Screen name="profile" options={{ animation: "fade" }} />
       </Stack>
 
       {/* Persistent Floating Bottom Navigation (Clean 4-tab dock) */}
