@@ -1706,7 +1706,7 @@ class CustomerWorkspaceToolsView(APIView):
                     "is_above_msp": bool(row.get("is_above_msp", True)),
                 } for index, row in enumerate(context.get("rows", []))]
 
-                salespersons_list = context.get("all_salespersons") or []
+                salespersons_list = context.get("salespersons") or []
                 selected_sp = context.get("selected_salesperson")
                 arrears_list = context.get("arrears_list") or []
 
