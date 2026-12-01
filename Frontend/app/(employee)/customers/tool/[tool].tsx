@@ -43,6 +43,7 @@ const TITLES: Record<string, string> = {
   "sales-head-incentives": "Sales Head Incentives",
   "cross-selling": "Cross-Selling Matrix",
   "voucher-approvals": "Voucher Approvals",
+  "admin-incentive-control": "Admin Incentive Control",
   "unassigned": "Unassigned Customers",
 };
 
@@ -55,6 +56,7 @@ const ICONS: Record<string, React.ComponentProps<typeof Ionicons>["name"]> = {
   "sales-head-incentives": "git-network-outline",
   "cross-selling": "grid-outline",
   "voucher-approvals": "checkbox-outline",
+  "admin-incentive-control": "options-outline",
   "unassigned": "person-remove-outline",
 };
 
@@ -140,6 +142,12 @@ export default function CustomerToolScreen() {
       hasPermission(permissionProfile, "customer.view_all") ||
       hasPermission(permissionProfile, "customer.view") ||
       Boolean(user),
+    "admin-incentive-control":
+      isAdminUser ||
+      isFinance ||
+      hasRole(permissionProfile, "accounts_operations") ||
+      hasPermission(permissionProfile, "incentive.manage_payout") ||
+      hasPermission(permissionProfile, "incentive.manage_config"),
     "unassigned":
       canAssignCustomers ||
       isAdminUser ||
@@ -256,7 +264,13 @@ export default function CustomerToolScreen() {
   const [voucherMonthFilterEnabled, setVoucherMonthFilterEnabled] = useState(true);
   const monthKey = `${reportMonth.getFullYear()}-${String(reportMonth.getMonth() + 1).padStart(2, "0")}`;
   const monthLabel = reportMonth.toLocaleString("default", { month: "long", year: "numeric" });
-  const isMonthlyReport = ["monthly-sales", "my-incentives", "rsm-incentives", "sales-head-incentives"].includes(tool);
+  const isMonthlyReport = [
+    "monthly-sales",
+    "my-incentives",
+    "rsm-incentives",
+    "sales-head-incentives",
+    "admin-incentive-control",
+  ].includes(tool);
 
   const title = TITLES[tool] || "Customer Workspace";
 
@@ -301,14 +315,16 @@ export default function CustomerToolScreen() {
         const reportParams = tool === "monthly-sales"
           ? { month: monthKey }
           : tool === "voucher-approvals"
-          ? { month: voucherMonthFilterEnabled ? monthKey : "all" }
-          : isMonthlyReport
-          ? {
-              month_picker: monthKey,
-              ...(tool === "rsm-incentives" && selectedRsm ? { rsm: selectedRsm } : {}),
-              ...(tool === "my-incentives" && selectedIncentiveSp ? { salesperson: selectedIncentiveSp } : {}),
-            }
-          : {};
+            ? { month: voucherMonthFilterEnabled ? monthKey : "all" }
+            : isMonthlyReport
+              ? {
+                month_picker: monthKey,
+                ...(tool === "rsm-incentives" && selectedRsm ? { rsm: selectedRsm } : {}),
+                ...((tool === "my-incentives" || tool === "admin-incentive-control") && selectedIncentiveSp
+                  ? { salesperson: selectedIncentiveSp }
+                  : {}),
+              }
+              : {};
         result = await api.get(`/customers/workspace/${tool}/`, {
           params: reportParams,
         });
@@ -321,7 +337,7 @@ export default function CustomerToolScreen() {
       if (typeof data === "string") {
         try {
           data = JSON.parse(data);
-        } catch {}
+        } catch { }
       }
 
       const rawRows = Array.isArray(data) ? data : (data?.rows || data?.results || []);
@@ -377,73 +393,73 @@ export default function CustomerToolScreen() {
       }
 
       setProductRows(tool === "my-incentives" && Array.isArray(data?.products) ? data.products : []);
-      if (tool === "my-incentives") {
-        setIncentiveSummary(data?.summary || null);
-        if (Array.isArray(data?.salespersons)) {
-          const activeSps = data.salespersons.filter((s: any) => isSalespersonActive(s?.name));
-          setIncentiveSalespersons(activeSps);
-          if (data?.selected_salesperson?.id != null && selectedIncentiveSp !== String(data.selected_salesperson.id)) {
-            setSelectedIncentiveSp(String(data.selected_salesperson.id));
-          } else if (!selectedIncentiveSp && activeSps.length > 0) {
-            setSelectedIncentiveSp(String(activeSps[0].id));
+        if (tool === "my-incentives" || tool === "admin-incentive-control") {
+          setIncentiveSummary(data?.summary || null);
+          if (Array.isArray(data?.salespersons)) {
+            const activeSps = data.salespersons.filter((s: any) => isSalespersonActive(s?.name));
+            setIncentiveSalespersons(activeSps);
+            if (data?.selected_salesperson?.id != null && selectedIncentiveSp !== String(data.selected_salesperson.id)) {
+              setSelectedIncentiveSp(String(data.selected_salesperson.id));
+            } else if (!selectedIncentiveSp && activeSps.length > 0) {
+              setSelectedIncentiveSp(String(activeSps[0].id));
+            }
           }
+          setArrearsRows(Array.isArray(data?.arrears) ? data.arrears : []);
+          setIncentiveCats(data?.category_summary || {});
         }
-        setArrearsRows(Array.isArray(data?.arrears) ? data.arrears : []);
-        setIncentiveCats(data?.category_summary || {});
-      }
-      if (tool === "rsm-incentives") {
-        const options = Array.isArray(data?.rsms) ? data.rsms.filter((r: any) => isSalespersonActive(r?.name)) : [];
-        setRsmOptions(options);
-        if (data?.rsm_id != null && selectedRsm !== String(data.rsm_id)) {
-          setSelectedRsm(String(data.rsm_id));
-        } else if (!selectedRsm && options.length > 0) {
-          setSelectedRsm(String(options[0].id));
+        if (tool === "rsm-incentives") {
+          const options = Array.isArray(data?.rsms) ? data.rsms.filter((r: any) => isSalespersonActive(r?.name)) : [];
+          setRsmOptions(options);
+          if (data?.rsm_id != null && selectedRsm !== String(data.rsm_id)) {
+            setSelectedRsm(String(data.rsm_id));
+          } else if (!selectedRsm && options.length > 0) {
+            setSelectedRsm(String(options[0].id));
+          }
+          setRsmSummary(data?.summary || null);
+          setRsmTeamReport(Array.isArray(data?.team_report) ? data.team_report : []);
+          setTeamCategorySummary(data?.team_category_summary || {});
         }
-        setRsmSummary(data?.summary || null);
-        setRsmTeamReport(Array.isArray(data?.team_report) ? data.team_report : []);
-        setTeamCategorySummary(data?.team_category_summary || {});
-      }
-      if (tool === "sales-head-incentives") {
-        setSalesHeadSummary(data?.summary || null);
-        setSalesHeadReport(Array.isArray(data?.report) ? data.report : []);
-        setSalesHeadCats(data?.cats || {});
-        setSalesHeadName(data?.sh_name || "Sales Head");
-      }
+        if (tool === "sales-head-incentives") {
+          setSalesHeadSummary(data?.summary || null);
+          setSalesHeadReport(Array.isArray(data?.report) ? data.report : []);
+          setSalesHeadCats(data?.cats || {});
+          setSalesHeadName(data?.sh_name || "Sales Head");
+        }
 
-      if (tool === "monthly-sales") {
-        setSummary(`Total sales: ₹${Number(data?.total || 0).toLocaleString("en-IN")}`);
-      } else if (tool === "sales-head-incentives") {
-        const totals = data?.summary || {};
-        setSummary(`Potential ₹${Number(totals.potential || 0).toLocaleString("en-IN")}  ·  Payable ₹${Number(totals.payable || 0).toLocaleString("en-IN")}  ·  Pending ₹${Number(totals.pending || 0).toLocaleString("en-IN")}`);
-      } else if (tool === "my-incentives" || tool === "rsm-incentives") {
-        const totals = data?.summary || {};
-        const subject = tool === "rsm-incentives" && data?.rsm ? `${data.rsm} · ` : "";
-        setSummary(`${subject}Potential ₹${Number(totals.potential || 0).toLocaleString("en-IN")}  ·  Payable ₹${Number(totals.payable || 0).toLocaleString("en-IN")}  ·  Pending ₹${Number(totals.pending || 0).toLocaleString("en-IN")}`);
-      } else {
-        setSummary("");
+        if (tool === "monthly-sales") {
+          setSummary(`Total sales: ₹${Number(data?.total || 0).toLocaleString("en-IN")}`);
+        } else if (tool === "sales-head-incentives") {
+          const totals = data?.summary || {};
+          setSummary(`Potential ₹${Number(totals.potential || 0).toLocaleString("en-IN")}  ·  Payable ₹${Number(totals.payable || 0).toLocaleString("en-IN")}  ·  Pending ₹${Number(totals.pending || 0).toLocaleString("en-IN")}`);
+        } else if (tool === "my-incentives" || tool === "rsm-incentives" || tool === "admin-incentive-control") {
+          const totals = data?.summary || {};
+          const subject = tool === "rsm-incentives" && data?.rsm ? `${data.rsm} · ` : "";
+          setSummary(`${subject}Potential ₹${Number(totals.potential || 0).toLocaleString("en-IN")}  ·  Payable ₹${Number(totals.payable || 0).toLocaleString("en-IN")}  ·  Pending ₹${Number(totals.pending || 0).toLocaleString("en-IN")}`);
+        } else {
+          setSummary("");
+        }
+      } catch (e: any) {
+        if (tool === "cross-selling" && requestSequence !== crossSellingRequestSequence.current) return;
+        const status = e?.response?.status;
+        console.warn(`[CustomerTool:${tool}] API request failed:`, status ? `HTTP ${status}` : e?.message || "Network error");
+        if (!append) {
+          setRows([]);
+          setProductRows([]);
+          setError(
+            status === 401
+              ? "Your session is not valid. Sign in again to load this section."
+              : status === 403
+                ? "Your account does not have permission to view this section."
+                : "Could not load this section. Check your connection and try again."
+          );
+        }
+      } finally {
+        hasLoadedTool.current = true;
+        setLoading(false);
+        setLoadingMore(false);
+        setRefreshing(false);
       }
-    } catch (e: any) {
-      if (tool === "cross-selling" && requestSequence !== crossSellingRequestSequence.current) return;
-      const status = e?.response?.status;
-      console.warn(`[CustomerTool:${tool}] API request failed:`, status ? `HTTP ${status}` : e?.message || "Network error");
-      if (!append) {
-        setRows([]);
-        setProductRows([]);
-        setError(
-          status === 401
-            ? "Your session is not valid. Sign in again to load this section."
-            : status === 403
-            ? "Your account does not have permission to view this section."
-            : "Could not load this section. Check your connection and try again."
-        );
-      }
-    } finally {
-      hasLoadedTool.current = true;
-      setLoading(false);
-      setLoadingMore(false);
-      setRefreshing(false);
-    }
-  }, [canOpen, customerSalesperson, csMissingCat, csScore, debouncedCustomerSearch, isMonthlyReport, monthKey, selectedRsm, selectedIncentiveSp, tool, voucherMonthFilterEnabled]);
+    }, [canOpen, customerSalesperson, csMissingCat, csScore, debouncedCustomerSearch, isMonthlyReport, monthKey, selectedRsm, selectedIncentiveSp, tool, voucherMonthFilterEnabled]);
 
   useEffect(() => {
     crossSellingRequestSequence.current += 1;
@@ -474,7 +490,7 @@ export default function CustomerToolScreen() {
             );
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [tool, availableSalespersons.length]);
 
@@ -756,11 +772,11 @@ export default function CustomerToolScreen() {
         prev.map((r) =>
           r.id === id
             ? {
-                ...r,
-                sold_by_id: res.data?.sold_by_id ?? soldById,
-                sold_by_name: res.data?.sold_by_name ?? null,
-                claim_status: res.data?.claim_status ?? (soldById ? "APPROVED" : "NONE"),
-              }
+              ...r,
+              sold_by_id: res.data?.sold_by_id ?? soldById,
+              sold_by_name: res.data?.sold_by_name ?? null,
+              claim_status: res.data?.claim_status ?? (soldById ? "APPROVED" : "NONE"),
+            }
             : r
         )
       );
@@ -1289,11 +1305,11 @@ export default function CustomerToolScreen() {
         )}
 
         {/* Gap Remarks Feed (Column 4 on Web) */}
-          {Array.isArray(row.remarks) && row.remarks.length > 0 && (
+        {Array.isArray(row.remarks) && row.remarks.length > 0 && (
           <View style={{ gap: 5, padding: 8, borderRadius: 10, borderWidth: 1, backgroundColor: isDark ? "#0A1410" : "#F8FAF9", borderColor: card.borderColor }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
               <Ionicons name="chatbubbles-outline" size={12} color="#159A7C" />
-                <Text style={{ fontFamily: Typography.bold, fontSize: 9.5, color: muted, letterSpacing: 0.5 }}>GAP REMARKS ({row.remark_count || row.remarks.length})</Text>
+              <Text style={{ fontFamily: Typography.bold, fontSize: 9.5, color: muted, letterSpacing: 0.5 }}>GAP REMARKS ({row.remark_count || row.remarks.length})</Text>
             </View>
             {row.remarks.slice(-2).map((rmk: any, rIdx: number) => (
               <View key={`rmk-${rmk.id || rIdx}`} style={{ padding: 6, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, backgroundColor: card.backgroundColor, borderColor: card.borderColor }}>
@@ -1831,8 +1847,8 @@ export default function CustomerToolScreen() {
                         selectedUnassignedIds.length > 0 && selectedUnassignedIds.length === visibleRows.length
                           ? "checkbox"
                           : selectedUnassignedIds.length > 0
-                          ? "remove-circle"
-                          : "square-outline"
+                            ? "remove-circle"
+                            : "square-outline"
                       }
                       size={18}
                       color="#B45309"
@@ -1869,12 +1885,12 @@ export default function CustomerToolScreen() {
                   ? "#0A281E"
                   : "#ECFDF5"
                 : idx % 2 === 0
-                ? isDark
-                  ? t.surface
-                  : "#FFFFFF"
-                : isDark
-                ? "#141F1B"
-                : "#F9FAFB";
+                  ? isDark
+                    ? t.surface
+                    : "#FFFFFF"
+                  : isDark
+                    ? "#141F1B"
+                    : "#F9FAFB";
 
               return (
                 <View
@@ -2012,6 +2028,199 @@ export default function CustomerToolScreen() {
             ₹{amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </Text>
         </View>
+      </View>
+    );
+  };
+
+  const [adminActionBusyId, setAdminActionBusyId] = useState<string | null>(null);
+
+  const handleAdminIncentiveAction = async (
+    action: "pay_single" | "unpay" | "bulk_pay" | "bulk_unpay",
+    voucherId?: number
+  ) => {
+    const busyKey = voucherId ? `${action}-${voucherId}` : action;
+    try {
+      setAdminActionBusyId(busyKey);
+      await api.post("/customers/workspace/admin-incentive-control/", {
+        action,
+        salesperson: selectedIncentiveSp,
+        month_picker: monthKey,
+        ...(voucherId ? { voucher_id: voucherId } : {}),
+      });
+      await load(1, false);
+    } catch (e: any) {
+      Alert.alert("Action Failed", e?.response?.data?.error || "Could not update incentive payout status.");
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
+  const renderAdminIncentiveControlView = () => {
+    const payable = Number(incentiveSummary?.payable || 0);
+    const potential = Number(incentiveSummary?.potential || 0);
+    const pending = Number(incentiveSummary?.pending || 0);
+    const arrearsTotal = Number(incentiveSummary?.arrears || 0);
+
+    return (
+      <View style={{ gap: 14 }}>
+        {incentiveSalespersons.length > 0 && (
+          <View style={[styles.filterSelectorCard, card]}>
+            <View style={styles.filterSelectorHeader}>
+              <View style={styles.filterSelectorTitleRow}>
+                <View style={[styles.filterIconBadge, { backgroundColor: isDark ? "rgba(21, 154, 124, 0.16)" : "rgba(21, 154, 124, 0.1)" }]}>
+                  <Ionicons name="person-circle-outline" size={18} color="#159A7C" />
+                </View>
+                <Text style={[styles.filterSelectorLabel, { color: muted }]}>SALESPERSON</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setFilterMenu((m) => (m === "salesperson" ? null : "salesperson"))}
+                style={[styles.filterPillButton, { backgroundColor: isDark ? "#14251F" : "#EBF7F3", borderColor: isDark ? "rgba(21, 154, 124, 0.3)" : "rgba(21, 154, 124, 0.2)" }]}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.filterPillButtonText, { color: "#159A7C" }]} numberOfLines={1}>
+                  {incentiveSalespersons.find((s) => String(s.id) === selectedIncentiveSp)?.name || "Select Salesperson"}
+                </Text>
+                <Ionicons name={filterMenu === "salesperson" ? "chevron-up" : "chevron-down"} size={14} color="#159A7C" />
+              </TouchableOpacity>
+            </View>
+            {filterMenu === "salesperson" && (
+              <View style={[styles.filterDropdownList, { borderColor: card.borderColor }]}>
+                <ScrollView nestedScrollEnabled style={{ maxHeight: 220 }}>
+                  {incentiveSalespersons.map((sp) => {
+                    const isSelected = selectedIncentiveSp === String(sp.id);
+                    return (
+                      <TouchableOpacity
+                        key={sp.id}
+                        onPress={() => {
+                          setSelectedIncentiveSp(String(sp.id));
+                          setFilterMenu(null);
+                        }}
+                        style={[
+                          styles.filterDropdownItem,
+                          isSelected && { backgroundColor: isDark ? "rgba(21, 154, 124, 0.12)" : "#EDF8F4" },
+                        ]}
+                      >
+                        <Text style={[styles.filterOptionText, { color: foreground, fontFamily: isSelected ? Typography.bold : Typography.regular }]}>
+                          {sp.name}
+                        </Text>
+                        {isSelected && <Ionicons name="checkmark-circle" size={16} color="#159A7C" />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+          </View>
+        )}
+
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          <View style={[styles.genericRow, card, { flex: 1, minWidth: "46%", flexDirection: "column", alignItems: "flex-start", gap: 4 }]}>
+            <Text style={{ fontFamily: Typography.semiBold, fontSize: 11, color: muted }}>POTENTIAL</Text>
+            <Text style={{ fontFamily: Typography.bold, fontSize: 18, color: foreground }}>₹{potential.toLocaleString("en-IN")}</Text>
+          </View>
+          <View style={[styles.genericRow, card, { flex: 1, minWidth: "46%", flexDirection: "column", alignItems: "flex-start", gap: 4 }]}>
+            <Text style={{ fontFamily: Typography.semiBold, fontSize: 11, color: muted }}>PAYOUT READY</Text>
+            <Text style={{ fontFamily: Typography.bold, fontSize: 18, color: "#159A7C" }}>₹{payable.toLocaleString("en-IN")}</Text>
+          </View>
+          <View style={[styles.genericRow, card, { flex: 1, minWidth: "46%", flexDirection: "column", alignItems: "flex-start", gap: 4 }]}>
+            <Text style={{ fontFamily: Typography.semiBold, fontSize: 11, color: muted }}>PENDING</Text>
+            <Text style={{ fontFamily: Typography.bold, fontSize: 18, color: "#F59E0B" }}>₹{pending.toLocaleString("en-IN")}</Text>
+          </View>
+          <View style={[styles.genericRow, card, { flex: 1, minWidth: "46%", flexDirection: "column", alignItems: "flex-start", gap: 4 }]}>
+            <Text style={{ fontFamily: Typography.semiBold, fontSize: 11, color: muted }}>ARREARS</Text>
+            <Text style={{ fontFamily: Typography.bold, fontSize: 18, color: "#E34B59" }}>₹{arrearsTotal.toLocaleString("en-IN")}</Text>
+          </View>
+        </View>
+
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <TouchableOpacity
+            onPress={() => handleAdminIncentiveAction("bulk_pay")}
+            disabled={!!adminActionBusyId || !selectedIncentiveSp}
+            style={{
+              flex: 1,
+              backgroundColor: "#159A7C",
+              borderRadius: 12,
+              paddingVertical: 11,
+              alignItems: "center",
+              opacity: adminActionBusyId ? 0.6 : 1,
+            }}
+          >
+            <Text style={{ fontFamily: Typography.bold, fontSize: 13, color: "#FFFFFF" }}>
+              {adminActionBusyId === "bulk_pay" ? "Updating..." : "Mark Month Paid"}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => handleAdminIncentiveAction("bulk_unpay")}
+            disabled={!!adminActionBusyId || !selectedIncentiveSp}
+            style={{
+              flex: 1,
+              backgroundColor: isDark ? "rgba(227, 75, 89, 0.16)" : "rgba(227, 75, 89, 0.1)",
+              borderColor: "rgba(227, 75, 89, 0.35)",
+              borderWidth: 1,
+              borderRadius: 12,
+              paddingVertical: 11,
+              alignItems: "center",
+              opacity: adminActionBusyId ? 0.6 : 1,
+            }}
+          >
+            <Text style={{ fontFamily: Typography.bold, fontSize: 13, color: "#E34B59" }}>
+              {adminActionBusyId === "bulk_unpay" ? "Clearing..." : "Clear Paid"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {visibleRows.map((row, index) => {
+          const isPayoutDone = Boolean(row.payout_done);
+          const vId = Number(row.voucher_id);
+          const actionKey = isPayoutDone ? `unpay-${vId}` : `pay_single-${vId}`;
+          return (
+            <View key={String(row.id ?? index)} style={[styles.genericRow, card, { flexDirection: "column", alignItems: "stretch", gap: 8 }]}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowTitle, { color: foreground }]} numberOfLines={1}>
+                    {row.customer || "Customer"}
+                  </Text>
+                  <Text style={{ fontFamily: Typography.regular, fontSize: 12, color: muted }}>
+                    {row.voucher ? `#${row.voucher} · ` : ""}{row.date} · {row.product} (Qty {row.quantity})
+                  </Text>
+                </View>
+                <Text style={{ fontFamily: Typography.bold, fontSize: 14, color: foreground }}>
+                  ₹{Number(row.amount || 0).toLocaleString("en-IN")}
+                </Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+                  <View style={{ borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: row.paid ? "rgba(21, 154, 124, 0.12)" : "rgba(227, 75, 89, 0.12)" }}>
+                    <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: row.paid ? "#159A7C" : "#E34B59" }}>
+                      {row.paid ? "CUST PAID" : "CUST UNPAID"}
+                    </Text>
+                  </View>
+                  <View style={{ borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: isPayoutDone ? "rgba(21, 154, 124, 0.15)" : "rgba(245, 158, 11, 0.15)" }}>
+                    <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: isPayoutDone ? "#159A7C" : "#D97706" }}>
+                      {isPayoutDone ? "PAYOUT DONE" : "PAYOUT PENDING"}
+                    </Text>
+                  </View>
+                </View>
+                {vId > 0 && (
+                  <TouchableOpacity
+                    disabled={adminActionBusyId === actionKey}
+                    onPress={() => handleAdminIncentiveAction(isPayoutDone ? "unpay" : "pay_single", vId)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 10,
+                      backgroundColor: isPayoutDone ? (isDark ? "rgba(227, 75, 89, 0.16)" : "#FEE2E2") : "#159A7C",
+                    }}
+                  >
+                    <Text style={{ fontFamily: Typography.bold, fontSize: 11.5, color: isPayoutDone ? "#E34B59" : "#FFFFFF" }}>
+                      {adminActionBusyId === actionKey ? "..." : isPayoutDone ? "Mark Unpaid" : "Mark Paid"}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          );
+        })}
       </View>
     );
   };
@@ -2216,8 +2425,8 @@ export default function CustomerToolScreen() {
               {remaining > 0
                 ? `₹${remaining.toLocaleString("en-IN", { maximumFractionDigits: 0 })} more to unlock 100% potential payout`
                 : potential > 0
-                ? "All eligible customer-paid incentives unlocked!"
-                : "No eligible sales recorded for this period."}
+                  ? "All eligible customer-paid incentives unlocked!"
+                  : "No eligible sales recorded for this period."}
             </Text>
             <Text style={[styles.milestoneTierLabel, { color: "#159A7C" }]}>
               {pct >= 80 ? "Top Performer" : pct > 0 ? "Active Cycle" : "Base Tier"}
@@ -3736,6 +3945,8 @@ export default function CustomerToolScreen() {
           renderSalesHeadIncentivesView()
         ) : tool === "voucher-approvals" ? (
           renderVoucherApprovalsView()
+        ) : tool === "admin-incentive-control" ? (
+          renderAdminIncentiveControlView()
         ) : (
           visibleRows.map((row, index) => (
             <View key={String(row.id ?? index)} style={[styles.genericRow, card]}>
@@ -3965,8 +4176,8 @@ export default function CustomerToolScreen() {
                   {assignTargetCustomers.length > 0
                     ? `Assigning ${assignTargetCustomers.length} selected customer${assignTargetCustomers.length > 1 ? "s" : ""}`
                     : selectedUnassignedIds.length > 0
-                    ? `Assigning ${selectedUnassignedIds.length} selected customer${selectedUnassignedIds.length > 1 ? "s" : ""}`
-                    : "Select customers & choose salesperson"}
+                      ? `Assigning ${selectedUnassignedIds.length} selected customer${selectedUnassignedIds.length > 1 ? "s" : ""}`
+                      : "Select customers & choose salesperson"}
                 </Text>
               </View>
               <TouchableOpacity

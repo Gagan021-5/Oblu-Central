@@ -60,6 +60,13 @@ export function CustomerNavDrawer({ visible, onClose, isAdmin = false }: Props) 
     isFinance ||
     canViewAllCustomers ||
     Boolean(user);
+  const canManageIncentives =
+    isSuperuser ||
+    isAdminUser ||
+    isFinance ||
+    hasRole(permissionProfile, "accounts_operations") ||
+    hasPermission(permissionProfile, "incentive.manage_payout") ||
+    hasPermission(permissionProfile, "incentive.manage_config");
 
   const tool = (slug: string) => `/(employee)/customers/tool/${slug}`;
   const sections = [
@@ -193,6 +200,15 @@ export function CustomerNavDrawer({ visible, onClose, isAdmin = false }: Props) 
                 icon: "checkbox-outline" as const,
                 route: tool("voucher-approvals"),
               },
+              ...(canManageIncentives
+                ? [
+                    {
+                      title: "Admin Incentive Control",
+                      icon: "options-outline" as const,
+                      route: tool("admin-incentive-control"),
+                    },
+                  ]
+                : []),
             ],
           },
         ]

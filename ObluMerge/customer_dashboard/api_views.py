@@ -1447,7 +1447,7 @@ class CustomerWorkspaceToolsView(APIView):
                 "has_prev": paginator.page.has_previous(),
             })
 
-        if tool in {"my-incentives", "rsm-incentives", "sales-head-incentives"}:
+        if tool in {"my-incentives", "rsm-incentives", "sales-head-incentives", "admin-incentive-control"}:
             from datetime import date
             from django.test import RequestFactory
             month = request.query_params.get("month_picker") or date.today().strftime("%Y-%m")
@@ -1667,6 +1667,72 @@ class CustomerWorkspaceToolsView(APIView):
                         "payable": str(totals.get("payable", 0)),
                         "pending": str(totals.get("pending", 0)),
                         "blocked": str(totals.get("blocked", 0)),
+                    },
+                })
+
+            elif tool == "admin-incentive-control":
+                can_ctrl = (
+                    request.user.is_superuser
+                    or request.user.is_staff
+                    or is_admin(request.user)
+                    or can(request.user, "*")
+                    or can(request.user, "incentive.manage_payout")
+                    or can(request.user, "incentive.manage_config")
+                    or self._has_role(request.user, "admin", "accounts_operations", "finance", "business")
+                )
+                if not can_ctrl:
+                    return Response({"error": "Admin / Accounts payout permission required."}, status=403)
+
+                from incentive_calculator.views import ASMIncentivePaidUnpaidView
+
+                requested_sp = request.query_params.get("salesperson")
+                context = website_context(
+                    ASMIncentivePaidUnpaidView,
+                    **({"salesperson": requested_sp} if requested_sp else {}),
+                )
+                rows = [{
+                    "id": f"{row.get('voucher_id')}-{index}",
+                    "voucher_id": row.get("voucher_id"),
+                    "date": row["date"].isoformat() if hasattr(row.get("date"), "isoformat") else str(row.get("date", "")),
+                    "customer": row.get("customer", ""),
+                    "voucher": row.get("voucher_no", ""),
+                    "product": row.get("product", ""),
+                    "quantity": str(row.get("quantity", 0)),
+                    "amount": str(row.get("amount", 0)),
+                    "paid": bool(row.get("is_fully_paid")),
+                    "payout_done": bool(row.get("payout_done")),
+                    "has_incentive": bool(row.get("has_incentive")),
+                    "is_trigger_on": bool(row.get("is_trigger_on", True)),
+                    "is_above_msp": bool(row.get("is_above_msp", True)),
+                } for index, row in enumerate(context.get("rows", []))]
+
+                salespersons_list = context.get("all_salespersons") or []
+                selected_sp = context.get("selected_salesperson")
+                arrears_list = context.get("arrears_list") or []
+
+                return Response({
+                    "rows": rows,
+                    "month": context.get("month_picker", month),
+                    "selected_salesperson": {
+                        "id": getattr(selected_sp, "id", None),
+                        "name": getattr(selected_sp, "name", ""),
+                    } if selected_sp else None,
+                    "salespersons": [
+                        {"id": s.id, "name": s.name}
+                        for s in salespersons_list
+                    ],
+                    "arrears": [
+                        {"month": a.get("month", ""), "amount": str(a.get("amount", 0))}
+                        for a in arrears_list
+                    ],
+                    "summary": {
+                        "potential": str(context.get("grand_potential", 0)),
+                        "payable": str(context.get("payout_ready", 0)),
+                        "pending": str(context.get("current_month_pending", 0)),
+                        "arrears": str(context.get("total_arrears", 0)),
+                        "total_sales": str(context.get("total_sales", 0)),
+                        "dynamic_qty": str(context.get("dynamic_group_qty", 0)),
+                        "dynamic_rate": str(context.get("dynamic_rate_used", 0)),
                     },
                 })
             return Response([])
@@ -1950,6 +2016,142 @@ class CustomerWorkspaceToolsView(APIView):
             row.claim_requested_by = None
             row.save(update_fields=["sold_by", "claim_status", "claim_requested_by", "updated_at"])
             return Response({"success": True, "id": row.pk, "status": row.claim_status})
+
+        if tool == "admin-incentive-control":
+            can_ctrl = (
+                request.user.is_superuser
+                or request.user.is_staff
+                or is_admin(request.user)
+                or can(request.user, "*")
+                or can(request.user, "incentive.manage_payout")
+                or can(request.user, "incentive.manage_config")
+                or self._has_role(request.user, "admin", "accounts_operations", "finance", "business")
+            )
+            if not can_ctrl:
+                return Response({"error": "Admin / Accounts payout permission required."}, status=403)
+
+            from calendar import monthrange
+            from datetime import date
+            from decimal import Decimal
+            from django.utils import timezone as dj_tz
+            from incentive_calculator.models import (
+                CustomerIncentiveTrigger,
+                IncentivePaymentStatus,
+                ProductIncentive,
+            )
+            from incentive_calculator.views import ASMIncentivePaidUnpaidView, get_eligible_salespersons_qs
+            from inventory.models import ProductPrice, VoucherStockItem
+
+            action = str(request.data.get("action", "")).strip()
+            selected_sp_id = request.data.get("salesperson")
+            month_str = str(request.data.get("month_picker") or date.today().strftime("%Y-%m")).strip()
+            voucher_id = request.data.get("voucher_id")
+
+            try:
+                rep_year, rep_month = map(int, month_str.split("-"))
+            except (ValueError, TypeError):
+                today_d = date.today()
+                rep_year, rep_month = today_d.year, today_d.month
+
+            month_start = date(rep_year, rep_month, 1)
+            month_end = date(rep_year, rep_month, monthrange(rep_year, rep_month)[1])
+            target_sp = get_eligible_salespersons_qs().filter(id=selected_sp_id).first() if selected_sp_id else None
+
+            if action in ("bulk_pay", "bulk_unpay") and not target_sp:
+                return Response({"error": "Please select a valid salesperson."}, status=400)
+
+            rules = {r.product.name.strip().lower(): r for r in ProductIncentive.objects.select_related("product", "category").all()}
+            gst_map = {p.product_id: p for p in ProductPrice.objects.only("product_id", "tax_rate")}
+            blocked_ids = set(CustomerIncentiveTrigger.objects.filter(is_enabled=False).values_list("customer_id", flat=True))
+
+            def compute_sp_vouchers(sp_obj):
+                statuses = CustomerVoucherStatus.objects.filter(
+                    sold_by=sp_obj,
+                    voucher_type__iexact="TAX INVOICE",
+                    voucher_date__range=[month_start, month_end],
+                ).select_related("voucher")
+                v_ids = list(statuses.values_list("voucher_id", flat=True))
+                vs_map = {vs.voucher_id: vs for vs in statuses}
+                items = VoucherStockItem.objects.filter(voucher_id__in=v_ids).select_related("item", "voucher")
+                dyn_vol = Decimal("0.00")
+                for it in items:
+                    rl = rules.get(it.item.name.strip().lower())
+                    vs = vs_map.get(it.voucher_id)
+                    if rl and rl.has_dynamic_price and vs and vs.customer_id not in blocked_ids:
+                        dyn_vol += it.quantity * rl.pack_size_multiplier
+                v_inc = {}
+                for it in items:
+                    vs = vs_map.get(it.voucher_id)
+                    if not vs or vs.customer_id in blocked_ids:
+                        continue
+                    amt, _ = ASMIncentivePaidUnpaidView.calculate_item_incentive(it, dyn_vol, rules, gst_map)
+                    v_inc[it.voucher_id] = v_inc.get(it.voucher_id, Decimal("0.00")) + amt
+                return vs_map, v_inc, dyn_vol
+
+            if action == "pay_single":
+                if not voucher_id:
+                    return Response({"error": "voucher_id is required."}, status=400)
+                vs = CustomerVoucherStatus.objects.filter(voucher_id=voucher_id).select_related("voucher", "sold_by").first()
+                if not vs:
+                    return Response({"error": f"Voucher #{voucher_id} not found."}, status=404)
+                sp_obj = target_sp or vs.sold_by
+                _, v_inc, dyn_vol = compute_sp_vouchers(sp_obj) if sp_obj else ({}, {}, Decimal("0.00"))
+                amount = v_inc.get(vs.voucher_id)
+                if amount is None:
+                    v_items = VoucherStockItem.objects.filter(voucher_id=vs.voucher_id).select_related("item", "voucher")
+                    amount = sum(
+                        ASMIncentivePaidUnpaidView.calculate_item_incentive(vi, dyn_vol, rules, gst_map)[0]
+                        for vi in v_items
+                    ) if vs.customer_id not in blocked_ids else Decimal("0.00")
+                IncentivePaymentStatus.objects.update_or_create(
+                    voucher_status=vs,
+                    defaults={
+                        "is_paid_to_asm": True,
+                        "paid_at": dj_tz.now(),
+                        "paid_by": request.user,
+                        "amount_frozen": amount,
+                    },
+                )
+                return Response({"success": True, "action": "pay_single", "voucher_id": vs.voucher_id, "amount": str(amount)})
+
+            if action == "unpay":
+                if not voucher_id:
+                    return Response({"error": "voucher_id is required."}, status=400)
+                IncentivePaymentStatus.objects.filter(voucher_status__voucher_id=voucher_id).delete()
+                return Response({"success": True, "action": "unpay", "voucher_id": voucher_id})
+
+            if action == "bulk_pay":
+                vs_map, v_inc, _ = compute_sp_vouchers(target_sp)
+                paid_count = 0
+                for v_id, vs in vs_map.items():
+                    is_cust_paid = bool(vs.is_fully_paid or vs.unpaid_amount == 0)
+                    if not is_cust_paid or vs.customer_id in blocked_ids:
+                        continue
+                    amt = v_inc.get(v_id, Decimal("0.00"))
+                    if amt <= 0:
+                        continue
+                    IncentivePaymentStatus.objects.update_or_create(
+                        voucher_status=vs,
+                        defaults={
+                            "is_paid_to_asm": True,
+                            "paid_at": dj_tz.now(),
+                            "paid_by": request.user,
+                            "amount_frozen": amt,
+                        },
+                    )
+                    paid_count += 1
+                return Response({"success": True, "action": "bulk_pay", "paid_count": paid_count})
+
+            if action == "bulk_unpay":
+                statuses = CustomerVoucherStatus.objects.filter(
+                    sold_by=target_sp,
+                    voucher_type__iexact="TAX INVOICE",
+                    voucher_date__range=[month_start, month_end],
+                )
+                deleted_count, _ = IncentivePaymentStatus.objects.filter(voucher_status__in=statuses).delete()
+                return Response({"success": True, "action": "bulk_unpay", "deleted_count": deleted_count})
+
+            return Response({"error": f"Unknown action '{action}'."}, status=400)
 
         if tool != "team-customers":
             return Response({"error": "This customer action is not available."}, status=404)
