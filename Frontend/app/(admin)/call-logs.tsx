@@ -465,28 +465,11 @@ export default function CallLogsScreen() {
     };
   }, [stats]);
 
-  const useTodayOnly = datePreset === "1d";
-  const fallbackIncoming = logs.filter((l) => l.call_type === "incoming").length;
-  const fallbackOutgoing = logs.filter((l) => l.call_type === "outgoing").length;
-  const fallbackMissed = logs.filter((l) => l.call_type === "missed").length;
-  const fallbackDuration = logs.reduce((acc, l) => acc + (l.duration || 0), 0);
-
-  const incomingCalls = stats
-    ? (useTodayOnly ? stats?.today_calls_by_type?.incoming : stats?.calls_by_type?.incoming) || 0
-    : fallbackIncoming;
-  const outgoingCalls = stats
-    ? (useTodayOnly ? stats?.today_calls_by_type?.outgoing : stats?.calls_by_type?.outgoing) || 0
-    : fallbackOutgoing;
-  const missedCalls = stats
-    ? (useTodayOnly ? stats?.today_calls_by_type?.missed : stats?.calls_by_type?.missed) || 0
-    : fallbackMissed;
-  const todayTotal = stats
-    ? (useTodayOnly ? stats?.today_total_calls : stats?.total_calls) ??
-      (incomingCalls + outgoingCalls + missedCalls)
-    : totalCount ?? logs.length;
-  const displayDuration = stats
-    ? (useTodayOnly ? stats?.today_total_duration : stats?.total_duration) || 0
-    : fallbackDuration;
+  const incomingCalls = stats?.today_calls_by_type?.incoming || 0;
+  const outgoingCalls = stats?.today_calls_by_type?.outgoing || 0;
+  const missedCalls = stats?.today_calls_by_type?.missed || 0;
+  const todayTotal = stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls);
+  const displayDuration = stats?.today_total_duration || 0;
   const totalStatsCalls = todayTotal || 1;
   const incomingPct = Math.round((incomingCalls / totalStatsCalls) * 100);
   const outgoingPct = Math.round((outgoingCalls / totalStatsCalls) * 100);
@@ -893,7 +876,7 @@ export default function CallLogsScreen() {
                 {
                   key: "all" as FilterType,
                   label: "TOTAL",
-                  value: stats?.today_total_calls ?? 0,
+                  value: todayTotal,
                   color: t.text,
                   activeBorder: t.primary,
                   activeBg: isDark ? "rgba(16, 185, 129, 0.14)" : "#ECFDF5",
@@ -902,7 +885,7 @@ export default function CallLogsScreen() {
                 {
                   key: "incoming" as FilterType,
                   label: "INCOMING",
-                  value: stats?.today_calls_by_type?.incoming ?? 0,
+                  value: incomingCalls,
                   color: t.primary,
                   activeBorder: t.primary,
                   activeBg: isDark ? "rgba(16, 185, 129, 0.14)" : "#ECFDF5",
@@ -911,7 +894,7 @@ export default function CallLogsScreen() {
                 {
                   key: "outgoing" as FilterType,
                   label: "OUTGOING",
-                  value: stats?.today_calls_by_type?.outgoing ?? 0,
+                  value: outgoingCalls,
                   color: isDark ? "#60A5FA" : "#2563EB",
                   activeBorder: isDark ? "#60A5FA" : "#2563EB",
                   activeBg: isDark ? "rgba(59, 130, 246, 0.16)" : "rgba(37, 99, 235, 0.08)",
@@ -920,7 +903,7 @@ export default function CallLogsScreen() {
                 {
                   key: "missed" as FilterType,
                   label: "MISSED",
-                  value: stats?.today_calls_by_type?.missed ?? 0,
+                  value: missedCalls,
                   color: t.danger || "#EF4444",
                   activeBorder: t.danger || "#EF4444",
                   activeBg: isDark ? "rgba(239, 68, 68, 0.16)" : "rgba(239, 68, 68, 0.08)",

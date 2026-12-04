@@ -37,7 +37,7 @@ import {
   ScrollView,
   FlatList,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/contexts/AuthContext";
@@ -141,15 +141,35 @@ export default function UsersScreen() {
       .catch(() => {});
   }, []);
 
+  const appRouter = useRouter();
+  const safePush = useCallback(
+    (target: any) => {
+      requestAnimationFrame(() => {
+        try {
+          appRouter.push(target);
+        } catch {
+          setTimeout(() => {
+            try {
+              router.push(target);
+            } catch {
+              // Ignore if navigator is still unmounted
+            }
+          }, 80);
+        }
+      });
+    },
+    [appRouter]
+  );
+
   const handleMetricCardPress = (metricId: "staff" | "calls" | "customers" | "leaves", route: string) => {
     triggerLightHaptic();
     if (metricId === "staff" || metricId === "leaves") {
-      router.push(getMaintenanceRoute(metricId === "staff" ? "security" : "hrms") as any);
+      safePush(getMaintenanceRoute(metricId === "staff" ? "security" : "hrms"));
       return;
     }
     setLastActiveMetric(metricId);
     AsyncStorage.setItem("@oblu_last_admin_metric", metricId).catch(() => {});
-    router.push(route as any);
+    safePush(route);
   };
 
   const openSubApp = (appId: string) => {
@@ -160,7 +180,7 @@ export default function UsersScreen() {
     }
 
     if (isSubAppUnderMaintenance(appId)) {
-      router.push(getMaintenanceRoute(appId) as any);
+      safePush(getMaintenanceRoute(appId));
       return;
     }
 
@@ -188,7 +208,7 @@ export default function UsersScreen() {
     };
     const route = routes[appId];
     if (route) {
-      router.push(route as any);
+      safePush(route);
     }
   };
 
