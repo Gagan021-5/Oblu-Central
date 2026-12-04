@@ -393,73 +393,73 @@ export default function CustomerToolScreen() {
       }
 
       setProductRows(tool === "my-incentives" && Array.isArray(data?.products) ? data.products : []);
-        if (tool === "my-incentives" || tool === "admin-incentive-control") {
-          setIncentiveSummary(data?.summary || null);
-          if (Array.isArray(data?.salespersons)) {
-            const activeSps = data.salespersons.filter((s: any) => isSalespersonActive(s?.name));
-            setIncentiveSalespersons(activeSps);
-            if (data?.selected_salesperson?.id != null && selectedIncentiveSp !== String(data.selected_salesperson.id)) {
-              setSelectedIncentiveSp(String(data.selected_salesperson.id));
-            } else if (!selectedIncentiveSp && activeSps.length > 0) {
-              setSelectedIncentiveSp(String(activeSps[0].id));
-            }
+      if (tool === "my-incentives" || tool === "admin-incentive-control") {
+        setIncentiveSummary(data?.summary || null);
+        if (Array.isArray(data?.salespersons)) {
+          const activeSps = data.salespersons.filter((s: any) => isSalespersonActive(s?.name));
+          setIncentiveSalespersons(activeSps);
+          if (data?.selected_salesperson?.id != null && selectedIncentiveSp !== String(data.selected_salesperson.id)) {
+            setSelectedIncentiveSp(String(data.selected_salesperson.id));
+          } else if (!selectedIncentiveSp && activeSps.length > 0) {
+            setSelectedIncentiveSp(String(activeSps[0].id));
           }
-          setArrearsRows(Array.isArray(data?.arrears) ? data.arrears : []);
-          setIncentiveCats(data?.category_summary || {});
         }
-        if (tool === "rsm-incentives") {
-          const options = Array.isArray(data?.rsms) ? data.rsms.filter((r: any) => isSalespersonActive(r?.name)) : [];
-          setRsmOptions(options);
-          if (data?.rsm_id != null && selectedRsm !== String(data.rsm_id)) {
-            setSelectedRsm(String(data.rsm_id));
-          } else if (!selectedRsm && options.length > 0) {
-            setSelectedRsm(String(options[0].id));
-          }
-          setRsmSummary(data?.summary || null);
-          setRsmTeamReport(Array.isArray(data?.team_report) ? data.team_report : []);
-          setTeamCategorySummary(data?.team_category_summary || {});
-        }
-        if (tool === "sales-head-incentives") {
-          setSalesHeadSummary(data?.summary || null);
-          setSalesHeadReport(Array.isArray(data?.report) ? data.report : []);
-          setSalesHeadCats(data?.cats || {});
-          setSalesHeadName(data?.sh_name || "Sales Head");
-        }
-
-        if (tool === "monthly-sales") {
-          setSummary(`Total sales: ₹${Number(data?.total || 0).toLocaleString("en-IN")}`);
-        } else if (tool === "sales-head-incentives") {
-          const totals = data?.summary || {};
-          setSummary(`Potential ₹${Number(totals.potential || 0).toLocaleString("en-IN")}  ·  Payable ₹${Number(totals.payable || 0).toLocaleString("en-IN")}  ·  Pending ₹${Number(totals.pending || 0).toLocaleString("en-IN")}`);
-        } else if (tool === "my-incentives" || tool === "rsm-incentives" || tool === "admin-incentive-control") {
-          const totals = data?.summary || {};
-          const subject = tool === "rsm-incentives" && data?.rsm ? `${data.rsm} · ` : "";
-          setSummary(`${subject}Potential ₹${Number(totals.potential || 0).toLocaleString("en-IN")}  ·  Payable ₹${Number(totals.payable || 0).toLocaleString("en-IN")}  ·  Pending ₹${Number(totals.pending || 0).toLocaleString("en-IN")}`);
-        } else {
-          setSummary("");
-        }
-      } catch (e: any) {
-        if (tool === "cross-selling" && requestSequence !== crossSellingRequestSequence.current) return;
-        const status = e?.response?.status;
-        console.warn(`[CustomerTool:${tool}] API request failed:`, status ? `HTTP ${status}` : e?.message || "Network error");
-        if (!append) {
-          setRows([]);
-          setProductRows([]);
-          setError(
-            status === 401
-              ? "Your session is not valid. Sign in again to load this section."
-              : status === 403
-                ? "Your account does not have permission to view this section."
-                : "Could not load this section. Check your connection and try again."
-          );
-        }
-      } finally {
-        hasLoadedTool.current = true;
-        setLoading(false);
-        setLoadingMore(false);
-        setRefreshing(false);
+        setArrearsRows(Array.isArray(data?.arrears) ? data.arrears : []);
+        setIncentiveCats(data?.category_summary || {});
       }
-    }, [canOpen, customerSalesperson, csMissingCat, csScore, debouncedCustomerSearch, isMonthlyReport, monthKey, selectedRsm, selectedIncentiveSp, tool, voucherMonthFilterEnabled]);
+      if (tool === "rsm-incentives") {
+        const options = Array.isArray(data?.rsms) ? data.rsms.filter((r: any) => isSalespersonActive(r?.name)) : [];
+        setRsmOptions(options);
+        if (data?.rsm_id != null && selectedRsm !== String(data.rsm_id)) {
+          setSelectedRsm(String(data.rsm_id));
+        } else if (!selectedRsm && options.length > 0) {
+          setSelectedRsm(String(options[0].id));
+        }
+        setRsmSummary(data?.summary || null);
+        setRsmTeamReport(Array.isArray(data?.team_report) ? data.team_report : []);
+        setTeamCategorySummary(data?.team_category_summary || {});
+      }
+      if (tool === "sales-head-incentives") {
+        setSalesHeadSummary(data?.summary || null);
+        setSalesHeadReport(Array.isArray(data?.report) ? data.report : []);
+        setSalesHeadCats(data?.cats || {});
+        setSalesHeadName(data?.sh_name || "Sales Head");
+      }
+
+      if (tool === "monthly-sales") {
+        setSummary(`Total sales: ₹${Number(data?.total || 0).toLocaleString("en-IN")}`);
+      } else if (tool === "sales-head-incentives") {
+        const totals = data?.summary || {};
+        setSummary(`Potential ₹${Number(totals.potential || 0).toLocaleString("en-IN")}  ·  Payable ₹${Number(totals.payable || 0).toLocaleString("en-IN")}  ·  Pending ₹${Number(totals.pending || 0).toLocaleString("en-IN")}`);
+      } else if (tool === "my-incentives" || tool === "rsm-incentives" || tool === "admin-incentive-control") {
+        const totals = data?.summary || {};
+        const subject = tool === "rsm-incentives" && data?.rsm ? `${data.rsm} · ` : "";
+        setSummary(`${subject}Potential ₹${Number(totals.potential || 0).toLocaleString("en-IN")}  ·  Payable ₹${Number(totals.payable || 0).toLocaleString("en-IN")}  ·  Pending ₹${Number(totals.pending || 0).toLocaleString("en-IN")}`);
+      } else {
+        setSummary("");
+      }
+    } catch (e: any) {
+      if (tool === "cross-selling" && requestSequence !== crossSellingRequestSequence.current) return;
+      const status = e?.response?.status;
+      console.warn(`[CustomerTool:${tool}] API request failed:`, status ? `HTTP ${status}` : e?.message || "Network error");
+      if (!append) {
+        setRows([]);
+        setProductRows([]);
+        setError(
+          status === 401
+            ? "Your session is not valid. Sign in again to load this section."
+            : status === 403
+              ? "Your account does not have permission to view this section."
+              : "Could not load this section. Check your connection and try again."
+        );
+      }
+    } finally {
+      hasLoadedTool.current = true;
+      setLoading(false);
+      setLoadingMore(false);
+      setRefreshing(false);
+    }
+  }, [canOpen, customerSalesperson, csMissingCat, csScore, debouncedCustomerSearch, isMonthlyReport, monthKey, selectedRsm, selectedIncentiveSp, tool, voucherMonthFilterEnabled]);
 
   useEffect(() => {
     crossSellingRequestSequence.current += 1;
@@ -2033,6 +2033,7 @@ export default function CustomerToolScreen() {
   };
 
   const [adminActionBusyId, setAdminActionBusyId] = useState<string | null>(null);
+  const [adminIncentiveViewMode, setAdminIncentiveViewMode] = useState<"table" | "cards">("table");
 
   const handleAdminIncentiveAction = async (
     action: "pay_single" | "unpay" | "bulk_pay" | "bulk_unpay",
@@ -2169,58 +2170,283 @@ export default function CustomerToolScreen() {
           </TouchableOpacity>
         </View>
 
-        {visibleRows.map((row, index) => {
-          const isPayoutDone = Boolean(row.payout_done);
-          const vId = Number(row.voucher_id);
-          const actionKey = isPayoutDone ? `unpay-${vId}` : `pay_single-${vId}`;
-          return (
-            <View key={String(row.id ?? index)} style={[styles.genericRow, card, { flexDirection: "column", alignItems: "stretch", gap: 8 }]}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.rowTitle, { color: foreground }]} numberOfLines={1}>
-                    {row.customer || "Customer"}
-                  </Text>
-                  <Text style={{ fontFamily: Typography.regular, fontSize: 12, color: muted }}>
-                    {row.voucher ? `#${row.voucher} · ` : ""}{row.date} · {row.product} (Qty {row.quantity})
-                  </Text>
+        {/* Header + Table / Cards View Switcher */}
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4, paddingHorizontal: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+            <Text style={{ fontFamily: Typography.bold, fontSize: 16, color: foreground }}>
+              Detailed Sales Log
+            </Text>
+            <Text style={{ fontFamily: Typography.regular, fontSize: 11, color: muted }}>
+              ({visibleRows.length})
+            </Text>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <TouchableOpacity
+              onPress={() => setAdminIncentiveViewMode("table")}
+              style={[
+                styles.viewSwitchBtn,
+                {
+                  backgroundColor: adminIncentiveViewMode === "table" ? (isDark ? "#064E3B" : "#D1FAE5") : "transparent",
+                  borderColor: adminIncentiveViewMode === "table" ? "#059669" : card.borderColor,
+                },
+              ]}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name="grid-outline"
+                size={13}
+                color={adminIncentiveViewMode === "table" ? "#059669" : muted}
+              />
+              <Text
+                style={[
+                  styles.viewSwitchText,
+                  { color: adminIncentiveViewMode === "table" ? "#059669" : muted, fontFamily: Typography.semiBold },
+                ]}
+              >
+                Table
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setAdminIncentiveViewMode("cards")}
+              style={[
+                styles.viewSwitchBtn,
+                {
+                  backgroundColor: adminIncentiveViewMode === "cards" ? (isDark ? "#064E3B" : "#D1FAE5") : "transparent",
+                  borderColor: adminIncentiveViewMode === "cards" ? "#059669" : card.borderColor,
+                },
+              ]}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name="albums-outline"
+                size={13}
+                color={adminIncentiveViewMode === "cards" ? "#059669" : muted}
+              />
+              <Text
+                style={[
+                  styles.viewSwitchText,
+                  { color: adminIncentiveViewMode === "cards" ? "#059669" : muted, fontFamily: Typography.semiBold },
+                ]}
+              >
+                Cards
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {adminIncentiveViewMode === "table" ? (
+          <View style={[styles.tableContainer, card]}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={true} nestedScrollEnabled>
+              <View style={styles.tableWrapper}>
+                <View
+                  style={[
+                    styles.tableHeaderRow,
+                    {
+                      backgroundColor: isDark ? "#15201C" : "#F1F5F9",
+                      borderBottomColor: isDark ? "#23332D" : "#E2E8F0",
+                    },
+                  ]}
+                >
+                  <View style={{ width: 92, paddingHorizontal: 8 }}>
+                    <Text style={[styles.tableHeaderCell, { color: foreground }]}>DATE</Text>
+                  </View>
+                  <View style={{ width: 185, paddingHorizontal: 8 }}>
+                    <Text style={[styles.tableHeaderCell, { color: foreground }]}>CUSTOMER</Text>
+                  </View>
+                  <View style={{ width: 140, paddingHorizontal: 8 }}>
+                    <Text style={[styles.tableHeaderCell, { color: foreground }]}>VOUCHER</Text>
+                  </View>
+                  <View style={{ width: 220, paddingHorizontal: 8 }}>
+                    <Text style={[styles.tableHeaderCell, { color: foreground }]}>PRODUCT</Text>
+                  </View>
+                  <View style={{ width: 72, paddingHorizontal: 8 }}>
+                    <Text style={[styles.tableHeaderCell, { color: foreground, textAlign: "right" }]}>QTY</Text>
+                  </View>
+                  <View style={{ width: 96, paddingHorizontal: 8 }}>
+                    <Text style={[styles.tableHeaderCell, { color: foreground, textAlign: "right" }]}>AMOUNT</Text>
+                  </View>
+                  <View style={{ width: 104, paddingHorizontal: 8, alignItems: "center" }}>
+                    <Text style={[styles.tableHeaderCell, { color: foreground, textAlign: "center" }]}>STATUS</Text>
+                  </View>
+                  <View style={{ width: 98, paddingHorizontal: 8, alignItems: "center" }}>
+                    <Text style={[styles.tableHeaderCell, { color: foreground, textAlign: "center" }]}>ACTION</Text>
+                  </View>
                 </View>
-                <Text style={{ fontFamily: Typography.bold, fontSize: 14, color: foreground }}>
-                  ₹{Number(row.amount || 0).toLocaleString("en-IN")}
-                </Text>
+
+                {visibleRows.map((row, idx) => {
+                  const isPayoutDone = Boolean(row.payout_done);
+                  const isCustPaid = Boolean(row.paid);
+                  const vId = Number(row.voucher_id);
+                  const actionKey = isPayoutDone ? `unpay-${vId}` : `pay_single-${vId}`;
+                  const rowBg =
+                    idx % 2 === 0
+                      ? isDark ? t.surface : "#FFFFFF"
+                      : isDark ? "#141F1B" : "#F8FAFC";
+
+                  return (
+                    <View
+                      key={`aic-row-${row.id ?? idx}`}
+                      style={[
+                        styles.tableDataRow,
+                        {
+                          backgroundColor: rowBg,
+                          borderBottomColor: isDark ? "#23332D" : "#EDF2F0",
+                        },
+                      ]}
+                    >
+                      <View style={{ width: 92, paddingHorizontal: 8, justifyContent: "center" }}>
+                        <Text style={{ fontFamily: Typography.regular, fontSize: 12, color: muted }} numberOfLines={1}>
+                          {row.date}
+                        </Text>
+                      </View>
+                      <View style={{ width: 185, paddingHorizontal: 8, justifyContent: "center" }}>
+                        <Text style={{ fontFamily: Typography.semiBold, fontSize: 12.5, color: foreground }} numberOfLines={2}>
+                          {row.customer || "Customer"}
+                        </Text>
+                      </View>
+                      <View style={{ width: 140, paddingHorizontal: 8, justifyContent: "center" }}>
+                        <Text style={{ fontFamily: Typography.medium, fontSize: 12, color: "#159A7C" }} numberOfLines={1}>
+                          {row.voucher ? `#${row.voucher}` : "—"}
+                        </Text>
+                      </View>
+                      <View style={{ width: 220, paddingHorizontal: 8, justifyContent: "center" }}>
+                        <Text
+                          style={{
+                            fontFamily: Typography.medium,
+                            fontSize: 12,
+                            color: row.has_incentive ? "#159A7C" : "#F59E0B",
+                          }}
+                          numberOfLines={2}
+                        >
+                          {row.product || "—"}
+                        </Text>
+                      </View>
+                      <View style={{ width: 72, paddingHorizontal: 8, justifyContent: "center" }}>
+                        <Text style={{ fontFamily: Typography.medium, fontSize: 12, color: foreground, textAlign: "right" }}>
+                          {Number(row.quantity || 0).toFixed(2)}
+                        </Text>
+                      </View>
+                      <View style={{ width: 96, paddingHorizontal: 8, justifyContent: "center" }}>
+                        <Text style={{ fontFamily: Typography.semiBold, fontSize: 12, color: foreground, textAlign: "right" }}>
+                          ₹{Number(row.amount || 0).toLocaleString("en-IN")}
+                        </Text>
+                      </View>
+                      <View style={{ width: 104, paddingHorizontal: 8, justifyContent: "center", alignItems: "center" }}>
+                        {!isCustPaid ? (
+                          <Text style={{ fontFamily: Typography.medium, fontSize: 11.5, color: muted }}>
+                            Wait Pay
+                          </Text>
+                        ) : isPayoutDone ? (
+                          <View style={{ borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: "rgba(21, 154, 124, 0.16)" }}>
+                            <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: "#159A7C" }}>PAID</Text>
+                          </View>
+                        ) : (
+                          <View style={{ borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: "rgba(245, 158, 11, 0.16)" }}>
+                            <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: "#D97706" }}>PENDING</Text>
+                          </View>
+                        )}
+                      </View>
+                      <View style={{ width: 98, paddingHorizontal: 8, justifyContent: "center", alignItems: "center" }}>
+                        {(isCustPaid || isPayoutDone) && vId > 0 ? (
+                          <TouchableOpacity
+                            disabled={adminActionBusyId === actionKey}
+                            onPress={() => handleAdminIncentiveAction(isPayoutDone ? "unpay" : "pay_single", vId)}
+                            style={{
+                              paddingHorizontal: 10,
+                              paddingVertical: 5,
+                              borderRadius: 6,
+                              backgroundColor: isPayoutDone ? (isDark ? "rgba(227, 75, 89, 0.18)" : "#FEE2E2") : "#10B981",
+                            }}
+                          >
+                            <Text style={{ fontFamily: Typography.bold, fontSize: 11, color: isPayoutDone ? "#E34B59" : "#FFFFFF" }}>
+                              {adminActionBusyId === actionKey ? "..." : isPayoutDone ? "UNPAY" : "✓ PAY"}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                })}
               </View>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                  <View style={{ borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: row.paid ? "rgba(21, 154, 124, 0.12)" : "rgba(227, 75, 89, 0.12)" }}>
-                    <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: row.paid ? "#159A7C" : "#E34B59" }}>
-                      {row.paid ? "CUST PAID" : "CUST UNPAID"}
+            </ScrollView>
+          </View>
+        ) : (
+          <View style={{ gap: 12 }}>
+            {visibleRows.map((row, index) => {
+              const isPayoutDone = Boolean(row.payout_done);
+              const isCustPaid = Boolean(row.paid);
+              const vId = Number(row.voucher_id);
+              const actionKey = isPayoutDone ? `unpay-${vId}` : `pay_single-${vId}`;
+              return (
+                <View
+                  key={String(row.id ?? index)}
+                  style={[
+                    card,
+                    {
+                      borderRadius: 16,
+                      borderWidth: 1,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                      gap: 10,
+                    },
+                  ]}
+                >
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={[styles.rowTitle, { color: foreground }]} numberOfLines={1}>
+                        {row.customer || "Customer"}
+                      </Text>
+                      <Text style={{ fontFamily: Typography.medium, fontSize: 12, color: "#159A7C" }} numberOfLines={1}>
+                        {row.voucher ? `#${row.voucher} · ` : ""}{row.date}
+                      </Text>
+                      <Text style={{ fontFamily: Typography.regular, fontSize: 12.5, color: muted, lineHeight: 18 }}>
+                        {row.product} · Qty {Number(row.quantity || 0).toFixed(2)}
+                      </Text>
+                    </View>
+                    <Text style={{ fontFamily: Typography.bold, fontSize: 15, color: foreground }}>
+                      ₹{Number(row.amount || 0).toLocaleString("en-IN")}
                     </Text>
                   </View>
-                  <View style={{ borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: isPayoutDone ? "rgba(21, 154, 124, 0.15)" : "rgba(245, 158, 11, 0.15)" }}>
-                    <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: isPayoutDone ? "#159A7C" : "#D97706" }}>
-                      {isPayoutDone ? "PAYOUT DONE" : "PAYOUT PENDING"}
-                    </Text>
+
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 4 }}>
+                    <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                      <View style={{ borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: isCustPaid ? "rgba(21, 154, 124, 0.12)" : "rgba(227, 75, 89, 0.12)" }}>
+                        <Text style={{ fontFamily: Typography.bold, fontSize: 10.5, color: isCustPaid ? "#159A7C" : "#E34B59" }}>
+                          {isCustPaid ? "CUST PAID" : "WAIT PAY"}
+                        </Text>
+                      </View>
+                      {isCustPaid && (
+                        <View style={{ borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: isPayoutDone ? "rgba(21, 154, 124, 0.15)" : "rgba(245, 158, 11, 0.15)" }}>
+                          <Text style={{ fontFamily: Typography.bold, fontSize: 10.5, color: isPayoutDone ? "#159A7C" : "#D97706" }}>
+                            {isPayoutDone ? "PAID" : "PENDING"}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                    {(isCustPaid || isPayoutDone) && vId > 0 && (
+                      <TouchableOpacity
+                        disabled={adminActionBusyId === actionKey}
+                        onPress={() => handleAdminIncentiveAction(isPayoutDone ? "unpay" : "pay_single", vId)}
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingVertical: 7,
+                          borderRadius: 10,
+                          backgroundColor: isPayoutDone ? (isDark ? "rgba(227, 75, 89, 0.16)" : "#FEE2E2") : "#159A7C",
+                        }}
+                      >
+                        <Text style={{ fontFamily: Typography.bold, fontSize: 12, color: isPayoutDone ? "#E34B59" : "#FFFFFF" }}>
+                          {adminActionBusyId === actionKey ? "..." : isPayoutDone ? "Mark Unpaid" : "✓ Pay"}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
-                {vId > 0 && (
-                  <TouchableOpacity
-                    disabled={adminActionBusyId === actionKey}
-                    onPress={() => handleAdminIncentiveAction(isPayoutDone ? "unpay" : "pay_single", vId)}
-                    style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 6,
-                      borderRadius: 10,
-                      backgroundColor: isPayoutDone ? (isDark ? "rgba(227, 75, 89, 0.16)" : "#FEE2E2") : "#159A7C",
-                    }}
-                  >
-                    <Text style={{ fontFamily: Typography.bold, fontSize: 11.5, color: isPayoutDone ? "#E34B59" : "#FFFFFF" }}>
-                      {adminActionBusyId === actionKey ? "..." : isPayoutDone ? "Mark Unpaid" : "Mark Paid"}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          );
-        })}
+              );
+            })}
+          </View>
+        )}
       </View>
     );
   };

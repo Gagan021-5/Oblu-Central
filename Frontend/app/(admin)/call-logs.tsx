@@ -463,10 +463,18 @@ export default function CallLogsScreen() {
     };
   }, [stats]);
 
-  const incomingCalls = stats?.today_calls_by_type?.incoming || 0;
-  const outgoingCalls = stats?.today_calls_by_type?.outgoing || 0;
-  const missedCalls = stats?.today_calls_by_type?.missed || 0;
-  const todayTotal = stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls);
+  const useTodayOnly = datePreset === "1d";
+  const incomingCalls =
+    (useTodayOnly ? stats?.today_calls_by_type?.incoming : stats?.calls_by_type?.incoming) || 0;
+  const outgoingCalls =
+    (useTodayOnly ? stats?.today_calls_by_type?.outgoing : stats?.calls_by_type?.outgoing) || 0;
+  const missedCalls =
+    (useTodayOnly ? stats?.today_calls_by_type?.missed : stats?.calls_by_type?.missed) || 0;
+  const todayTotal =
+    (useTodayOnly ? stats?.today_total_calls : stats?.total_calls) ??
+    (incomingCalls + outgoingCalls + missedCalls);
+  const displayDuration =
+    (useTodayOnly ? stats?.today_total_duration : stats?.total_duration) || 0;
   const totalStatsCalls = todayTotal || 1;
   const incomingPct = Math.round((incomingCalls / totalStatsCalls) * 100);
   const outgoingPct = Math.round((outgoingCalls / totalStatsCalls) * 100);
@@ -1478,7 +1486,7 @@ export default function CallLogsScreen() {
                       { color: t.text, fontVariant: ["tabular-nums"] },
                     ]}
                   >
-                    {formatDuration(stats?.today_total_duration || 0)}
+                    {formatDuration(displayDuration)}
                   </Text>
                   <Text style={[styles.analyticsKpiLbl, { color: t.textSecondary }]}>
                     Talk Time
@@ -1512,10 +1520,8 @@ export default function CallLogsScreen() {
                       { color: t.text, fontVariant: ["tabular-nums"] },
                     ]}
                   >
-                    {stats?.today_total_calls
-                      ? formatDuration(
-                          Math.round((stats?.today_total_duration || 0) / stats.today_total_calls)
-                        )
+                    {todayTotal
+                      ? formatDuration(Math.round(displayDuration / todayTotal))
                       : "0s"}
                   </Text>
                   <Text style={[styles.analyticsKpiLbl, { color: t.textSecondary }]}>
