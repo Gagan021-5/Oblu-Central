@@ -419,14 +419,16 @@ export default function CallLogsScreen() {
         selectedStatsUser && selectedStatsUser !== "all"
           ? `/admin/stats/${selectedStatsUser}/`
           : "/admin/stats/";
-      const [statsRes, membersRes] = await Promise.all([
+      const [statsRes, membersRes] = await Promise.allSettled([
         api.get(endpoint),
         api.get("/admin/users/"),
       ]);
-      setStats(statsRes.data);
-      setTeamMembers(membersRes.data.results || membersRes.data);
-    } catch {
-      // Silently handled
+      if (statsRes.status === "fulfilled") {
+        setStats(statsRes.value.data);
+      }
+      if (membersRes.status === "fulfilled") {
+        setTeamMembers(membersRes.value.data.results || membersRes.value.data);
+      }
     } finally {
       setStatsLoading(false);
     }
@@ -464,17 +466,27 @@ export default function CallLogsScreen() {
   }, [stats]);
 
   const useTodayOnly = datePreset === "1d";
-  const incomingCalls =
-    (useTodayOnly ? stats?.today_calls_by_type?.incoming : stats?.calls_by_type?.incoming) || 0;
-  const outgoingCalls =
-    (useTodayOnly ? stats?.today_calls_by_type?.outgoing : stats?.calls_by_type?.outgoing) || 0;
-  const missedCalls =
-    (useTodayOnly ? stats?.today_calls_by_type?.missed : stats?.calls_by_type?.missed) || 0;
-  const todayTotal =
-    (useTodayOnly ? stats?.today_total_calls : stats?.total_calls) ??
-    (incomingCalls + outgoingCalls + missedCalls);
-  const displayDuration =
-    (useTodayOnly ? stats?.today_total_duration : stats?.total_duration) || 0;
+  const fallbackIncoming = logs.filter((l) => l.call_type === "incoming").length;
+  const fallbackOutgoing = logs.filter((l) => l.call_type === "outgoing").length;
+  const fallbackMissed = logs.filter((l) => l.call_type === "missed").length;
+  const fallbackDuration = logs.reduce((acc, l) => acc + (l.duration || 0), 0);
+
+  const incomingCalls = stats
+    ? (useTodayOnly ? stats?.today_calls_by_type?.incoming : stats?.calls_by_type?.incoming) || 0
+    : fallbackIncoming;
+  const outgoingCalls = stats
+    ? (useTodayOnly ? stats?.today_calls_by_type?.outgoing : stats?.calls_by_type?.outgoing) || 0
+    : fallbackOutgoing;
+  const missedCalls = stats
+    ? (useTodayOnly ? stats?.today_calls_by_type?.missed : stats?.calls_by_type?.missed) || 0
+    : fallbackMissed;
+  const todayTotal = stats
+    ? (useTodayOnly ? stats?.today_total_calls : stats?.total_calls) ??
+      (incomingCalls + outgoingCalls + missedCalls)
+    : totalCount ?? logs.length;
+  const displayDuration = stats
+    ? (useTodayOnly ? stats?.today_total_duration : stats?.total_duration) || 0
+    : fallbackDuration;
   const totalStatsCalls = todayTotal || 1;
   const incomingPct = Math.round((incomingCalls / totalStatsCalls) * 100);
   const outgoingPct = Math.round((outgoingCalls / totalStatsCalls) * 100);
