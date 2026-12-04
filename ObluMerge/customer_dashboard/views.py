@@ -723,8 +723,9 @@ class UnassignedView(RBACViewMixin,TemplateView):
 
 
     def get_context_data(self, **kwargs):
+        from .services import get_unassigned_customers_queryset
         ctx = super().get_context_data(**kwargs)
-        ctx["unassigned"] = Customer.objects.filter(salesperson__isnull=True)
+        ctx["unassigned"] = get_unassigned_customers_queryset()
         return ctx
 
 
@@ -1746,20 +1747,13 @@ class ApproveVoucherClaimsView(RBACViewMixin, View):
     template_name = "customers/approve_voucher_claims.html"
 
     def get(self, request):
+        from .services import list_pending_voucher_claims
         sp = get_logged_in_salesperson(request.user)
 
         if not sp:
             return render(request, self.template_name, {"requests": []})
 
-        requests = (
-            CustomerVoucherStatus.objects
-            .select_related("customer", "voucher", "claim_requested_by")
-            .filter(
-                customer__salesperson=sp,
-                claim_status="PENDING"
-            )
-            .order_by("-voucher_date")
-        )
+        requests = list_pending_voucher_claims(salesperson=sp)
 
         return render(request, self.template_name, {
             "requests": requests,
@@ -1767,6 +1761,7 @@ class ApproveVoucherClaimsView(RBACViewMixin, View):
         })
 
     def post(self, request):
+        from .services import review_pending_voucher_claim
         sp = get_logged_in_salesperson(request.user)
         cvs_id = request.POST.get("cvs_id")
         action = request.POST.get("action")  # approve / reject
@@ -1774,25 +1769,14 @@ class ApproveVoucherClaimsView(RBACViewMixin, View):
         if not sp or not cvs_id:
             return redirect("customers:approve_voucher_claims")
 
-        cvs = CustomerVoucherStatus.objects.select_related(
-            "customer"
-        ).filter(id=cvs_id).first()
-
-        # must be his customer
-        if not cvs or cvs.customer.salesperson_id != sp.id:
-            return redirect("customers:approve_voucher_claims")
-
-        if action == "approve":
-            cvs.sold_by = cvs.claim_requested_by
-            cvs.claim_status = "APPROVED"
-            messages.success(request, "Voucher claim approved.")
-
-        elif action == "reject":
-            cvs.claim_status = "REJECTED"
-            messages.info(request, "Voucher claim rejected.")
-
-        cvs.claim_requested_by = None
-        cvs.save()
+        try:
+            review_pending_voucher_claim(cvs_id, action, reviewer_sp=sp)
+            if action == "approve":
+                messages.success(request, "Voucher claim approved.")
+            else:
+                messages.info(request, "Voucher claim rejected.")
+        except (PermissionError, ValueError, Http404):
+            pass
 
         return redirect("customers:approve_voucher_claims")
 
@@ -1841,22 +1825,15 @@ class AdminVoucherClaimManagementView(RBACViewMixin, View):
     template_name = "customers/admin_voucher_claim_management.html"
 
     def get(self, request):
+        from .services import list_vouchers_for_month
         month = request.GET.get("month")  # format: YYYY-MM
 
         vouchers = []
         if month:
-            year, mon = month.split("-")
-
-            vouchers = (
-                CustomerVoucherStatus.objects
-                .select_related("customer", "voucher", "sold_by", "customer__salesperson")
-                .filter(
-                    voucher_type__iexact="TAX INVOICE",
-                    voucher_date__year=int(year),
-                    voucher_date__month=int(mon),
-                )
-                .order_by("-voucher_date")
-            )
+            try:
+                vouchers = list_vouchers_for_month(month)
+            except (ValueError, TypeError):
+                vouchers = []
 
         salespersons = SalesPerson.objects.all().order_by("name")
 
@@ -1867,32 +1844,20 @@ class AdminVoucherClaimManagementView(RBACViewMixin, View):
         })
 
     def post(self, request):
+        from .services import assign_voucher_sold_by
         cvs_id = request.POST.get("cvs_id")
         sold_by_id = request.POST.get("sold_by")
 
         if not cvs_id:
             return redirect("customers:admin_voucher_claim_management")
 
-        cvs = CustomerVoucherStatus.objects.filter(id=cvs_id).first()
-
-        if not cvs:
+        try:
+            assign_voucher_sold_by(cvs_id, sold_by_id)
+            messages.success(request, "Voucher claim updated.")
+        except Http404:
             messages.error(request, "Voucher not found.")
-            return redirect(request.META.get("HTTP_REFERER"))
 
-        if sold_by_id == "":
-            cvs.sold_by = None
-            cvs.claim_status = "NONE"
-        else:
-            sp = SalesPerson.objects.filter(id=sold_by_id).first()
-            if sp:
-                cvs.sold_by = sp
-                cvs.claim_status = "APPROVED"
-
-        cvs.claim_requested_by = None  # admin override clears disputes
-        cvs.save()
-
-        messages.success(request, "Voucher claim updated.")
-        return redirect(request.META.get("HTTP_REFERER"))
+        return redirect(request.META.get("HTTP_REFERER") or "customers:admin_voucher_claim_management")
 
 class SalesReportView(RBACViewMixin,TemplateView):
     template_name = "customers/sales_report.html"

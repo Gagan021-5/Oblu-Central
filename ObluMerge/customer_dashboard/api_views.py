@@ -1738,27 +1738,17 @@ class CustomerWorkspaceToolsView(APIView):
             return Response([])
 
         if tool == "unassigned":
-            username = (request.user.username or "").lower().strip()
+            from .services import get_unassigned_customers_queryset
             is_assigner = (
                 request.user.is_superuser
                 or request.user.is_staff
                 or is_admin(request.user)
-                or self._has_role(request.user, "admin", "superuser", "sales_head", "business", "business_manager", "buss_mgr")
-                or "vibhuti" in username
-                or "bhavya" in username
+                or self._has_role(request.user, "admin", "superuser", "sales_head", "sales_mgr", "business", "business_manager", "buss_mgr")
                 or _has_customer_permission(request.user, "customer.view_all")
             )
             if not is_assigner:
                 raise PermissionDenied("Unassigned customer access requires customer.view_all permission.")
-            unassigned_qs = Customer.objects.filter(salesperson__isnull=True).order_by("name")
-            q_search = request.query_params.get("search", "").strip()
-            if q_search:
-                unassigned_qs = unassigned_qs.filter(
-                    Q(name__icontains=q_search) |
-                    Q(state__icontains=q_search) |
-                    Q(district__icontains=q_search) |
-                    Q(phone__icontains=q_search)
-                )
+            unassigned_qs = get_unassigned_customers_queryset(request.query_params.get("search", ""))
 
             salespersons = [
                 sp for sp in SalesPerson.objects.order_by("name").values("id", "name")
@@ -1781,44 +1771,33 @@ class CustomerWorkspaceToolsView(APIView):
             })
 
         if tool == "voucher-approvals":
+            from .services import list_pending_voucher_claims, list_vouchers_for_month
             sp = SalesPerson.objects.filter(user=request.user).first()
             is_management = (
                 request.user.is_staff
                 or request.user.is_superuser
                 or is_admin(request.user)
-                or self._has_role(request.user, "admin", "accounts_operations", "sales_head", "business")
+                or self._has_role(request.user, "admin", "accounts_operations", "sales_head", "sales_mgr", "business")
                 or can(request.user, "customer.view_all")
             )
             if not sp and not is_management:
                 return Response({"error": "Voucher approvals access is not enabled for this account."}, status=403)
 
+            accessible_sp_ids = None
+            if not is_management and sp:
+                from access_control.roles import get_accessible_salesperson_ids
+                accessible_sp_ids = get_accessible_salesperson_ids(request.user) or [sp.id]
+
             month_param = (request.query_params.get("month") or request.query_params.get("month_picker") or "").strip()
             has_month = bool(month_param and month_param.lower() != "all" and "-" in month_param)
 
-            qs = (
-                CustomerVoucherStatus.objects
-                .select_related("customer", "customer__salesperson", "voucher", "claim_requested_by", "sold_by")
-            )
             if has_month:
                 try:
-                    y_str, m_str = month_param.split("-", 1)
-                    qs = qs.filter(
-                        voucher_type__iexact="TAX INVOICE",
-                        voucher_date__year=int(y_str),
-                        voucher_date__month=int(m_str),
-                    )
+                    qs = list_vouchers_for_month(month_param, accessible_salesperson_ids=accessible_sp_ids)
                 except (TypeError, ValueError):
-                    qs = qs.filter(claim_status="PENDING")
+                    qs = list_pending_voucher_claims(salesperson=sp, accessible_salesperson_ids=accessible_sp_ids)
             else:
-                qs = qs.filter(claim_status="PENDING")
-
-            if not is_management and sp:
-                from access_control.roles import get_accessible_salesperson_ids
-                accessible_sp_ids = get_accessible_salesperson_ids(request.user)
-                if accessible_sp_ids:
-                    qs = qs.filter(customer__salesperson_id__in=accessible_sp_ids)
-                else:
-                    qs = qs.filter(customer__salesperson=sp)
+                qs = list_pending_voucher_claims(salesperson=sp, accessible_salesperson_ids=accessible_sp_ids)
 
             salespersons = [
                 {"id": person.id, "name": person.name}
@@ -1921,25 +1900,16 @@ class CustomerWorkspaceToolsView(APIView):
             return Response({"error": "Unknown payment follow-up action."}, status=400)
 
         if tool == "unassigned":
-            # STRICT RBAC: Only Business Manager (vibhuti_), Sales Head (bhavya), and Admins can assign customers
-            username = (request.user.username or "").lower().strip()
-            is_admin_user = (
+            from .services import assign_customers_to_salesperson
+            is_allowed_assigner = (
                 request.user.is_superuser
                 or request.user.is_staff
                 or is_admin(request.user)
-                or self._has_role(request.user, "admin", "superuser")
-                or username in ("infected", "admin")
+                or self._has_role(request.user, "admin", "superuser", "business", "business_manager", "buss_mgr", "sales_head", "sales_mgr")
+                or can(request.user, "customer.view_all")
             )
-            is_buss_mgr = (
-                "vibhuti" in username
-                or self._has_role(request.user, "business", "business_manager", "buss_mgr")
-            )
-            is_sales_head = (
-                "bhavya" in username
-                or self._has_role(request.user, "sales_head")
-            )
-            if not (is_admin_user or is_buss_mgr or is_sales_head):
-                raise PermissionDenied("Only Business Manager (Vibhuti), Sales Head (Bhavya), and Admins can assign customers.")
+            if not is_allowed_assigner:
+                raise PermissionDenied("Only Business Manager, Sales Head, or Admins can assign customers.")
 
             customer_id = request.data.get("customer_id")
             customer_ids = request.data.get("customer_ids")
@@ -1949,9 +1919,10 @@ class CustomerWorkspaceToolsView(APIView):
             if not customer_id and not customer_ids:
                 return Response({"error": "customer_id or customer_ids is required"}, status=400)
 
-            salesperson = get_object_or_404(SalesPerson, id=salesperson_id)
-            target_ids = list(customer_ids) if customer_ids else [customer_id]
-            updated_count = Customer.objects.filter(id__in=target_ids).update(salesperson=salesperson)
+            salesperson, target_ids, updated_count = assign_customers_to_salesperson(
+                customer_ids if customer_ids else [customer_id],
+                salesperson_id,
+            )
 
             return Response({
                 "status": "ok",
@@ -1963,12 +1934,13 @@ class CustomerWorkspaceToolsView(APIView):
             })
 
         if tool == "voucher-approvals":
+            from .services import assign_voucher_sold_by, review_pending_voucher_claim
             sp = SalesPerson.objects.filter(user=request.user).first()
             is_management = (
                 request.user.is_staff
                 or request.user.is_superuser
                 or is_admin(request.user)
-                or self._has_role(request.user, "admin", "accounts_operations", "sales_head", "business")
+                or self._has_role(request.user, "admin", "accounts_operations", "sales_head", "sales_mgr", "business")
                 or can(request.user, "customer.view_all")
             )
             if not sp and not is_management:
@@ -1978,17 +1950,7 @@ class CustomerWorkspaceToolsView(APIView):
             if action == "assign_sold_by" or "sold_by" in request.data:
                 if not is_management:
                     return Response({"error": "Only management can directly assign Sold By."}, status=403)
-                row = get_object_or_404(CustomerVoucherStatus, pk=request.data.get("id"))
-                sold_by_id = request.data.get("sold_by")
-                if sold_by_id in ("", None):
-                    row.sold_by = None
-                    row.claim_status = "NONE"
-                else:
-                    target_sp = get_object_or_404(SalesPerson, pk=sold_by_id)
-                    row.sold_by = target_sp
-                    row.claim_status = "APPROVED"
-                row.claim_requested_by = None
-                row.save(update_fields=["sold_by", "claim_status", "claim_requested_by", "updated_at"])
+                row = assign_voucher_sold_by(request.data.get("id"), request.data.get("sold_by"))
                 return Response({
                     "success": True,
                     "id": row.pk,
@@ -1997,24 +1959,24 @@ class CustomerWorkspaceToolsView(APIView):
                     "claim_status": row.claim_status,
                 })
 
-            row = get_object_or_404(CustomerVoucherStatus, pk=request.data.get("id"), claim_status="PENDING")
+            accessible_sp_ids = None
             if not is_management and sp:
                 from access_control.roles import get_accessible_salesperson_ids
-                accessible_sp_ids = set(get_accessible_salesperson_ids(request.user))
-                if row.customer.salesperson_id not in accessible_sp_ids and row.customer.salesperson_id != sp.id:
-                    return Response({"error": "You can only approve or reject claims for your own team's customers."}, status=403)
+                accessible_sp_ids = get_accessible_salesperson_ids(request.user)
 
-            if action not in {"approve", "reject"}:
-                return Response({"error": "action must be approve or reject"}, status=400)
+            try:
+                row = review_pending_voucher_claim(
+                    request.data.get("id"),
+                    action,
+                    reviewer_sp=sp,
+                    accessible_sp_ids=accessible_sp_ids,
+                    is_management=is_management,
+                )
+            except PermissionError as exc:
+                return Response({"error": str(exc)}, status=403)
+            except ValueError as exc:
+                return Response({"error": str(exc)}, status=400)
 
-            if action == "approve":
-                row.sold_by = row.claim_requested_by
-                row.claim_status = "APPROVED"
-            else:
-                row.claim_status = "REJECTED"
-
-            row.claim_requested_by = None
-            row.save(update_fields=["sold_by", "claim_status", "claim_requested_by", "updated_at"])
             return Response({"success": True, "id": row.pk, "status": row.claim_status})
 
         if tool == "admin-incentive-control":
