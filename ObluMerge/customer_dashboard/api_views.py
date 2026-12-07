@@ -899,7 +899,17 @@ class CustomerExportPdfView(APIView):
                         customer=OuterRef("pk"),
                         is_credit_period_crossed=True,
                     )
-                )
+                ),
+                has_any_voucher=Exists(
+                    CustomerVoucherStatus.objects.filter(
+                        customer=OuterRef("pk"),
+                    )
+                ),
+                latest_remark_at=Subquery(
+                    CustomerRemark.objects.filter(customer=OuterRef("pk"))
+                    .order_by("-created_at")
+                    .values("created_at")[:1]
+                ),
             )
         )
 
@@ -930,29 +940,29 @@ class CustomerExportPdfView(APIView):
                 | Q(phone__icontains=search)
                 | Q(state__icontains=search)
                 | Q(district__icontains=search)
-                | Q(city__icontains=search)
-                | Q(contact_person__icontains=search)
+                | Q(email__icontains=search)
             )
             filter_labels.append(f"Search: {search}")
 
         payment_status = request.query_params.get("payment_status", "all").strip().lower()
-        has_overdue_q = Q(voucher_statuses__is_credit_period_crossed=True)
         has_balance_q = Q(credit_profile__outstanding_balance__gt=0)
         if payment_status == "overdue":
-            qs = qs.filter(has_overdue_q).distinct()
+            qs = qs.filter(has_overdue=True)
             filter_labels.append("Status: Overdue")
         elif payment_status == "pending":
-            qs = qs.filter(has_balance_q).exclude(has_overdue_q).distinct()
+            qs = qs.filter(has_balance_q, has_overdue=False)
             filter_labels.append("Status: Pending")
         elif payment_status == "paid":
-            qs = qs.exclude(has_overdue_q).filter(Q(credit_profile__outstanding_balance__lte=0) | Q(credit_profile__isnull=True)).distinct()
+            qs = qs.filter(has_overdue=False).filter(
+                Q(credit_profile__outstanding_balance__lte=0) | Q(credit_profile__isnull=True)
+            )
             filter_labels.append("Status: Paid")
         elif payment_status == "no_payment":
-            qs = qs.filter(voucher_statuses__isnull=True).distinct()
+            qs = qs.filter(has_any_voucher=False)
             filter_labels.append("Status: No Payment")
 
         if request.query_params.get("has_outstanding", "").lower() == "true":
-            qs = qs.filter(has_balance_q).distinct()
+            qs = qs.filter(has_balance_q)
             filter_labels.append("Balance: Outstanding Only")
 
         ordering_key = request.query_params.get("ordering", "default").strip()
@@ -1045,9 +1055,9 @@ class CustomerExportPdfView(APIView):
             headers = [
                 "#",
                 "Customer Name",
-                "Contact Person",
+                "Email",
                 "Phone",
-                "City / State",
+                "District / State",
                 "Salesperson",
                 "Status",
                 "Outstanding (INR)",
@@ -1061,9 +1071,9 @@ class CustomerExportPdfView(APIView):
                 outstanding = float(credit_profile.outstanding_balance) if credit_profile and credit_profile.outstanding_balance else 0.0
                 credit_days = credit_profile.credit_period_days if credit_profile else 7
                 sp_name = cust.salesperson.name if cust.salesperson else "Unassigned"
-                city_part = (cust.district or cust.city or "").strip()
+                district_part = (cust.district or "").strip()
                 state_part = (cust.state or "").strip()
-                location = ", ".join(p for p in (city_part, state_part) if p) or "-"
+                location = ", ".join(p for p in (district_part, state_part) if p) or "-"
 
                 if getattr(cust, "has_overdue", False):
                     status_label = "Overdue"
@@ -1072,12 +1082,16 @@ class CustomerExportPdfView(APIView):
                 else:
                     status_label = "Paid"
 
-                last_contact = str(cust.last_contact_time or "No recent contact")
+                latest_remark_at = getattr(cust, "latest_remark_at", None)
+                if latest_remark_at:
+                    last_contact = timezone.localtime(latest_remark_at).strftime("%d %b %Y")
+                else:
+                    last_contact = "No recent contact"
 
                 table_data.append([
                     Paragraph(str(idx), cell_style),
                     Paragraph(escape(cust.name or "-"), cell_style),
-                    Paragraph(escape(cust.contact_person or "-"), cell_style),
+                    Paragraph(escape(cust.email or "-"), cell_style),
                     Paragraph(escape(str(cust.phone or "-")), cell_style),
                     Paragraph(escape(location), cell_style),
                     Paragraph(escape(sp_name), cell_style),
@@ -2028,7 +2042,7 @@ class CustomerWorkspaceToolsView(APIView):
                 thread.solved_at = timezone.now()
                 thread.save()
                 PaymentTicketEvent.objects.create(
-                    thread=thread,
+                    thread=thread,  
                     event_type="SOLVED",
                     performed_by=request.user,
                 )
