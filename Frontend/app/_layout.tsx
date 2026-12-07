@@ -33,6 +33,7 @@ if ((TextInput as any).defaultProps == null) {
 LogBox.ignoreLogs([
   "expo-notifications: Custom sound 'default' not found",
   "Custom sound 'default' not found in native app",
+  "Looks like you have configured linking in multiple places",
 ]);
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
