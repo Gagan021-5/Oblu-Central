@@ -33,6 +33,8 @@
       "policy": "appVersion"
     },
     "updates": {
+      "enabled": false,
+      "checkAutomatically": "NEVER",
       "url": "https://u.expo.dev/035c640b-f294-4ced-82b8-4f7513c87b4d"
     },
     "web": {
