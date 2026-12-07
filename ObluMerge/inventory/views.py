@@ -10029,21 +10029,21 @@ class ProductContributionSummaryView(TemplateView):
         grand_total = stock_qs.aggregate(total=Sum('amount'))['total'] or 0
 
         # 3. Product-wise Summary
-        product_stats = (
-            stock_qs.values('item__id', 'item__name', 'item__category__name', 'item_name_text')
+        search_query = self.request.GET.get('search', '').strip()
+        product_qs = stock_qs
+        if search_query:
+            product_qs = product_qs.filter(
+                Q(item__name__icontains=search_query)
+                | Q(item_name_text__icontains=search_query)
+            )
+        product_stats = list(
+            product_qs.values('item__id', 'item__name', 'item__category__name', 'item_name_text')
             .annotate(total_sales=Sum('amount'))
             .order_by('-total_sales')
         )
-        search_query = self.request.GET.get('search', '').strip()
-        if search_query:
-            product_stats = [
-                p for p in product_stats
-                if search_query.lower() in (p['item__name'] or "").lower() or
-                   search_query.lower() in (p['item_name_text'] or "").lower()
-            ]
 
         # 4. Category-wise Summary
-        category_stats = (
+        category_stats = list(
             stock_qs.values('item__category__name')
             .annotate(total_sales=Sum('amount'))
             .order_by('-total_sales')
@@ -10062,6 +10062,7 @@ class ProductContributionSummaryView(TemplateView):
             "grand_total": grand_total,
             "start_date": start_date,
             "end_date": end_date,
+            "search": search_query,
         })
         return context
 

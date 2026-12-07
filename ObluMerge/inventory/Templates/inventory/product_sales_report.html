@@ -1,253 +1,664 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Product Sales Analysis | Dashboard</title>
-    
-    <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Google Fonts: Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+{% extends 'inventory/base.html' %}
+{% load static %}
 
-    <style>
-        :root {
-            --bg-body: #f8fafc;
-            --sidebar-bg: #ffffff;
-            --accent: #6366f1;
-            --text-main: #1e293b;
-            --text-muted: #64748b;
-            --card-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+{% block title %}Product Sales Analytics | Oblu Inventory{% endblock %}
+
+{% block content %}
+<style>
+    :root {
+        --oblu-teal: #78c2ad;
+        --oblu-teal-dark: #469680;
+        --oblu-teal-deep: #2e6958;
+        --oblu-teal-soft: rgba(120, 194, 173, 0.14);
+        --oblu-slate-900: #0f172a;
+        --oblu-slate-800: #1e293b;
+        --oblu-slate-700: #334155;
+        --oblu-slate-500: #64748b;
+        --oblu-slate-400: #94a3b8;
+        --oblu-slate-200: #e2e8f0;
+        --oblu-slate-100: #f1f5f9;
+        --glass-bg: rgba(255, 255, 255, 0.9);
+        --glass-border: rgba(226, 232, 240, 0.85);
+        --glass-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(226, 232, 240, 0.6);
+        --radius-card: 20px;
+    }
+
+    .sales-dashboard-container {
+        min-height: calc(100vh - 72px);
+        padding: 28px 32px 56px;
+        background:
+            radial-gradient(1000px circle at 90% -10%, rgba(120, 194, 173, 0.15), transparent 45%),
+            radial-gradient(800px circle at 5% 40%, rgba(56, 189, 248, 0.08), transparent 40%),
+            radial-gradient(900px circle at 50% 110%, rgba(99, 102, 241, 0.05), transparent 50%),
+            #f8fafc;
+        color: var(--oblu-slate-800);
+        width: 100%;
+    }
+
+    @media (max-width: 768px) {
+        .sales-dashboard-container {
+            padding: 18px 14px 40px;
         }
+    }
 
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: var(--bg-body);
-            color: var(--text-main);
-            overflow-x: hidden;
+    .sales-shell {
+        max-width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+    }
+
+    .hero-strip {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        flex-wrap: wrap;
+        gap: 16px;
+    }
+
+    .hero-title {
+        font-size: clamp(1.65rem, 2.8vw, 2.4rem);
+        line-height: 1.1;
+        font-weight: 800;
+        letter-spacing: -0.9px;
+        color: var(--oblu-slate-900);
+        margin: 0;
+    }
+
+    .hero-title .gradient-text {
+        background: linear-gradient(115deg, #2e6958 0%, #469680 45%, #0284c7 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+
+    .hero-desc {
+        color: var(--oblu-slate-500);
+        font-size: 0.92rem;
+        margin: 6px 0 0;
+    }
+
+    .period-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--glass-bg);
+        border: 1px solid var(--glass-border);
+        border-radius: 9999px;
+        padding: 8px 16px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--oblu-teal-deep);
+        box-shadow: var(--glass-shadow);
+    }
+
+    .glass-card {
+        background: var(--glass-bg);
+        backdrop-filter: blur(12px);
+        border: 1px solid var(--glass-border);
+        border-radius: var(--radius-card);
+        box-shadow: var(--glass-shadow);
+    }
+
+    .filter-bar {
+        padding: 18px 20px;
+    }
+
+    .filter-label {
+        display: block;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--oblu-slate-500);
+        margin-bottom: 6px;
+    }
+
+    .oblu-input, .oblu-select {
+        width: 100%;
+        height: 42px;
+        border: 1px solid #dbe4ee;
+        border-radius: 12px;
+        padding: 0 12px;
+        font-size: 0.875rem;
+        color: var(--oblu-slate-800);
+        background: #ffffff;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .oblu-input:focus, .oblu-select:focus {
+        outline: none;
+        border-color: var(--oblu-teal-dark);
+        box-shadow: 0 0 0 3px rgba(120, 194, 173, 0.22);
+    }
+
+    .oblu-search-wrap {
+        position: relative;
+    }
+
+    .oblu-search-wrap i {
+        position: absolute;
+        left: 13px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--oblu-slate-400);
+        pointer-events: none;
+    }
+
+    .oblu-search-wrap .oblu-input {
+        padding-left: 36px;
+    }
+
+    .btn-oblu-primary {
+        height: 42px;
+        border: none;
+        border-radius: 12px;
+        padding: 0 18px;
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: #ffffff;
+        background: linear-gradient(135deg, #2e6958 0%, #469680 100%);
+        box-shadow: 0 6px 16px -4px rgba(46, 105, 88, 0.45);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        width: 100%;
+    }
+
+    .btn-oblu-primary:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 10px 20px -4px rgba(46, 105, 88, 0.5);
+        color: #ffffff;
+    }
+
+    .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+    }
+
+    @media (max-width: 1100px) {
+        .kpi-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
+    }
 
-        /* --- SIDEBAR RESPONSIVENESS --- */
-        .sidebar-categories {
-            background-color: var(--sidebar-bg);
-            border-right: 1px solid #e2e8f0;
-            padding: 2rem 1.5rem;
+    @media (max-width: 576px) {
+        .kpi-grid {
+            grid-template-columns: 1fr;
         }
+    }
 
-        @media (min-width: 992px) {
-            .sidebar-categories {
-                min-height: 100vh;
-                position: sticky;
-                top: 0;
-            }
+    .kpi-card {
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .kpi-card:hover {
+        transform: translateY(-2px);
+    }
+
+    .kpi-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .kpi-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+    }
+
+    .kpi-label {
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--oblu-slate-500);
+    }
+
+    .kpi-value {
+        font-size: 1.45rem;
+        font-weight: 800;
+        color: var(--oblu-slate-900);
+        letter-spacing: -0.4px;
+        line-height: 1.2;
+    }
+
+    .kpi-sub {
+        font-size: 0.78rem;
+        color: var(--oblu-slate-500);
+    }
+
+    .workspace-grid {
+        display: grid;
+        grid-template-columns: 310px minmax(0, 1fr);
+        gap: 20px;
+        align-items: start;
+    }
+
+    @media (max-width: 1080px) {
+        .workspace-grid {
+            grid-template-columns: 1fr;
         }
+    }
 
-        @media (max-width: 991px) {
-            .sidebar-categories {
-                border-right: none;
-                border-bottom: 1px solid #e2e8f0;
-                min-height: auto;
-                padding: 1.5rem;
-            }
-        }
+    .category-panel {
+        padding: 20px;
+    }
 
-        .category-item { margin-bottom: 1.5rem; }
-        .category-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
-        .category-name { font-size: 0.85rem; font-weight: 600; }
-        .category-perc { font-size: 0.75rem; font-weight: 700; color: var(--accent); }
-        .progress-custom { height: 6px; background-color: #f1f5f9; border-radius: 10px; overflow: hidden; }
+    .panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 14px;
+    }
 
-        .bar-1 { background-color: #6366f1; }
-        .bar-2 { background-color: #06b6d4; }
-        .bar-3 { background-color: #10b981; }
-        .bar-4 { background-color: #f59e0b; }
-        .bar-5 { background-color: #f43f5e; }
+    .panel-title {
+        font-size: 1rem;
+        font-weight: 700;
+        color: var(--oblu-slate-900);
+        margin: 0;
+    }
 
-        /* --- MAIN CONTENT RESPONSIVENESS --- */
-        .main-workspace { padding: 1.5rem; }
-        @media (min-width: 992px) { .main-workspace { padding: 2rem 3rem; } }
+    .category-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-height: 540px;
+        overflow-y: auto;
+        padding-right: 4px;
+    }
 
-        .glass-header {
-            background: white;
-            padding: 1.25rem;
-            border-radius: 16px;
-            box-shadow: var(--card-shadow);
-            margin-bottom: 2rem;
-        }
+    .cat-btn {
+        width: 100%;
+        text-align: left;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        border-radius: 14px;
+        padding: 12px 14px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
 
-        .calendar-input {
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
-            padding: 0.5rem;
-            font-size: 0.85rem;
-            width: 100%;
-        }
+    .cat-btn:hover {
+        border-color: var(--oblu-teal);
+        background: #f0fdf9;
+    }
 
-        .kpi-card {
-            background: white;
-            border-radius: 16px;
-            padding: 1.25rem;
-            box-shadow: var(--card-shadow);
-            height: 100%;
-        }
+    .cat-btn.active {
+        border-color: var(--oblu-teal-dark);
+        background: linear-gradient(135deg, rgba(120, 194, 173, 0.16) 0%, rgba(70, 150, 128, 0.08) 100%);
+        box-shadow: 0 4px 12px -4px rgba(46, 105, 88, 0.2);
+    }
 
-        .kpi-icon {
-            width: 40px;
-            height: 40px;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 0.75rem;
-        }
+    .cat-row-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
+    }
 
-        .product-container {
-            background: white;
-            border-radius: 16px;
-            box-shadow: var(--card-shadow);
-            margin-top: 2rem;
-        }
+    .cat-name {
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: var(--oblu-slate-800);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
 
-        /* Mobile table text size */
-        @media (max-width: 768px) {
-            .table { font-size: 0.85rem; }
-            .btn-action { padding: 0.4rem 0.8rem; font-size: 0.75rem; }
-            h3 { font-size: 1.5rem; }
-        }
+    .cat-pct {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--oblu-teal-deep);
+        flex-shrink: 0;
+    }
 
-        .badge-soft { background-color: #eef2ff; color: #4338ca; font-weight: 600; padding: 0.3rem 0.6rem; border-radius: 6px; font-size: 0.75rem; }
-    </style>
-</head>
-<body>
+    .cat-track {
+        height: 6px;
+        border-radius: 9999px;
+        background: #eef2f7;
+        overflow: hidden;
+        margin-bottom: 6px;
+    }
 
-<div class="container-fluid p-0">
-    <div class="row g-0">
+    .cat-fill {
+        height: 100%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #78c2ad, #469680);
+    }
 
-        <!-- LEFT SIDEBAR -->
-        <aside class="col-lg-3 col-xl-2 sidebar-categories">
-            <div class="d-flex align-items-center mb-4">
-                <div class="bg-primary p-2 rounded-3 me-2 text-white"><i class="bi bi-bar-chart-fill"></i></div>
-                <h5 class="fw-bold mb-0">SalesPro</h5>
+    .cat-val {
+        font-size: 0.74rem;
+        color: var(--oblu-slate-500);
+        display: flex;
+        justify-content: space-between;
+    }
+
+    .rankings-panel {
+        overflow: hidden;
+    }
+
+    .rankings-header {
+        padding: 18px 22px;
+        border-bottom: 1px solid var(--oblu-slate-200);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .oblu-table {
+        width: 100%;
+        margin-bottom: 0;
+    }
+
+    .oblu-table thead th {
+        background: #f8fafc;
+        color: var(--oblu-slate-500);
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        border-bottom: 1px solid var(--oblu-slate-200);
+        padding: 12px 16px;
+    }
+
+    .oblu-table tbody td {
+        padding: 14px 16px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+        font-size: 0.875rem;
+    }
+
+    .oblu-table tbody tr:hover {
+        background: rgba(120, 194, 173, 0.06);
+    }
+
+    .badge-cat {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 9999px;
+        font-size: 0.73rem;
+        font-weight: 600;
+        background: rgba(120, 194, 173, 0.16);
+        color: #2e6958;
+    }
+
+    .btn-view {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 12px;
+        border-radius: 10px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--oblu-teal-deep);
+        background: rgba(120, 194, 173, 0.16);
+        text-decoration: none;
+        transition: all 0.15s ease;
+    }
+
+    .btn-view:hover {
+        background: var(--oblu-teal-dark);
+        color: #ffffff;
+    }
+</style>
+
+<div class="sales-dashboard-container">
+    <div class="sales-shell">
+
+        <!-- Hero Header -->
+        <div class="hero-strip">
+            <div>
+                <h1 class="hero-title">Product <span class="gradient-text">Sales Analytics</span></h1>
+                <p class="hero-desc">Category contribution, SKU revenue rankings, and date-range performance telemetry.</p>
             </div>
+            <div class="period-pill">
+                <i class="bi bi-calendar3"></i>
+                <span>{{ start_date }} &rarr; {{ end_date }}</span>
+            </div>
+        </div>
 
-            <p class="text-muted small fw-bold text-uppercase mb-3">Category Metrics</p>
-
-            <div class="row row-cols-1 row-cols-md-2 row-cols-lg-1">
-                {% for cat in category_stats %}
-                <div class="col category-item">
-                    <div class="category-header">
-                        <span class="category-name text-truncate">{{ cat.name|default:cat.item__category__name|default:"General" }}</span>
-                        <span class="category-perc">{{ cat.percentage|floatformat:1 }}%</span>
-                    </div>
-                    <div class="progress progress-custom">
-                        <div class="progress-bar {% cycle 'bar-1' 'bar-2' 'bar-3' 'bar-4' 'bar-5' %}" style="width: {{ cat.percentage }}%"></div>
-                    </div>
-                    <div class="d-flex justify-content-between mt-1">
-                        <span class="text-muted" style="font-size: 0.7rem;">Value</span>
-                        <span class="text-dark fw-medium" style="font-size: 0.7rem;">₹{{ cat.total_sales|floatformat:0 }}</span>
+        <!-- Filter & Controls Bar -->
+        <section class="glass-card filter-bar">
+            <form method="GET" class="row g-3 align-items-end">
+                <div class="col-12 col-md-4 col-xl-3">
+                    <label class="filter-label" for="productSearchInput">Search Product</label>
+                    <div class="oblu-search-wrap">
+                        <i class="bi bi-search"></i>
+                        <input
+                            id="productSearchInput"
+                            type="text"
+                            name="search"
+                            value="{{ search|default:'' }}"
+                            class="oblu-input"
+                            placeholder="Filter by product or ID..."
+                            autocomplete="off"
+                        >
                     </div>
                 </div>
-                {% endfor %}
-            </div>
 
-            <div class="mt-4 pt-3 border-top">
-                <div class="p-3 rounded-4 bg-light">
-                    <h6 class="fw-bold small mb-1">Grand Total</h6>
-                    <div class="h5 fw-bold mb-0 text-primary">₹{{ grand_total|floatformat:0 }}</div>
+                <div class="col-12 col-sm-6 col-md-4 col-xl-3">
+                    <label class="filter-label" for="categoryFilterSelect">Category Filter</label>
+                    <select id="categoryFilterSelect" class="oblu-select">
+                        <option value="all">All Categories ({{ category_stats|length }})</option>
+                        {% for cat in category_stats %}
+                        <option value="{{ cat.item__category__name|default:'General'|lower }}">
+                            {{ cat.item__category__name|default:"General" }} ({{ cat.percentage|floatformat:1 }}%)
+                        </option>
+                        {% endfor %}
+                    </select>
                 </div>
+
+                <div class="col-12 col-sm-6 col-md-4 col-xl-2">
+                    <label class="filter-label" for="sortSelect">Sort Rankings</label>
+                    <select id="sortSelect" class="oblu-select">
+                        <option value="sales_desc">Highest Revenue</option>
+                        <option value="sales_asc">Lowest Revenue</option>
+                        <option value="share_desc">Highest Share %</option>
+                        <option value="name_asc">Name (A–Z)</option>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-4 col-xl-1">
+                    <label class="filter-label" for="startDateInput">From</label>
+                    <input id="startDateInput" type="date" name="start_date" value="{{ start_date }}" class="oblu-input">
+                </div>
+
+                <div class="col-6 col-md-4 col-xl-1">
+                    <label class="filter-label" for="endDateInput">To</label>
+                    <input id="endDateInput" type="date" name="end_date" value="{{ end_date }}" class="oblu-input">
+                </div>
+
+                <div class="col-12 col-md-4 col-xl-2 d-flex gap-2">
+                    <button type="submit" class="btn-oblu-primary">
+                        <i class="bi bi-funnel-fill"></i> Update
+                    </button>
+                </div>
+            </form>
+        </section>
+
+        <!-- KPI Row -->
+        <section class="kpi-grid">
+            <div class="glass-card kpi-card">
+                <div class="kpi-top">
+                    <span class="kpi-label">Period Revenue</span>
+                    <span class="kpi-icon" style="background: rgba(120, 194, 173, 0.18); color: #2e6958;">
+                        <i class="bi bi-wallet2"></i>
+                    </span>
+                </div>
+                <div class="kpi-value" id="kpiTotalRevenue">₹{{ grand_total|floatformat:2 }}</div>
+                <div class="kpi-sub">Tax invoices in selected window</div>
             </div>
-        </aside>
 
-        <!-- MAIN CONTENT -->
-        <main class="col-lg-9 col-xl-10 main-workspace">
+            <div class="glass-card kpi-card">
+                <div class="kpi-top">
+                    <span class="kpi-label">Top Item</span>
+                    <span class="kpi-icon" style="background: rgba(16, 185, 129, 0.14); color: #059669;">
+                        <i class="bi bi-award"></i>
+                    </span>
+                </div>
+                <div class="kpi-value" style="font-size: 1.05rem;" title="{{ product_stats.0.name|default:product_stats.0.item__name|default:'N/A' }}">
+                    {{ product_stats.0.name|default:product_stats.0.item__name|default:"N/A"|truncatechars:38 }}
+                </div>
+                <div class="kpi-sub">{{ product_stats.0.percentage|default:0|floatformat:1 }}% of period revenue</div>
+            </div>
 
-            <!-- Responsive Filter Section -->
-            <section class="glass-header">
-                <form method="GET" class="row g-3 align-items-center">
-                    <div class="col-12 col-md-4">
-                        <div class="input-group">
-                            <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
-                            <input type="text" name="search" value="{{ search|default:'' }}" class="form-control border-start-0" placeholder="Search product...">
+            <div class="glass-card kpi-card">
+                <div class="kpi-top">
+                    <span class="kpi-label">Products Ranked</span>
+                    <span class="kpi-icon" style="background: rgba(56, 189, 248, 0.16); color: #0284c7;">
+                        <i class="bi bi-box-seam"></i>
+                    </span>
+                </div>
+                <div class="kpi-value"><span id="visibleProductCount">{{ product_stats|length }}</span> Products</div>
+                <div class="kpi-sub">Across {{ category_stats|length }} categories</div>
+            </div>
+
+            <div class="glass-card kpi-card">
+                <div class="kpi-top">
+                    <span class="kpi-label">Leading Category</span>
+                    <span class="kpi-icon" style="background: rgba(245, 158, 11, 0.15); color: #d97706;">
+                        <i class="bi bi-pie-chart"></i>
+                    </span>
+                </div>
+                <div class="kpi-value" style="font-size: 1.1rem;">
+                    {{ category_stats.0.item__category__name|default:"General"|truncatechars:26 }}
+                </div>
+                <div class="kpi-sub">{{ category_stats.0.percentage|default:0|floatformat:1 }}% category share</div>
+            </div>
+        </section>
+
+        <!-- 2-Column Workspace: Category Sidebar Card + Sales Rankings -->
+        <section class="workspace-grid">
+
+            <!-- Category Metrics Card -->
+            <aside class="glass-card category-panel">
+                <div class="panel-head">
+                    <h5 class="panel-title">Category Metrics</h5>
+                    <button type="button" id="resetCategoryBtn" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold" style="color: #469680; display: none;">
+                        Reset
+                    </button>
+                </div>
+
+                <div class="category-list" id="categoryMetricsList">
+                    <button type="button" class="cat-btn active" data-category="all">
+                        <div class="cat-row-top">
+                            <span class="cat-name">All Categories</span>
+                            <span class="cat-pct">100.0%</span>
                         </div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <input type="date" name="start_date" value="{{ start_date }}" class="calendar-input">
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <input type="date" name="end_date" value="{{ end_date }}" class="calendar-input">
-                    </div>
-                    <div class="col-12 col-md-2">
-                        <button type="submit" class="btn btn-dark w-100 fw-bold shadow-sm py-2">Update</button>
-                    </div>
-                </form>
-            </section>
+                        <div class="cat-track">
+                            <div class="cat-fill" style="width: 100%;"></div>
+                        </div>
+                        <div class="cat-val">
+                            <span>Total</span>
+                            <span class="fw-semibold text-dark">₹{{ grand_total|floatformat:0 }}</span>
+                        </div>
+                    </button>
 
-            <!-- KPI Row -->
-            <div class="row g-3 g-lg-4">
-                <div class="col-12 col-md-4">
-                    <div class="kpi-card">
-                        <div class="kpi-icon bg-indigo-subtle text-primary"><i class="bi bi-wallet2"></i></div>
-                        <p class="text-muted small fw-bold text-uppercase mb-1">Revenue</p>
-                        <h3 class="fw-bold mb-0">₹{{ grand_total|floatformat:2 }}</h3>
-                    </div>
+                    {% for cat in category_stats %}
+                    {% with cname=cat.item__category__name|default:"General" %}
+                    <button type="button" class="cat-btn" data-category="{{ cname|lower }}">
+                        <div class="cat-row-top">
+                            <span class="cat-name" title="{{ cname }}">{{ cname }}</span>
+                            <span class="cat-pct">{{ cat.percentage|floatformat:1 }}%</span>
+                        </div>
+                        <div class="cat-track">
+                            <div class="cat-fill" style="width: {{ cat.percentage|floatformat:2 }}%;"></div>
+                        </div>
+                        <div class="cat-val">
+                            <span>Revenue</span>
+                            <span class="fw-semibold text-dark">₹{{ cat.total_sales|floatformat:0 }}</span>
+                        </div>
+                    </button>
+                    {% endwith %}
+                    {% endfor %}
                 </div>
-                <div class="col-12 col-md-4">
-                    <div class="kpi-card">
-                        <div class="kpi-icon bg-emerald-subtle text-success"><i class="bi bi-award"></i></div>
-                        <p class="text-muted small fw-bold text-uppercase mb-1">Top Item</p>
-                        <h3 class="fw-bold mb-0 h5 text-truncate">{{ product_stats.0.name|default:product_stats.0.item__name|default:"N/A" }}</h3>
-                    </div>
-                </div>
-                <div class="col-12 col-md-4">
-                    <div class="kpi-card">
-                        <div class="kpi-icon bg-amber-subtle text-warning"><i class="bi bi-box-seam"></i></div>
-                        <p class="text-muted small fw-bold text-uppercase mb-1">Total Items</p>
-                        <h3 class="fw-bold mb-0">{{ product_stats|length }} Products</h3>
-                    </div>
-                </div>
-            </div>
+            </aside>
 
-            <!-- Product Rankings Table -->
-            <div class="product-container mt-4">
-                <div class="px-3 py-3 border-bottom d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
-                    <h5 class="fw-bold mb-0">Sales Rankings</h5>
-                    <span class="badge bg-light text-primary border px-3 py-2 rounded-pill fw-bold">
+            <!-- Sales Rankings Table -->
+            <div class="glass-card rankings-panel">
+                <div class="rankings-header">
+                    <div>
+                        <h5 class="panel-title">Sales Rankings</h5>
+                        <div class="text-muted small" id="rankingsFilterSummary">Showing all {{ product_stats|length }} products</div>
+                    </div>
+                    <span class="badge-cat" style="padding: 7px 14px; font-size: 0.8rem;">
                         Period Total: ₹{{ grand_total|floatformat:2 }}
                     </span>
                 </div>
+
                 <div class="table-responsive">
-                    <table class="table align-middle mb-0">
+                    <table class="table oblu-table align-middle">
                         <thead>
                             <tr>
-                                <th class="ps-3">Product</th>
+                                <th style="width: 56px;">#</th>
+                                <th>Product</th>
                                 <th class="d-none d-md-table-cell">Category</th>
                                 <th class="text-end">Value</th>
-                                <th class="d-none d-sm-table-cell" style="width: 20%">Share</th>
-                                <th class="text-center">Action</th>
+                                <th class="d-none d-sm-table-cell" style="width: 180px;">Share</th>
+                                <th class="text-center" style="width: 96px;">Action</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody id="salesRankingsBody">
                             {% for p in product_stats %}
-                            <tr>
-                                <td class="ps-3">
-                                    <div class="fw-bold">{{ p.name|default:p.item__name }}</div>
-                                    <div class="text-muted x-small">ID: #{{ p.prod_pk|default:p.item__id }}</div>
+                            {% with pname=p.name|default:p.item__name pcat=p.item__category__name|default:"General" pid=p.prod_pk|default:p.item__id %}
+                            <tr
+                                class="ranking-row"
+                                data-name="{{ pname|lower }}"
+                                data-id="{{ pid }}"
+                                data-category="{{ pcat|lower }}"
+                                data-sales="{{ p.total_sales|default:0 }}"
+                                data-share="{{ p.percentage|default:0 }}"
+                            >
+                                <td class="fw-bold text-muted rank-cell">{{ forloop.counter }}</td>
+                                <td>
+                                    <div class="fw-semibold text-dark">{{ pname }}</div>
+                                    <div class="text-muted" style="font-size: 0.74rem;">ID: #{{ pid }}</div>
                                 </td>
                                 <td class="d-none d-md-table-cell">
-                                    <span class="badge-soft">{{ p.item__category__name|default:"General" }}</span>
+                                    <span class="badge-cat">{{ pcat }}</span>
                                 </td>
-                                <td class="text-end fw-bold">₹{{ p.total_sales|floatformat:0 }}</td>
+                                <td class="text-end fw-bold text-dark">₹{{ p.total_sales|floatformat:0 }}</td>
                                 <td class="d-none d-sm-table-cell">
-                                    <div class="progress" style="height: 4px;">
-                                        <div class="progress-bar bg-primary" style="width: {{ p.percentage }}%"></div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="cat-track flex-grow-1 mb-0" style="height: 6px;">
+                                            <div class="cat-fill" style="width: {{ p.percentage|floatformat:2 }}%;"></div>
+                                        </div>
+                                        <span class="fw-bold" style="font-size: 0.76rem; min-width: 42px; text-align: right; color: #2e6958;">
+                                            {{ p.percentage|floatformat:1 }}%
+                                        </span>
                                     </div>
-                                    <span class="x-small fw-bold">{{ p.percentage|floatformat:1 }}%</span>
                                 </td>
                                 <td class="text-center">
-                                    <a href="{% url 'product_sales_history' p.prod_pk|default:p.item__id %}?start_date={{ start_date }}&end_date={{ end_date }}"
-                                       class="btn btn-action btn-sm">View</a>
+                                    <a
+                                        href="{% url 'product_sales_history' pid %}?start_date={{ start_date }}&end_date={{ end_date }}"
+                                        class="btn-view"
+                                    >
+                                        View <i class="bi bi-arrow-right-short"></i>
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endwith %}
+                            {% empty %}
+                            <tr id="emptyInitialRow">
+                                <td colspan="6" class="text-center py-5 text-muted">
+                                    No product sales found for the selected period.
                                 </td>
                             </tr>
                             {% endfor %}
@@ -256,10 +667,112 @@
                 </div>
             </div>
 
-        </main>
+        </section>
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+<script>
+(function () {
+    function initProductSalesFilters() {
+        const searchInput = document.getElementById("productSearchInput");
+        const categorySelect = document.getElementById("categoryFilterSelect");
+        const sortSelect = document.getElementById("sortSelect");
+        const resetBtn = document.getElementById("resetCategoryBtn");
+        const tbody = document.getElementById("salesRankingsBody");
+        const visibleCountEl = document.getElementById("visibleProductCount");
+        const summaryEl = document.getElementById("rankingsFilterSummary");
+        const catButtons = Array.from(document.querySelectorAll("#categoryMetricsList .cat-btn"));
+
+        if (!tbody) return;
+        const allRows = Array.from(tbody.querySelectorAll("tr.ranking-row"));
+        if (!allRows.length) return;
+
+        let activeCategory = "all";
+
+        function applyFilters() {
+            const q = (searchInput?.value || "").trim().toLowerCase();
+            const sortBy = sortSelect?.value || "sales_desc";
+
+            const filtered = allRows.filter((row) => {
+                const name = row.dataset.name || "";
+                const id = row.dataset.id || "";
+                const cat = row.dataset.category || "general";
+                const matchesSearch = !q || name.includes(q) || id.includes(q) || cat.includes(q);
+                const matchesCat = activeCategory === "all" || cat === activeCategory;
+                return matchesSearch && matchesCat;
+            });
+
+            filtered.sort((a, b) => {
+                const sa = parseFloat(a.dataset.sales || "0");
+                const sb = parseFloat(b.dataset.sales || "0");
+                const sha = parseFloat(a.dataset.share || "0");
+                const shb = parseFloat(b.dataset.share || "0");
+                const na = a.dataset.name || "";
+                const nb = b.dataset.name || "";
+
+                if (sortBy === "sales_asc") return sa - sb;
+                if (sortBy === "share_desc") return shb - sha;
+                if (sortBy === "name_asc") return na.localeCompare(nb);
+                return sb - sa;
+            });
+
+            allRows.forEach((row) => {
+                row.style.display = "none";
+            });
+
+            filtered.forEach((row, idx) => {
+                row.style.display = "";
+                const rankCell = row.querySelector(".rank-cell");
+                if (rankCell) rankCell.textContent = String(idx + 1);
+                tbody.appendChild(row);
+            });
+
+            if (visibleCountEl) visibleCountEl.textContent = String(filtered.length);
+            if (summaryEl) {
+                summaryEl.textContent =
+                    activeCategory === "all" && !q
+                        ? `Showing all ${filtered.length} products`
+                        : `Showing ${filtered.length} of ${allRows.length} products`;
+            }
+            if (resetBtn) {
+                resetBtn.style.display = activeCategory !== "all" || q ? "inline-block" : "none";
+            }
+        }
+
+        function setCategory(cat) {
+            activeCategory = cat || "all";
+            if (categorySelect) categorySelect.value = activeCategory;
+            catButtons.forEach((btn) => {
+                btn.classList.toggle("active", (btn.dataset.category || "all") === activeCategory);
+            });
+            applyFilters();
+        }
+
+        if (searchInput) searchInput.addEventListener("input", applyFilters);
+        if (sortSelect) sortSelect.addEventListener("change", applyFilters);
+        if (categorySelect) {
+            categorySelect.addEventListener("change", (e) => {
+                setCategory(e.target.value);
+            });
+        }
+        catButtons.forEach((btn) => {
+            btn.addEventListener("click", () => {
+                setCategory(btn.dataset.category || "all");
+            });
+        });
+        if (resetBtn) {
+            resetBtn.addEventListener("click", () => {
+                if (searchInput) searchInput.value = "";
+                setCategory("all");
+            });
+        }
+    }
+
+    document.addEventListener("DOMContentLoaded", initProductSalesFilters);
+    document.addEventListener("turbo:load", initProductSalesFilters);
+    if (document.readyState !== "loading") {
+        initProductSalesFilters();
+    }
+})();
+</script>
+{% endblock %}

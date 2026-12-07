@@ -36,7 +36,7 @@ from access_control.roles import is_admin, get_subordinate_salesperson_ids
 from access_control.hierarchy import get_downline_user_ids
 from access_control.services import get_user_effective_permissions
 from .serializers import (
-    CallLogSerializer,
+    CallLogSerializer,  
     CallLogSyncSerializer,
     CallStatsSerializer,
     UserSerializer,
