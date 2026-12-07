@@ -4,9 +4,12 @@ Provides real-time access to Customers, Remarks, Follow-ups, and Tally Voucher s
 """
 
 import io
-import openpyxl
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from openpyxl.utils import get_column_letter
+import re
+from xml.sax.saxutils import escape
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from django.http import HttpResponse, HttpResponseForbidden
 from django.utils import timezone
 from django.db import transaction
@@ -864,10 +867,10 @@ class CustomerFilterOptionsView(APIView):
         })
 
 
-class CustomerExportExcelView(APIView):
+class CustomerExportPdfView(APIView):
     """
-    GET /api/customers/export/?state=&salesperson=&search=&token=
-    Exports customers to an Excel (.xlsx) file. Only accessible to Admins.
+    GET /api/customers/export/?state=&salesperson=&search=&payment_status=&has_outstanding=&ordering=&token=
+    Exports filtered customers to a downloadable PDF file. Only accessible to Admins.
     """
     permission_classes = [AllowAny]
 
@@ -888,19 +891,37 @@ class CustomerExportExcelView(APIView):
         if not user.is_authenticated or not (user.is_superuser or user.is_staff or is_admin(user) or can(user, "customer.view_all")):
             return HttpResponseForbidden("Admin access required to export customer records.")
 
-        qs = Customer.objects.select_related("salesperson", "credit_profile").order_by("name")
+        qs = (
+            Customer.objects.select_related("salesperson", "credit_profile")
+            .annotate(
+                has_overdue=Exists(
+                    CustomerVoucherStatus.objects.filter(
+                        customer=OuterRef("pk"),
+                        is_credit_period_crossed=True,
+                    )
+                )
+            )
+        )
 
-        # Filters
+        filter_labels = []
+
+        # Filters matching CustomerListView
         state = request.query_params.get("state", "").strip()
         if state and state.lower() != "all":
             qs = qs.filter(state__iexact=state)
+            filter_labels.append(f"State: {state}")
 
         salesperson = request.query_params.get("salesperson", "").strip()
+        salesperson_label = ""
         if salesperson and salesperson.lower() != "all":
             if salesperson.isdigit():
+                sp_obj = SalesPerson.objects.filter(id=int(salesperson)).first()
+                salesperson_label = sp_obj.name if sp_obj else salesperson
                 qs = qs.filter(salesperson_id=int(salesperson))
             else:
+                salesperson_label = salesperson
                 qs = qs.filter(salesperson__name__iexact=salesperson)
+            filter_labels.append(f"Salesperson: {salesperson_label}")
 
         search = request.query_params.get("search", "").strip()
         if search:
@@ -909,80 +930,196 @@ class CustomerExportExcelView(APIView):
                 | Q(phone__icontains=search)
                 | Q(state__icontains=search)
                 | Q(district__icontains=search)
+                | Q(city__icontains=search)
+                | Q(contact_person__icontains=search)
             )
+            filter_labels.append(f"Search: {search}")
 
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Customers"
+        payment_status = request.query_params.get("payment_status", "all").strip().lower()
+        has_overdue_q = Q(voucher_statuses__is_credit_period_crossed=True)
+        has_balance_q = Q(credit_profile__outstanding_balance__gt=0)
+        if payment_status == "overdue":
+            qs = qs.filter(has_overdue_q).distinct()
+            filter_labels.append("Status: Overdue")
+        elif payment_status == "pending":
+            qs = qs.filter(has_balance_q).exclude(has_overdue_q).distinct()
+            filter_labels.append("Status: Pending")
+        elif payment_status == "paid":
+            qs = qs.exclude(has_overdue_q).filter(Q(credit_profile__outstanding_balance__lte=0) | Q(credit_profile__isnull=True)).distinct()
+            filter_labels.append("Status: Paid")
+        elif payment_status == "no_payment":
+            qs = qs.filter(voucher_statuses__isnull=True).distinct()
+            filter_labels.append("Status: No Payment")
 
-        headers = [
-            "Customer ID", "Customer Name", "Contact Person", "Phone", "Email",
-            "State", "District / City", "Assigned Salesperson",
-            "Outstanding Balance (INR)", "Credit Period (Days)", "Last Contact"
-        ]
-        ws.append(headers)
+        if request.query_params.get("has_outstanding", "").lower() == "true":
+            qs = qs.filter(has_balance_q).distinct()
+            filter_labels.append("Balance: Outstanding Only")
 
-        header_fill = PatternFill(start_color="00A879", end_color="00A879", fill_type="solid")
-        header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-        thin_border = Border(
-            left=Side(style="thin", color="E0E0E0"),
-            right=Side(style="thin", color="E0E0E0"),
-            top=Side(style="thin", color="E0E0E0"),
-            bottom=Side(style="thin", color="E0E0E0")
+        ordering_key = request.query_params.get("ordering", "default").strip()
+        ordering = {
+            "name_asc": "name",
+            "name_desc": "-name",
+            "outstanding_high": "-credit_profile__outstanding_balance",
+            "outstanding_low": "credit_profile__outstanding_balance",
+        }.get(ordering_key, "name")
+        qs = qs.order_by(ordering, "pk")
+
+        customers = list(qs)
+        total_customers = len(customers)
+        total_outstanding = sum(
+            float(c.credit_profile.outstanding_balance)
+            if getattr(c, "credit_profile", None) and c.credit_profile.outstanding_balance
+            else 0.0
+            for c in customers
         )
-
-        for col_idx in range(1, len(headers) + 1):
-            cell = ws.cell(row=1, column=col_idx)
-            cell.fill = header_fill
-            cell.font = header_font
-            cell.alignment = Alignment(horizontal="center", vertical="center")
-
-        ws.row_dimensions[1].height = 28
-
-        for cust in qs:
-            credit_profile = getattr(cust, "credit_profile", None)
-            outstanding = float(credit_profile.outstanding_balance) if credit_profile and credit_profile.outstanding_balance else 0.0
-            credit_days = credit_profile.credit_period_days if credit_profile else 7
-            sp_name = cust.salesperson.name if cust.salesperson else "Unassigned"
-
-            row = [
-                cust.id,
-                cust.name or "",
-                cust.contact_person or "",
-                str(cust.phone or ""),
-                cust.email or "",
-                cust.state or "",
-                cust.district or cust.city or "",
-                sp_name,
-                outstanding,
-                credit_days,
-                cust.last_contact_time or "No recent contact",
-            ]
-            ws.append(row)
-
-        for row in ws.iter_rows(min_row=2, max_row=ws.max_row, min_col=1, max_col=len(headers)):
-            for cell in row:
-                cell.border = thin_border
-                cell.alignment = Alignment(vertical="center")
-
-        for col in ws.columns:
-            max_len = max(len(str(cell.value or "")) for cell in col)
-            col_letter = get_column_letter(col[0].column)
-            ws.column_dimensions[col_letter].width = max(max_len + 3, 12)
 
         output = io.BytesIO()
-        wb.save(output)
+        doc = SimpleDocTemplate(
+            output,
+            pagesize=landscape(A4),
+            leftMargin=24,
+            rightMargin=24,
+            topMargin=24,
+            bottomMargin=24,
+            title="Oblu Customer Directory",
+        )
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            "ObluTitle",
+            parent=styles["Heading1"],
+            fontName="Helvetica-Bold",
+            fontSize=15,
+            textColor=colors.HexColor("#111827"),
+            spaceAfter=4,
+        )
+        meta_style = ParagraphStyle(
+            "ObluMeta",
+            parent=styles["Normal"],
+            fontName="Helvetica",
+            fontSize=8.5,
+            textColor=colors.HexColor("#4B5563"),
+            spaceAfter=10,
+            leading=12,
+        )
+        header_cell_style = ParagraphStyle(
+            "ObluHeaderCell",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=8,
+            textColor=colors.white,
+            leading=10,
+        )
+        cell_style = ParagraphStyle(
+            "ObluCell",
+            parent=styles["Normal"],
+            fontName="Helvetica",
+            fontSize=7.8,
+            textColor=colors.HexColor("#1F2937"),
+            leading=10,
+        )
+        cell_right_style = ParagraphStyle(
+            "ObluCellRight",
+            parent=cell_style,
+            alignment=2,
+        )
+
+        generated_at = timezone.localtime(timezone.now()).strftime("%d %b %Y, %I:%M %p")
+        active_filters_text = " | ".join(filter_labels) if filter_labels else "All Customers (No Filters)"
+
+        elements = [
+            Paragraph("Oblu Customer Directory", title_style),
+            Paragraph(
+                f"<b>Generated:</b> {escape(generated_at)} &nbsp;&nbsp;|&nbsp;&nbsp; "
+                f"<b>Customers:</b> {total_customers} &nbsp;&nbsp;|&nbsp;&nbsp; "
+                f"<b>Total Outstanding:</b> INR {total_outstanding:,.2f}<br/>"
+                f"<b>Filters:</b> {escape(active_filters_text)}",
+                meta_style,
+            ),
+        ]
+
+        if not customers:
+            elements.append(Spacer(1, 16))
+            elements.append(Paragraph("No customers matched the selected filters.", cell_style))
+        else:
+            headers = [
+                "#",
+                "Customer Name",
+                "Contact Person",
+                "Phone",
+                "City / State",
+                "Salesperson",
+                "Status",
+                "Outstanding (INR)",
+                "Credit",
+                "Last Contact",
+            ]
+            table_data = [[Paragraph(escape(h), header_cell_style) for h in headers]]
+
+            for idx, cust in enumerate(customers, start=1):
+                credit_profile = getattr(cust, "credit_profile", None)
+                outstanding = float(credit_profile.outstanding_balance) if credit_profile and credit_profile.outstanding_balance else 0.0
+                credit_days = credit_profile.credit_period_days if credit_profile else 7
+                sp_name = cust.salesperson.name if cust.salesperson else "Unassigned"
+                city_part = (cust.district or cust.city or "").strip()
+                state_part = (cust.state or "").strip()
+                location = ", ".join(p for p in (city_part, state_part) if p) or "-"
+
+                if getattr(cust, "has_overdue", False):
+                    status_label = "Overdue"
+                elif outstanding > 0:
+                    status_label = "Pending"
+                else:
+                    status_label = "Paid"
+
+                last_contact = str(cust.last_contact_time or "No recent contact")
+
+                table_data.append([
+                    Paragraph(str(idx), cell_style),
+                    Paragraph(escape(cust.name or "-"), cell_style),
+                    Paragraph(escape(cust.contact_person or "-"), cell_style),
+                    Paragraph(escape(str(cust.phone or "-")), cell_style),
+                    Paragraph(escape(location), cell_style),
+                    Paragraph(escape(sp_name), cell_style),
+                    Paragraph(escape(status_label), cell_style),
+                    Paragraph(f"{outstanding:,.2f}", cell_right_style),
+                    Paragraph(f"{credit_days}d", cell_right_style),
+                    Paragraph(escape(last_contact), cell_style),
+                ])
+
+            col_widths = [28, 140, 88, 76, 96, 82, 56, 78, 42, 106]
+            table = Table(table_data, colWidths=col_widths, repeatRows=1)
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#00A879")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#E5E7EB")),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ]))
+            elements.append(table)
+
+        doc.build(elements)
         output.seek(0)
 
-        filename_state = state if state and state.lower() != "all" else "all_states"
-        filename = f"customers_{filename_state}.xlsx".replace(" ", "_")
+        slug_parts = ["customers"]
+        if state and state.lower() != "all":
+            slug_parts.append(re.sub(r"[^A-Za-z0-9]+", "_", state).strip("_"))
+        else:
+            slug_parts.append("all_states")
+        if salesperson_label:
+            slug_parts.append(re.sub(r"[^A-Za-z0-9]+", "_", salesperson_label).strip("_"))
+        filename = "_".join(p for p in slug_parts if p) + ".pdf"
 
-        response = HttpResponse(
-            output.getvalue(),
-            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        )
+        response = HttpResponse(output.getvalue(), content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
+
+
+CustomerExportExcelView = CustomerExportPdfView
 
 
 class CustomerWorkspaceToolsView(APIView):

@@ -17,13 +17,13 @@ from .api_views import (
     CustomerStateDistrictsView,
     CustomerWorkspaceToolsView,
     CustomerFilterOptionsView,
-    CustomerExportExcelView,
+    CustomerExportPdfView,
 )
 
 urlpatterns = [
     path("", CustomerListView.as_view(), name="employee-customer-list"),
     path("filter-options/", CustomerFilterOptionsView.as_view(), name="employee-customer-filter-options"),
-    path("export/", CustomerExportExcelView.as_view(), name="employee-customer-export-excel"),
+    path("export/", CustomerExportPdfView.as_view(), name="employee-customer-export-pdf"),
     path("map/", CustomerMapPointsView.as_view(), name="employee-customer-map-points"),
     path("charts/", CustomerChartsView.as_view(), name="employee-customer-charts"),
     path("state-districts/", CustomerStateDistrictsView.as_view(), name="employee-customer-state-districts"),

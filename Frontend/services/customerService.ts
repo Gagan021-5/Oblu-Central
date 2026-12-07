@@ -288,6 +288,9 @@ export async function getCustomerExportUrl(params: {
   state?: string;
   salesperson?: string | number;
   search?: string;
+  payment_status?: string;
+  has_outstanding?: boolean;
+  ordering?: string;
 }): Promise<string> {
   const token = await getAccessToken();
   const query = new URLSearchParams();
@@ -295,6 +298,9 @@ export async function getCustomerExportUrl(params: {
   if (params.state && params.state !== "all") query.set("state", params.state);
   if (params.salesperson && params.salesperson !== "all") query.set("salesperson", String(params.salesperson));
   if (params.search) query.set("search", params.search);
+  if (params.payment_status && params.payment_status !== "all") query.set("payment_status", params.payment_status);
+  if (params.has_outstanding) query.set("has_outstanding", "true");
+  if (params.ordering && params.ordering !== "default") query.set("ordering", params.ordering);
   return `${API_BASE_URL}/customers/export/?${query.toString()}`;
 }
 

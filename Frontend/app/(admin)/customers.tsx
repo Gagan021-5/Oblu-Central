@@ -160,17 +160,20 @@ export default function CustomersScreen() {
     })();
   }, []);
 
-  const handleExportExcel = async () => {
+  const handleExportPdf = async () => {
     try {
       setExporting(true);
       const url = await getCustomerExportUrl({
         state: stateFilter,
         salesperson: salespersonFilter,
         search: debouncedSearch,
+        payment_status: paymentFilter,
+        has_outstanding: balanceFilter === "outstanding",
+        ordering: sortOption,
       });
       await Linking.openURL(url);
     } catch (error) {
-      Alert.alert("Export Error", "Could not start customer export.");
+      Alert.alert("Export Error", "Could not start customer PDF export.");
     } finally {
       setExporting(false);
     }
@@ -603,7 +606,7 @@ export default function CustomersScreen() {
         </Text>
         <View style={styles.headerRightActions}>
           <TouchableOpacity
-            onPress={handleExportExcel}
+            onPress={handleExportPdf}
             disabled={exporting}
             style={[
               styles.exportBtn,
@@ -613,14 +616,14 @@ export default function CustomersScreen() {
               },
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Download customers in Excel"
+            accessibilityLabel="Download customers as PDF"
           >
             {exporting ? (
               <ActivityIndicator size="small" color={isDark ? "#35D6A0" : "#00A879"} />
             ) : (
               <>
-                <Ionicons name="download-outline" size={15} color={isDark ? "#35D6A0" : "#00A879"} />
-                <Text style={[styles.exportBtnText, { color: isDark ? "#35D6A0" : "#00A879" }]}>Excel</Text>
+                <Ionicons name="document-text-outline" size={15} color={isDark ? "#35D6A0" : "#00A879"} />
+                <Text style={[styles.exportBtnText, { color: isDark ? "#35D6A0" : "#00A879" }]}>PDF</Text>
               </>
             )}
           </TouchableOpacity>
