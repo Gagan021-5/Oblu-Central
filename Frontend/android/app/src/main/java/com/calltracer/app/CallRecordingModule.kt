@@ -1,0 +1,379 @@
+package com.calltracer.app
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import java.io.File
+
+class CallRecordingModule(private val reactContext: ReactApplicationContext) :
+  ReactContextBaseJavaModule(reactContext) {
+
+  private var mediaPlayer: MediaPlayer? = null
+  private var isPrepared = false
+  private var isPreparing = false
+  private var currentAudioUrl: String? = null
+  private var lastError: String? = null
+
+  override fun getName(): String = "CallRecordingScanner"
+
+  @ReactMethod
+  fun playAudio(url: String, authToken: String?, promise: Promise) {
+    try {
+      if (mediaPlayer != null && isPrepared && currentAudioUrl == url) {
+        if (!mediaPlayer!!.isPlaying) {
+          mediaPlayer!!.start()
+        }
+        promise.resolve(true)
+        return
+      }
+
+      stopMediaPlayerInternal()
+      currentAudioUrl = url
+      isPrepared = false
+      isPreparing = true
+      lastError = null
+
+      val mp = MediaPlayer().apply {
+        setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        )
+        val headers = HashMap<String, String>()
+        val isPresignedS3 = url.contains("amazonaws.com", ignoreCase = true) ||
+          url.contains("X-Amz-Signature", ignoreCase = true)
+        if (!authToken.isNullOrEmpty() && !isPresignedS3) {
+          headers["Authorization"] = "Bearer $authToken"
+        }
+        setDataSource(reactContext, Uri.parse(url), headers)
+        setOnPreparedListener { player ->
+          isPrepared = true
+          isPreparing = false
+          player.start()
+        }
+        setOnCompletionListener { player ->
+          try {
+            player.seekTo(0)
+          } catch (_: Exception) {
+          }
+        }
+        setOnErrorListener { _, what, extra ->
+          isPrepared = false
+          isPreparing = false
+          lastError = "Playback error ($what/$extra)"
+          true
+        }
+        prepareAsync()
+      }
+      mediaPlayer = mp
+      promise.resolve(true)
+    } catch (e: Exception) {
+      isPrepared = false
+      isPreparing = false
+      lastError = e.message ?: "Failed to load audio"
+      promise.reject("AUDIO_ERROR", lastError, e)
+    }
+  }
+
+  @ReactMethod
+  fun pauseAudio(promise: Promise) {
+    try {
+      if (mediaPlayer != null && isPrepared && mediaPlayer!!.isPlaying) {
+        mediaPlayer!!.pause()
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun seekAudio(seconds: Double, promise: Promise) {
+    try {
+      if (mediaPlayer != null && isPrepared) {
+        val ms = maxOf(0, (seconds * 1000).toInt())
+        mediaPlayer!!.seekTo(ms)
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun setAudioSpeed(rate: Double, promise: Promise) {
+    try {
+      if (mediaPlayer != null && isPrepared && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val params = mediaPlayer!!.playbackParams
+        params.speed = rate.toFloat()
+        mediaPlayer!!.playbackParams = params
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun getAudioStatus(promise: Promise) {
+    try {
+      val map = Arguments.createMap()
+      val mp = mediaPlayer
+      if (mp != null && isPrepared) {
+        map.putBoolean("playing", mp.isPlaying)
+        map.putDouble("currentTime", mp.currentPosition / 1000.0)
+        map.putDouble("duration", maxOf(0, mp.duration) / 1000.0)
+        map.putBoolean("loading", false)
+      } else {
+        map.putBoolean("playing", false)
+        map.putDouble("currentTime", 0.0)
+        map.putDouble("duration", 0.0)
+        map.putBoolean("loading", isPreparing)
+      }
+      if (lastError != null) {
+        map.putString("error", lastError)
+      }
+      promise.resolve(map)
+    } catch (e: Exception) {
+      val map = Arguments.createMap()
+      map.putBoolean("playing", false)
+      map.putDouble("currentTime", 0.0)
+      map.putDouble("duration", 0.0)
+      map.putBoolean("loading", false)
+      promise.resolve(map)
+    }
+  }
+
+  @ReactMethod
+  fun stopAudio(promise: Promise) {
+    stopMediaPlayerInternal()
+    promise.resolve(true)
+  }
+
+  private fun stopMediaPlayerInternal() {
+    isPrepared = false
+    isPreparing = false
+    currentAudioUrl = null
+    try {
+      mediaPlayer?.stop()
+    } catch (_: Exception) {
+    }
+    try {
+      mediaPlayer?.release()
+    } catch (_: Exception) {
+    }
+    mediaPlayer = null
+  }
+
+  private fun hasAudioPermission(): Boolean {
+    val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+      Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    return ContextCompat.checkSelfPermission(reactContext, perm) ==
+      PackageManager.PERMISSION_GRANTED
+  }
+
+  private fun guessMimeType(name: String): String {
+    val lower = name.lowercase()
+    return when {
+      lower.endsWith(".m4a") || lower.endsWith(".mp4") -> "audio/mp4"
+      lower.endsWith(".mp3") -> "audio/mpeg"
+      lower.endsWith(".amr") -> "audio/amr"
+      lower.endsWith(".wav") -> "audio/wav"
+      lower.endsWith(".aac") -> "audio/aac"
+      lower.endsWith(".ogg") -> "audio/ogg"
+      lower.endsWith(".3gp") -> "audio/3gpp"
+      else -> "audio/mp4"
+    }
+  }
+
+  private fun isAudioFile(name: String): Boolean {
+    val lower = name.lowercase()
+    return lower.endsWith(".m4a") ||
+      lower.endsWith(".mp3") ||
+      lower.endsWith(".amr") ||
+      lower.endsWith(".wav") ||
+      lower.endsWith(".aac") ||
+      lower.endsWith(".ogg") ||
+      lower.endsWith(".3gp") ||
+      lower.endsWith(".opus")
+  }
+
+  private fun isLikelyCallRecordingPath(pathOrName: String): Boolean {
+    val lower = pathOrName.lowercase()
+    return lower.contains("call") ||
+      lower.contains("record") ||
+      lower.contains("sound_recorder") ||
+      lower.contains("callrec") ||
+      lower.contains("voice")
+  }
+
+  @ReactMethod
+  fun saveSyncConfig(
+    accessToken: String,
+    refreshToken: String,
+    apiBaseUrl: String,
+    lastSyncMs: Double
+  ) {
+    try {
+      val prefs = reactContext.getSharedPreferences(
+        CallSyncWorker.PREFS_NAME,
+        Context.MODE_PRIVATE
+      )
+      val editor = prefs.edit()
+        .putString(CallSyncWorker.KEY_ACCESS_TOKEN, accessToken)
+        .putString(CallSyncWorker.KEY_REFRESH_TOKEN, refreshToken)
+        .putString(CallSyncWorker.KEY_API_BASE_URL, apiBaseUrl)
+      if (lastSyncMs > 0) {
+        val current = prefs.getLong(CallSyncWorker.KEY_LAST_SYNC_MS, 0L)
+        if (lastSyncMs.toLong() > current) {
+          editor.putLong(CallSyncWorker.KEY_LAST_SYNC_MS, lastSyncMs.toLong())
+        }
+      }
+      editor.apply()
+      CallSyncWorker.ensurePeriodic(reactContext)
+    } catch (_: Exception) {
+    }
+  }
+
+  @ReactMethod
+  fun clearSyncConfig() {
+    try {
+      reactContext.getSharedPreferences(CallSyncWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .clear()
+        .apply()
+      CallSyncWorker.cancelAll(reactContext)
+    } catch (_: Exception) {
+    }
+  }
+
+  @ReactMethod
+  fun findRecentRecordings(sinceTimestampMs: Double, promise: Promise) {
+    try {
+      val results = Arguments.createArray()
+      if (!hasAudioPermission()) {
+        promise.resolve(results)
+        return
+      }
+
+      val seenPaths = HashSet<String>()
+      val sinceSec = (sinceTimestampMs / 1000.0).toLong()
+
+      // 1. Query MediaStore.Audio (most reliable across Android 10-15)
+      try {
+        val projection = arrayOf(
+          MediaStore.Audio.Media._ID,
+          MediaStore.Audio.Media.DISPLAY_NAME,
+          MediaStore.Audio.Media.DATA,
+          MediaStore.Audio.Media.DATE_MODIFIED,
+          MediaStore.Audio.Media.SIZE,
+          MediaStore.Audio.Media.MIME_TYPE
+        )
+        val selection = "${MediaStore.Audio.Media.DATE_MODIFIED} >= ?"
+        val selectionArgs = arrayOf(sinceSec.toString())
+        val sortOrder = "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
+
+        reactContext.contentResolver.query(
+          MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+          projection,
+          selection,
+          selectionArgs,
+          sortOrder
+        )?.use { cursor ->
+          val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+          val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+          val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+          val modCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+          val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+          val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+
+          var count = 0
+          while (cursor.moveToNext() && count < 50) {
+            val id = cursor.getLong(idCol)
+            val name = cursor.getString(nameCol) ?: continue
+            val dataPath = if (dataCol >= 0) cursor.getString(dataCol) ?: "" else ""
+            val modSec = cursor.getLong(modCol)
+            val size = cursor.getLong(sizeCol)
+            val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+
+            if (size <= 1024) continue
+            if (!isLikelyCallRecordingPath("$dataPath/$name")) continue
+
+            val contentUri = ContentUris.withAppendedId(
+              MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+              id
+            ).toString()
+
+            val dedupeKey = if (dataPath.isNotEmpty()) dataPath else contentUri
+            if (seenPaths.add(dedupeKey)) {
+              val map = Arguments.createMap()
+              map.putString("uri", contentUri)
+              map.putString("name", name)
+              map.putDouble("size", size.toDouble())
+              map.putDouble("lastModifiedMs", (modSec * 1000L).toDouble())
+              map.putString("mimeType", mime ?: guessMimeType(name))
+              results.pushMap(map)
+              count++
+            }
+          }
+        }
+      } catch (_: Exception) {
+        // Fallback to direct folder scan below
+      }
+
+      // 2. Direct scan of common OEM dialer call recording directories
+      val root = Environment.getExternalStorageDirectory()
+      val candidateDirs = listOf(
+        "Recordings/Call",
+        "Recordings/Record/Call",
+        "MIUI/sound_recorder/call_rec",
+        "CallRecordings",
+        "Sounds/CallRecordings",
+        "Record/Call",
+        "Audio/CallRecordings",
+        "PhoneRecord"
+      )
+
+      for (rel in candidateDirs) {
+        val dir = File(root, rel)
+        if (!dir.exists() || !dir.isDirectory) continue
+        val files = dir.listFiles() ?: continue
+        for (file in files) {
+          if (!file.isFile || file.length() <= 1024) continue
+          if (!isAudioFile(file.name)) continue
+          if (file.lastModified() < sinceTimestampMs.toLong()) continue
+          if (seenPaths.add(file.absolutePath)) {
+            val map = Arguments.createMap()
+            map.putString("uri", Uri.fromFile(file).toString())
+            map.putString("name", file.name)
+            map.putDouble("size", file.length().toDouble())
+            map.putDouble("lastModifiedMs", file.lastModified().toDouble())
+            map.putString("mimeType", guessMimeType(file.name))
+            results.pushMap(map)
+          }
+        }
+      }
+
+      promise.resolve(results)
+    } catch (e: Exception) {
+      promise.reject("SCAN_ERROR", e.message, e)
+    }
+  }
+}

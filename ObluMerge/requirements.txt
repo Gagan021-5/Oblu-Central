@@ -148,3 +148,5 @@ deepface>=0.0.90
 onnxruntime>=1.20.0
 retina-face>=0.0.17
 num2words==0.5.14
+boto3>=1.35.0
+django-storages>=1.14.4
