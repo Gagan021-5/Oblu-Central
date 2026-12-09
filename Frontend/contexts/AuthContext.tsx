@@ -10,15 +10,19 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   useCallback,
   type ReactNode,
 } from "react";
+import { AppState, NativeModules, Platform } from "react-native";
 import api, {
   saveTokens,
   clearTokens,
   getAccessToken,
+  getRefreshToken,
 } from "@/services/api";
+import { getLastSyncTimestamp, syncCallLogs } from "@/services/callLogSync";
 import {
   fetchUserPermissionsApi,
   UserPermissionProfile,
@@ -153,12 +157,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (token) {
           const decoded = decodeJWT(token);
           if (decoded && decoded.exp * 1000 > Date.now()) {
+            if (Platform.OS === "android") {
+              try {
+                const refresh = await getRefreshToken();
+                const lastSync = await getLastSyncTimestamp();
+                NativeModules?.CallRecordingScanner?.saveSyncConfig?.(
+                  token,
+                  refresh || "",
+                  api.defaults.baseURL || "http://13.126.98.201/api",
+                  lastSync
+                );
+              } catch {}
+            }
             await syncUserProfile({
               id: decoded.user_id,
               username: decoded.username,
               role: decoded.role,
               consent_given: decoded.consent_given || false,
             });
+            syncCallLogs().catch(() => {});
           } else {
             await clearTokens();
             setUser(null);
@@ -172,6 +189,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     })();
   }, [syncUserProfile]);
+
+  const lastForegroundSyncRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!user) return;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        const now = Date.now();
+        if (now - lastForegroundSyncRef.current > 30_000) {
+          lastForegroundSyncRef.current = now;
+          syncCallLogs().catch(() => {});
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [user]);
 
   const login = useCallback(async (username: string, password: string): Promise<AuthUser> => {
     await clearTokens();
