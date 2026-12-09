@@ -14,11 +14,13 @@ Admin Operations (IsAdminRole):
 - AdminStatsView: daily & aggregate stats
 """
 
+import os
+import re
 from collections import Counter
 from datetime import datetime, timedelta
 from django.contrib.auth import get_user_model
 from django.db.models import Count, Sum, Max, Q
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -268,9 +270,76 @@ class CallRecordingStreamView(APIView):
             f = call_log.audio_file.open("rb")
         except Exception:
             raise Http404("Recording file not found on storage.")
-        name = (call_log.recording_filename or "recording.m4a").lower()
-        content_type = "audio/mpeg" if name.endswith(".mp3") else "audio/mp4"
+        name = (call_log.recording_filename or getattr(call_log.audio_file, "name", "") or "recording.m4a").lower()
+        ext_map = {
+            ".mp3": "audio/mpeg",
+            ".amr": "audio/amr",
+            ".3gp": "audio/3gpp",
+            ".aac": "audio/aac",
+            ".ogg": "audio/ogg",
+            ".opus": "audio/ogg",
+            ".wav": "audio/wav",
+            ".m4a": "audio/mp4",
+            ".mp4": "audio/mp4",
+        }
+        content_type = "audio/mp4"
+        for ext, mime in ext_map.items():
+            if name.endswith(ext):
+                content_type = mime
+                break
+
+        try:
+            file_size = call_log.audio_file.size
+        except Exception:
+            file_size = os.fstat(f.fileno()).st_size
+
+        range_header = request.headers.get("Range") or request.META.get("HTTP_RANGE", "")
+        range_match = re.match(r"bytes=(\d*)-(\d*)", range_header.strip()) if range_header else None
+
+        if range_match and file_size:
+            start_str, end_str = range_match.groups()
+            start = int(start_str) if start_str else 0
+            end = int(end_str) if end_str else file_size - 1
+            if not start_str and end_str:
+                # Suffix byte range: bytes=-500
+                suffix_len = int(end_str)
+                start = max(0, file_size - suffix_len)
+                end = file_size - 1
+            end = min(end, file_size - 1)
+
+            if start >= file_size or start > end:
+                f.close()
+                resp = HttpResponse(status=416)
+                resp["Content-Range"] = f"bytes */{file_size}"
+                return resp
+
+            length = end - start + 1
+
+            def file_iterator(file_obj, offset, remaining, chunk_size=65536):
+                try:
+                    file_obj.seek(offset)
+                    while remaining > 0:
+                        chunk = file_obj.read(min(chunk_size, remaining))
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                        yield chunk
+                finally:
+                    file_obj.close()
+
+            resp = StreamingHttpResponse(
+                file_iterator(f, start, length),
+                status=206,
+                content_type=content_type,
+            )
+            resp["Content-Length"] = str(length)
+            resp["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+            resp["Accept-Ranges"] = "bytes"
+            return resp
+
         resp = FileResponse(f, content_type=content_type)
+        if file_size:
+            resp["Content-Length"] = str(file_size)
         resp["Accept-Ranges"] = "bytes"
         return resp
 

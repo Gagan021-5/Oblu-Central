@@ -949,6 +949,10 @@ export default function CallLogsScreen() {
                     </Text>
                   </View>
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                    maxFontSizeMultiplier={1}
                     style={[
                       styles.kpiLabel,
                       {
@@ -1239,13 +1243,14 @@ export default function CallLogsScreen() {
                       ]}
                     >
                       <View style={styles.callMetaLeft}>
-                        <View style={styles.callMetaChip}>
+                        <View style={[styles.callMetaChip, { flexShrink: 0 }]}>
                           <Ionicons
                             name="time-outline"
                             size={13}
                             color={t.textSecondary}
                           />
                           <Text
+                            numberOfLines={1}
                             style={[
                               styles.callDurationText,
                               { color: t.text, fontVariant: ["tabular-nums"] },
@@ -1254,17 +1259,19 @@ export default function CallLogsScreen() {
                             {formatDuration(log.duration)}
                           </Text>
                         </View>
-                        <View style={[styles.metaDot, { backgroundColor: t.border }]} />
-                        <View style={styles.callMetaChip}>
+                        <View style={[styles.metaDot, { backgroundColor: t.border, flexShrink: 0 }]} />
+                        <View style={[styles.callMetaChip, { flexShrink: 1, minWidth: 0 }]}>
                           <Ionicons
                             name="calendar-outline"
                             size={12}
                             color={t.textSecondary}
                           />
                           <Text
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
                             style={[
                               styles.callTimeText,
-                              { color: t.textSecondary, fontVariant: ["tabular-nums"] },
+                              { color: t.textSecondary, fontVariant: ["tabular-nums"], flexShrink: 1 },
                             ]}
                           >
                             {formatTime(log.timestamp)}
@@ -2587,15 +2594,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 10,
+    gap: 6,
+    paddingHorizontal: 9,
     paddingVertical: 8,
     borderRadius: Radius.md,
     borderWidth: 1,
+    overflow: "hidden",
   },
   callMetaLeft: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
   callMetaChip: {
     flexDirection: "row",
@@ -2610,6 +2621,7 @@ const styles = StyleSheet.create({
   callInspectWrap: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 0,
     gap: 2,
   },
   callInspectText: {
@@ -2994,7 +3006,7 @@ const styles = StyleSheet.create({
   kpiStrip: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 8,
+    gap: 6,
     marginHorizontal: Spacing.screenPadding,
     marginBottom: 4,
   },
@@ -3002,8 +3014,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     flex: 1,
+    minWidth: 0,
     paddingVertical: 11,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
     borderRadius: Radius.lg,
     borderWidth: 1,
   },
@@ -3016,7 +3029,8 @@ const styles = StyleSheet.create({
     fontFamily: Typography.medium,
     marginTop: 2,
     textTransform: "uppercase",
-    letterSpacing: 0.3,
+    letterSpacing: 0.15,
+    textAlign: "center",
   },
   kpiDivider: {
     width: 1,

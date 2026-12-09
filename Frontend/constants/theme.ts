@@ -3,7 +3,15 @@
  * Single source of truth for color tokens, typography, and controlled geometry.
  */
 
-import { Platform } from "react-native";
+import { Dimensions, PixelRatio, Platform } from "react-native";
+
+// ── Responsive Scaling (adapts to compact screens & OEM font/display zoom) ──
+const _winWidth = Dimensions.get("window").width || 390;
+const _fontScale = PixelRatio.getFontScale() || 1;
+const _widthScale = _winWidth < 390 ? Math.max(0.84, _winWidth / 390) : 1;
+const _fontGuard = _fontScale > 1.15 ? 1.15 / _fontScale : 1;
+export const rs = (size: number): number => Math.round(size * _widthScale * _fontGuard);
+export const ws = (size: number): number => Math.round(size * _widthScale);
 
 // ── Light Theme Palette ────────────────────────────────────────────────
 export const LightTheme = {
@@ -255,31 +263,31 @@ export const Typography = {
 
 // ── Font Sizes ────────────────────────────────────────────────────────
 export const FontSizes = {
-  mainHeading: 30,
-  largeMetric: 56,
-  screenTitle: 22,
-  sectionTitle: 17,
-  primaryMetric: 32,
-  body: 15,
-  bodySmall: 13,
-  label: 12,
-  caption: 11,
-  micro: 10,
-  button: 15,
-  tabLabel: 10,
+  mainHeading: rs(30),
+  largeMetric: rs(56),
+  screenTitle: rs(22),
+  sectionTitle: rs(17),
+  primaryMetric: rs(32),
+  body: rs(15),
+  bodySmall: rs(13),
+  label: rs(12),
+  caption: rs(11),
+  micro: rs(10),
+  button: rs(15),
+  tabLabel: rs(10),
 };
 
 // ── Spacing (8px grid) ────────────────────────────────────────────────
 export const Spacing = {
-  xs: 4,
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
-  xxl: 24,
-  xxxl: 32,
-  screenPadding: 16,
-  sectionSpacing: 24,
+  xs: ws(4),
+  sm: ws(8),
+  md: ws(12),
+  lg: ws(16),
+  xl: ws(20),
+  xxl: ws(24),
+  xxxl: ws(32),
+  screenPadding: ws(16),
+  sectionSpacing: ws(24),
 };
 
 // ── Controlled Radius System ──────────────────────────────────────────

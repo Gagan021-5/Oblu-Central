@@ -1641,7 +1641,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   kpiCard: {
-    width: "48%",
+    flexBasis: "47%",
+    flexGrow: 1,
+    minWidth: 0,
     borderWidth: 1,
     borderRadius: 14,
     padding: 12,
@@ -1652,11 +1654,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 6,
   },
   kpiLabel: {
     fontFamily: Typography.bold,
     fontSize: 9.5,
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+    flexShrink: 1,
   },
   iconCircle: {
     width: 26,
