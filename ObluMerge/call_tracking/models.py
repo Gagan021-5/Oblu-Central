@@ -65,11 +65,12 @@ class CallTrackingProfile(models.Model): #call tracing model
 
 def normalize_phone(raw: str) -> str:
     """
-    Normalize a phone number to E.164-like format for India.
-    Strips spaces, dashes, parens, leading zeros/+91 prefix → +91XXXXXXXXXX.
-    Returns cleaned digits only if non-Indian format detected.
+    Normalize a phone number to E.164-like format for India (+91) and Sri Lanka (+94).
+    Strips spaces, dashes, parens, leading zeros/+91/+94/0091/0094 prefixes:
+    - India: 10-digit national number -> +91XXXXXXXXXX
+    - Sri Lanka: 9-digit national number -> +94XXXXXXXXX
+    Returns +<digits> if another international format is detected.
     """
-    import re
     digits = re.sub(r"[^\d+]", "", raw.strip())
     # Strip leading +
     if digits.startswith("+"):
@@ -77,14 +78,25 @@ def normalize_phone(raw: str) -> str:
     # Strip leading 00 (international dialing prefix)
     if digits.startswith("00"):
         digits = digits[2:]
-    # Indian numbers
-    if digits.startswith("91") and len(digits) >= 12:
-        digits = digits[-10:]  # last 10 digits
-    elif digits.startswith("0") and len(digits) == 11:
-        digits = digits[1:]  # strip trunk prefix
-    # If 10 digits, assume Indian
-    if len(digits) == 10 and digits.isdigit():
+
+    # Indian numbers (+91 + 10 digits, or 0 + 10 digits)
+    if digits.startswith("91") and len(digits) >= 12 and digits.isdigit():
+        return f"+91{digits[-10:]}"
+    if digits.startswith("0") and len(digits) == 11 and digits.isdigit():
+        return f"+91{digits[1:]}"
+
+    # Sri Lankan numbers (+94 + 9 digits, or 0 + 9 digits)
+    if digits.startswith("94") and len(digits) >= 11 and digits.isdigit():
+        return f"+94{digits[-9:]}"
+    if digits.startswith("0") and len(digits) == 10 and digits.isdigit():
+        return f"+94{digits[1:]}"
+
+    # Bare national numbers without country code or trunk prefix
+    if len(digits) == 10 and not digits.startswith("0") and digits.isdigit():
         return f"+91{digits}"
+    if len(digits) == 9 and not digits.startswith("0") and digits.isdigit():
+        return f"+94{digits}"
+
     # Return with + prefix if we have something
     if digits:
         return f"+{digits}"

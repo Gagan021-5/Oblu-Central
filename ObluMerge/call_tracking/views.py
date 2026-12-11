@@ -443,6 +443,24 @@ class AdminUserListView(generics.ListAPIView):
         )
 
 
+def _apply_date_range_filter(queryset, start_date, end_date):
+    if start_date:
+        try:
+            start_dt = timezone.make_aware(datetime.strptime(start_date.strip(), "%Y-%m-%d"))
+            queryset = queryset.filter(timestamp__gte=start_dt)
+        except ValueError:
+            pass
+
+    if end_date:
+        try:
+            end_dt = timezone.make_aware(datetime.strptime(end_date.strip(), "%Y-%m-%d")) + timedelta(days=1)
+            queryset = queryset.filter(timestamp__lt=end_dt)
+        except ValueError:
+            pass
+
+    return queryset
+
+
 class AdminCallLogView(generics.ListAPIView):
     """
     GET /api/admin/call-logs/?user_id=&start_date=&end_date=
@@ -480,21 +498,11 @@ class AdminCallLogView(generics.ListAPIView):
         if call_type in ["incoming", "outgoing", "missed"]:
             queryset = queryset.filter(call_type=call_type)
 
-        start_date = self.request.query_params.get("start_date")
-        if start_date:
-            try:
-                start_dt = timezone.make_aware(datetime.strptime(start_date.strip(), "%Y-%m-%d"))
-                queryset = queryset.filter(timestamp__gte=start_dt)
-            except ValueError:
-                pass
-
-        end_date = self.request.query_params.get("end_date")
-        if end_date:
-            try:
-                end_dt = timezone.make_aware(datetime.strptime(end_date.strip(), "%Y-%m-%d")) + timedelta(days=1)
-                queryset = queryset.filter(timestamp__lt=end_dt)
-            except ValueError:
-                pass
+        queryset = _apply_date_range_filter(
+            queryset,
+            self.request.query_params.get("start_date"),
+            self.request.query_params.get("end_date"),
+        )
 
         return queryset.order_by("-timestamp")
 
@@ -532,6 +540,12 @@ class AdminStatsView(APIView):
             device_id = "All Devices"
             device_model = f"{total_emp} Employees"
             uid = 0
+
+        logs = _apply_date_range_filter(
+            logs,
+            request.query_params.get("start_date"),
+            request.query_params.get("end_date"),
+        )
 
         total_calls = logs.count()
         total_duration = logs.aggregate(total=Sum("duration"))["total"] or 0
