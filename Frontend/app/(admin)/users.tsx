@@ -112,9 +112,9 @@ interface SliderAppItem {
 
 const ADMIN_SLIDER_APPS: SliderAppItem[] = [
   { id: "all", label: "All", icon: "grid" },
-  { id: "hrms", label: "HRMS", icon: "briefcase" },
   { id: "customers", label: "Customers", icon: "people" },
   { id: "calls", label: "Calls", icon: "call" },
+  { id: "hrms", label: "HRMS", icon: "briefcase" },
   { id: "leads", label: "Leads", icon: "filter" },
   { id: "inventory", label: "Inventory", icon: "cube" },
   { id: "proforma", label: "Proforma", icon: "document-text" },
@@ -138,7 +138,7 @@ export default function UsersScreen() {
           setLastActiveMetric(saved);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const appRouter = useRouter();
@@ -168,7 +168,7 @@ export default function UsersScreen() {
       return;
     }
     setLastActiveMetric(metricId);
-    AsyncStorage.setItem("@oblu_last_admin_metric", metricId).catch(() => {});
+    AsyncStorage.setItem("@oblu_last_admin_metric", metricId).catch(() => { });
     safePush(route);
   };
 
@@ -193,7 +193,7 @@ export default function UsersScreen() {
     if (metricMapping[appId]) {
       const metricId = metricMapping[appId];
       setLastActiveMetric(metricId);
-      AsyncStorage.setItem("@oblu_last_admin_metric", metricId).catch(() => {});
+      AsyncStorage.setItem("@oblu_last_admin_metric", metricId).catch(() => { });
     }
 
     const routes: Record<string, string> = {
@@ -1132,10 +1132,10 @@ export default function UsersScreen() {
                 {activeHRModal === "holidays"
                   ? "Official Company Holidays 2026"
                   : activeHRModal === "policies"
-                  ? "Shift & Attendance Policies"
-                  : activeHRModal === "leave_bank"
-                  ? "Employee Leave Entitlements"
-                  : "Biometric Kiosk Terminal"}
+                    ? "Shift & Attendance Policies"
+                    : activeHRModal === "leave_bank"
+                      ? "Employee Leave Entitlements"
+                      : "Biometric Kiosk Terminal"}
               </Text>
               <TouchableOpacity onPress={() => setActiveHRModal(null)}>
                 <Ionicons name="close-circle" size={24} color={colors.textMuted} />
@@ -1149,10 +1149,10 @@ export default function UsersScreen() {
                   {activeHRModal === "holidays"
                     ? "Oblu Healthcare Pvt Ltd — Gazetted Calendar 2026. Republic Day, Holi, Independence Day, Gandhi Jayanti, Diwali."
                     : activeHRModal === "policies"
-                    ? "Standard working shift: 9:30 AM to 6:30 PM (Mon-Sat). 15 minutes grace period allowed for biometric check-in."
-                    : activeHRModal === "leave_bank"
-                    ? "Annual entitlements: 12 Casual Leaves, 12 Sick Leaves, and 15 Earned Leaves with approval workflow."
-                    : "Main Entrance Biometric Kiosk Terminal active (IP 192.168.1.120). 100% facial recognition sync online."}
+                      ? "Standard working shift: 9:30 AM to 6:30 PM (Mon-Sat). 15 minutes grace period allowed for biometric check-in."
+                      : activeHRModal === "leave_bank"
+                        ? "Annual entitlements: 12 Casual Leaves, 12 Sick Leaves, and 15 Earned Leaves with approval workflow."
+                        : "Main Entrance Biometric Kiosk Terminal active (IP 192.168.1.120). 100% facial recognition sync online."}
                 </Text>
               </View>
 
