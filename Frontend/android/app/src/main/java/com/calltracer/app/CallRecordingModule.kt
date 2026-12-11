@@ -3,13 +3,16 @@ package com.calltracer.app
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -253,6 +256,65 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun getReliabilityStatus(promise: Promise) {
+    try {
+      val map = Arguments.createMap()
+      val pm = reactContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      val ignoringBattery = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
+        pm.isIgnoringBatteryOptimizations(reactContext.packageName)
+      } else {
+        true
+      }
+      val canDrawOverlays = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        Settings.canDrawOverlays(reactContext)
+      } else {
+        true
+      }
+      map.putBoolean("ignoringBatteryOptimizations", ignoringBattery)
+      map.putBoolean("canDrawOverlays", canDrawOverlays)
+      map.putBoolean("hasAudioStoragePermission", hasAudioPermission())
+      promise.resolve(map)
+    } catch (e: Exception) {
+      promise.reject("STATUS_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun requestBatteryOptimizationExemption(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val pm = reactContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(reactContext.packageName)) {
+          val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${reactContext.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          reactContext.startActivity(intent)
+        }
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun requestOverlayPermission(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(reactContext)) {
+        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+          data = Uri.parse("package:${reactContext.packageName}")
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        reactContext.startActivity(intent)
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
   fun clearSyncConfig() {
     try {
       reactContext.getSharedPreferences(CallSyncWorker.PREFS_NAME, Context.MODE_PRIVATE)
@@ -278,7 +340,7 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
 
       // 1. Query MediaStore.Audio (most reliable across Android 10-15)
       try {
-        val projection = arrayOf(
+        val projection = mutableListOf(
           MediaStore.Audio.Media._ID,
           MediaStore.Audio.Media.DISPLAY_NAME,
           MediaStore.Audio.Media.DATA,
@@ -286,13 +348,16 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
           MediaStore.Audio.Media.SIZE,
           MediaStore.Audio.Media.MIME_TYPE
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          projection.add(MediaStore.Audio.Media.RELATIVE_PATH)
+        }
         val selection = "${MediaStore.Audio.Media.DATE_MODIFIED} >= ?"
         val selectionArgs = arrayOf(sinceSec.toString())
         val sortOrder = "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
 
         reactContext.contentResolver.query(
           MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-          projection,
+          projection.toTypedArray(),
           selection,
           selectionArgs,
           sortOrder
@@ -300,6 +365,9 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
           val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
           val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
           val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+          val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+          } else -1
           val modCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
           val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
           val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
@@ -309,12 +377,13 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
             val id = cursor.getLong(idCol)
             val name = cursor.getString(nameCol) ?: continue
             val dataPath = if (dataCol >= 0) cursor.getString(dataCol) ?: "" else ""
+            val relPath = if (relCol >= 0) cursor.getString(relCol) ?: "" else ""
             val modSec = cursor.getLong(modCol)
             val size = cursor.getLong(sizeCol)
             val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
 
             if (size <= 1024) continue
-            if (!isLikelyCallRecordingPath("$dataPath/$name")) continue
+            if (!isLikelyCallRecordingPath("$relPath/$dataPath/$name")) continue
 
             val contentUri = ContentUris.withAppendedId(
               MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -343,12 +412,18 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
       val candidateDirs = listOf(
         "Recordings/Call",
         "Recordings/Record/Call",
+        "Recordings",
         "MIUI/sound_recorder/call_rec",
         "CallRecordings",
         "Sounds/CallRecordings",
+        "Music/Recordings/Call Recordings",
+        "Music/Call Recordings",
         "Record/Call",
+        "SoundRecorder/Call",
+        "Recorder/Call",
         "Audio/CallRecordings",
-        "PhoneRecord"
+        "PhoneRecord",
+        "Call"
       )
 
       for (rel in candidateDirs) {

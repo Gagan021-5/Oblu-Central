@@ -11,6 +11,7 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
+  NativeModules,
   PermissionsAndroid,
   Platform,
 } from "react-native";
@@ -43,12 +44,17 @@ export default function ConsentScreen() {
           ? PermissionsAndroid.PERMISSIONS.READ_MEDIA_AUDIO
           : PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE;
 
-      const permissionPromise = PermissionsAndroid.requestMultiple([
+      const permsToRequest: any[] = [
         PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
         PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE,
         PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
         audioPerm,
-      ]);
+      ];
+      if (Number(Platform.Version) >= 33 && PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
+        permsToRequest.push(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+      }
+
+      const permissionPromise = PermissionsAndroid.requestMultiple(permsToRequest);
 
       const timeoutPromise = new Promise<Record<string, string>>((resolve) =>
         setTimeout(() => resolve({}), 4000)
@@ -74,6 +80,9 @@ export default function ConsentScreen() {
     try {
       // Attempt permission request (non-blocking)
       await requestCallLogPermission();
+      if (Platform.OS === "android") {
+        await NativeModules?.CallRecordingScanner?.requestBatteryOptimizationExemption?.().catch(() => {});
+      }
 
       // Store consent flag in storage
       await AsyncStorage.setItem(CONSENT_KEY, "true");
