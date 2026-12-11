@@ -2083,11 +2083,10 @@ return (
       transparent
       onRequestClose={() => setEmployeeModalVisible(false)}
     >
-      <View style={styles.empModalBackdrop}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.empModalBackdrop}
-        >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.empModalBackdrop}
+      >
           <View
             style={[
               styles.empModalSheet,
@@ -2175,16 +2174,14 @@ return (
                       onPress={() => {
                         setDateError("");
                         setDatePreset(preset.id);
-                        if (preset.id !== "custom") {
-                          if (preset.id === "custom") {
-                            setDraftStartDate(customStartDate);
-                            setDraftEndDate(customEndDate);
-                          } else {
-                            Keyboard.dismiss();
-                            setEmployeeModalVisible(false);
-                          }
+                        if (preset.id === "custom") {
+                          setDraftStartDate(customStartDate);
+                          setDraftEndDate(customEndDate);
+                        } else {
+                          Keyboard.dismiss();
+                          setEmployeeModalVisible(false);
                         }
-                      }
+                      }}
                       style={[
                         styles.modalFilterChip,
                         {
@@ -2273,23 +2270,6 @@ return (
 
                   <TouchableOpacity
                     activeOpacity={0.8}
-                    onPress={() => {
-                      const s = draftStartDate.trim();
-                      const e = draftEndDate.trim();
-                      const re = /^\d{4}-\d{2}-\d{2}$/;
-                      if (!re.test(s) || !re.test(e)) {
-                        setDateError("Use YYYY-MM-DD format (e.g. 2026-11-25).");
-                        return;
-                      }
-                      if (s > e) {
-                        setDateError("From date cannot be after To date.");
-                        return;
-                      }
-                      setDateError("");
-                      setCustomStartDate(s);
-                      setCustomEndDate(e);
-                      setEmployeeModalVisible(false);
-                    }}
                     onPress={applyCustomDateRange}
                     style={[styles.applyDateBtn, { backgroundColor: t.primary }]}
                   >
@@ -2462,7 +2442,6 @@ return (
             <View style={[styles.modalFooterBar, { borderTopColor: t.border }]}>
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => setEmployeeModalVisible(false)}
                 onPress={() => {
                   if (datePreset === "custom") {
                     applyCustomDateRange();
@@ -2477,10 +2456,9 @@ return (
               </TouchableOpacity>
             </View>
           </View>
-      </View>
-    </KeyboardAvoidingView>
-  </Modal>
-    </View >
+        </KeyboardAvoidingView>
+      </Modal>
+    </View>
   );
 }
 
