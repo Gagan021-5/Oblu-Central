@@ -1,6 +1,8 @@
 from django.contrib import admin
 
-from .models import CallLog, CallStats
+from .models import CallLog, CallStats, CallTrackingProfile
+
+admin.site.register(CallTrackingProfile)
 
 
 @admin.register(CallLog)
