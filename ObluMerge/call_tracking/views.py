@@ -185,14 +185,31 @@ class CallRecordingUploadView(APIView):
                 timestamp__gte=window_start,
                 timestamp__lte=window_end,
             )
+
+            def _pick_best_match(candidates_qs):
+                candidates = list(candidates_qs)
+                if not candidates:
+                    return None
+                unattached = [c for c in candidates if not c.audio_file]
+                pool = unattached or candidates
+                return min(
+                    pool,
+                    key=lambda c: (
+                        abs((c.timestamp - target_dt).total_seconds()),
+                        abs((c.duration or 0) - duration) if duration > 0 else 0,
+                    ),
+                )
+
             if phone_number:
                 norm = normalize_phone(phone_number)
-                matched = qs.filter(
+                phone_filter = (
                     Q(normalized_phone=norm) | Q(phone_number=phone_number)
-                ).order_by("-timestamp").first()
-                call_log = matched
+                    if norm
+                    else Q(phone_number=phone_number)
+                )
+                call_log = _pick_best_match(qs.filter(phone_filter))
             if call_log is None:
-                call_log = qs.filter(duration__gt=0).order_by("-timestamp").first()
+                call_log = _pick_best_match(qs.filter(duration__gt=0))
 
         if call_log is None:
             if not phone_number:

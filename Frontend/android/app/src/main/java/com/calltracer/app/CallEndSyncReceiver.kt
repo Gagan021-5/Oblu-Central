@@ -44,26 +44,25 @@ class CallEndSyncReceiver : BroadcastReceiver() {
           }
         }
       } else if (state == TelephonyManager.EXTRA_STATE_IDLE && wasInCall) {
-        var recordedPath: String? = null
         try {
           val svcIntent = Intent(context, CallRecorderService::class.java).apply {
             this.action = CallRecorderService.ACTION_STOP
           }
           context.startService(svcIntent)
         } catch (_: Exception) {
-          recordedPath = try {
+          val recordedPath = try {
             ActiveCallRecorder.stopRecording()
           } catch (_: Exception) {
             null
           }
-        }
-        try {
-          CallSyncWorker.enqueueImmediate(
-            context,
-            delaySeconds = 8,
-            fallbackAudioPath = recordedPath
-          )
-        } catch (_: Exception) {
+          try {
+            CallSyncWorker.enqueueImmediate(
+              context,
+              delaySeconds = 8,
+              fallbackAudioPath = recordedPath
+            )
+          } catch (_: Exception) {
+          }
         }
       }
     }

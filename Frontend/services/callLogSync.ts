@@ -197,7 +197,7 @@ export async function syncCallLogs(
           lastSync
         );
       }
-    } catch {}
+    } catch { }
   }
 
   let rawLogs: RawCallLog[];
@@ -212,6 +212,7 @@ export async function syncCallLogs(
 
   if (!newLogs || newLogs.length === 0) {
     await flushRetryQueue();
+    await syncCallRecordings(rawLogs).catch(() => { });
     return { synced: 0, failed: 0, total: 0, isNative };
   }
 
@@ -258,12 +259,12 @@ export async function syncCallLogs(
             newestTimestamp
           );
         }
-      } catch {}
+      } catch { }
     }
   }
 
   await flushRetryQueue();
-  await syncCallRecordings(newLogs).catch(() => {});
+  await syncCallRecordings(newLogs).catch(() => { });
   return { synced, failed, total: newLogs.length, isNative };
 }
 
@@ -297,99 +298,123 @@ export async function syncCallRecordings(
     return { uploaded: 0 };
   }
 
+  let candidateLogs = recentLogs;
+  if (!candidateLogs || candidateLogs.length === 0) {
+    try {
+      candidateLogs = await fetchDeviceCallLogs(Date.now() - 2 * 60 * 60 * 1000);
+    } catch {
+      candidateLogs = [];
+    }
+  }
+
   const uploadedRaw = await AsyncStorage.getItem(UPLOADED_RECS_KEY);
   const uploadedSet = new Set<string>(uploadedRaw ? JSON.parse(uploadedRaw) : []);
+  const matchedLogKeys = new Set<string>();
   let uploaded = 0;
 
   for (const file of files) {
     const key = `${file.name}_${file.size}`;
     if (uploadedSet.has(key)) continue;
 
-    // Try matching to a synced call log within ±3 minutes of call end
-    const matchedLog = recentLogs.find((l) => {
-      if (l.duration <= 0) return false;
-      const callEnd = l.timestamp + l.duration * 1000;
-      return Math.abs(file.lastModifiedMs - callEnd) <= 3 * 60 * 1000;
-    });
+      const fileDigits = file.name.replace(/\D/g, "");
+      const candidates = candidateLogs.filter((l) => {
+        if (l.duration <= 0) return false;
+        const logKey = `${l.timestamp}_${l.phoneNumber}`;
+        if (matchedLogKeys.has(logKey)) return false;
+        const callEnd = l.timestamp + l.duration * 1000;
+        return Math.abs(file.lastModifiedMs - callEnd) <= 3 * 60 * 1000;
+      });
 
-    const formData = new FormData();
-    formData.append("file", {
-      uri: file.uri,
-      name: file.name,
-      type: file.mimeType || "audio/mp4",
-    } as any);
-    if (matchedLog) {
+      candidates.sort((a, b) => {
+        const aDigits = a.phoneNumber.replace(/\D/g, "");
+        const bDigits = b.phoneNumber.replace(/\D/g, "");
+        const aPhoneMatch = aDigits.length >= 7 && fileDigits.includes(aDigits.slice(-7)) ? 0 : 1;
+        const bPhoneMatch = bDigits.length >= 7 && fileDigits.includes(bDigits.slice(-7)) ? 0 : 1;
+        if (aPhoneMatch !== bPhoneMatch) return aPhoneMatch - bPhoneMatch;
+        const aDiff = Math.abs(file.lastModifiedMs - (a.timestamp + a.duration * 1000));
+        const bDiff = Math.abs(file.lastModifiedMs - (b.timestamp + b.duration * 1000));
+        return aDiff - bDiff;
+      });
+
+      const matchedLog = candidates[0];
+      if (!matchedLog) continue;
+
+      matchedLogKeys.add(`${matchedLog.timestamp}_${matchedLog.phoneNumber}`);
+
+      const formData = new FormData();
+      formData.append("file", {
+        uri: file.uri,
+        name: file.name,
+        type: file.mimeType || "audio/mp4",
+      } as any);
       formData.append("phone_number", matchedLog.phoneNumber);
       formData.append("call_type", mapCallType(matchedLog.callType));
       formData.append("duration", String(matchedLog.duration));
       formData.append("timestamp", new Date(matchedLog.timestamp).toISOString());
-    } else {
-      formData.append("timestamp", new Date(file.lastModifiedMs).toISOString());
-    }
 
-    try {
-      await api.post("/call-logs/upload-recording/", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      uploadedSet.add(key);
-      uploaded++;
-    } catch {
-      // Will retry on next sync cycle
+      try {
+        await api.post("/call-logs/upload-recording/", formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        uploadedSet.add(key);
+        uploaded++;
+      } catch {
+        // Will retry on next sync cycle
+      }
     }
-  }
 
   const trimmed = Array.from(uploadedSet).slice(-300);
-  await AsyncStorage.setItem(UPLOADED_RECS_KEY, JSON.stringify(trimmed));
-  await AsyncStorage.setItem(LAST_REC_SCAN_KEY, Date.now().toString());
-  return { uploaded };
-}
-
-/**
- * Pipeline test sync helper — sends sample calls for this employee.
- */
-export async function syncTestCallLogs(): Promise<{ synced: number }> {
-  const sampleNumbers = [
-    "+1 (555) 987-1234",
-    "+1 (555) 654-7890",
-    "+91 98765 11223",
-  ];
-  const types: Array<"incoming" | "outgoing" | "missed"> = [
-    "incoming",
-    "outgoing",
-    "missed",
-  ];
-
-  const now = Date.now();
-  const testBatch: SyncableCallLog[] = sampleNumbers.map((num, i) => ({
-    phone_number: num,
-    call_type: types[i % types.length],
-    duration: types[i] === "missed" ? 0 : 120 + i * 45,
-    timestamp: new Date(now - i * 3600000).toISOString(),
-  }));
-
-  const success = await sendBatch(testBatch);
-  if (success) {
-    await setLastSyncTimestamp(now);
-    await incrementSyncedCount(testBatch.length);
-    return { synced: testBatch.length };
+    await AsyncStorage.setItem(UPLOADED_RECS_KEY, JSON.stringify(trimmed));
+    await AsyncStorage.setItem(LAST_REC_SCAN_KEY, Date.now().toString());
+    return { uploaded };
   }
-  throw new Error("Backend server did not accept sync batch");
-}
 
-async function flushRetryQueue(): Promise<void> {
-  const queue = await getRetryQueue();
-  if (queue.length === 0) return;
+  /**
+   * Pipeline test sync helper — sends sample calls for this employee.
+   */
+  export async function syncTestCallLogs(): Promise<{ synced: number }> {
+    const sampleNumbers = [
+      "+1 (555) 987-1234",
+      "+1 (555) 654-7890",
+      "+91 98765 11223",
+    ];
+    const types: Array<"incoming" | "outgoing" | "missed"> = [
+      "incoming",
+      "outgoing",
+      "missed",
+    ];
 
-  const remaining: SyncableCallLog[][] = [];
+    const now = Date.now();
+    const testBatch: SyncableCallLog[] = sampleNumbers.map((num, i) => ({
+      phone_number: num,
+      call_type: types[i % types.length],
+      duration: types[i] === "missed" ? 0 : 120 + i * 45,
+      timestamp: new Date(now - i * 3600000).toISOString(),
+    }));
 
-  for (const batch of queue) {
-    const success = await sendBatch(batch);
-    if (!success) {
-      remaining.push(batch);
-    } else {
-      await incrementSyncedCount(batch.length);
+    const success = await sendBatch(testBatch);
+    if (success) {
+      await setLastSyncTimestamp(now);
+      await incrementSyncedCount(testBatch.length);
+      return { synced: testBatch.length };
     }
+    throw new Error("Backend server did not accept sync batch");
   }
 
-  await AsyncStorage.setItem(RETRY_QUEUE_KEY, JSON.stringify(remaining));
-}
+  async function flushRetryQueue(): Promise<void> {
+    const queue = await getRetryQueue();
+    if (queue.length === 0) return;
+
+    const remaining: SyncableCallLog[][] = [];
+
+    for (const batch of queue) {
+      const success = await sendBatch(batch);
+      if (!success) {
+        remaining.push(batch);
+      } else {
+        await incrementSyncedCount(batch.length);
+      }
+    }
+
+    await AsyncStorage.setItem(RETRY_QUEUE_KEY, JSON.stringify(remaining));
+  }
