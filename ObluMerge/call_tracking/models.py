@@ -6,9 +6,29 @@ Models for the Call Tracer API.
 - CallStats: aggregated daily per-user call statistics
 """
 
+import os
+import re
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
+
+
+def call_recording_upload_to(instance, filename):
+    """Store call recordings under call_recordings/<employee>/<YYYY>/<MM>/<YYYY-MM-DD>/<filename>."""
+    user = getattr(instance, "user", None)
+    raw_name = ""
+    if user is not None:
+        full_name = (user.get_full_name() or "").strip() if hasattr(user, "get_full_name") else ""
+        raw_name = full_name or getattr(user, "username", "") or f"user_{user.pk or 'unknown'}"
+    safe_person = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_name).strip("_") or "unknown"
+
+    dt = getattr(instance, "timestamp", None) or timezone.now()
+    if timezone.is_aware(dt):
+        dt = timezone.localtime(dt)
+
+    clean_filename = os.path.basename(filename or "recording.m4a")
+    return f"call_recordings/{safe_person}/{dt:%Y/%m/%Y-%m-%d}/{clean_filename}"
 
 
 
@@ -126,7 +146,7 @@ class CallLog(models.Model):
         help_text="Matched customer based on normalized phone number.",
     )
     audio_file = models.FileField(
-        upload_to="call_recordings/%Y/%m/",
+        upload_to=call_recording_upload_to,
         null=True,
         blank=True,
         help_text="Uploaded call recording audio file from employee device.",
