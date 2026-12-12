@@ -30,7 +30,7 @@ urlpatterns = [
     path('api/auth/', include('access_control.urls')),
     path('api/access-control/', include('access_control.urls')),
     path('api/dashboard/', include('customer_dashboard.dashboard_api_urls')),
-    # path('api/customers/', include('customer_dashboard.api_urls')),
+    path('api/customers/', include('customer_dashboard.api_urls')),
     path('api/leads/', include('leads.api_urls')),
     path('api/hrms/', include('hrms.api_urls')),
     path('api/inventory/', include('inventory.api_urls')),
