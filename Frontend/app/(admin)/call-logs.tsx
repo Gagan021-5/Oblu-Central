@@ -993,7 +993,7 @@ export default function CallLogsScreen() {
                   value: periodTotal,
                   color: t.text,
                   activeBorder: t.primary,
-                  activeBg: isDark ? "rgba(16, 185, 129, 0.14)" : "#ECFDF5",
+                  activeBg: isDark ? "#102920" : "#ECFDF5",
                   icon: null,
                 },
                 {
@@ -1002,7 +1002,7 @@ export default function CallLogsScreen() {
                   value: incomingCalls,
                   color: t.primary,
                   activeBorder: t.primary,
-                  activeBg: isDark ? "rgba(16, 185, 129, 0.14)" : "#ECFDF5",
+                  activeBg: isDark ? "#102920" : "#ECFDF5",
                   icon: "arrow-down" as const,
                 },
                 {
@@ -1011,7 +1011,7 @@ export default function CallLogsScreen() {
                   value: outgoingCalls,
                   color: isDark ? "#60A5FA" : "#2563EB",
                   activeBorder: isDark ? "#60A5FA" : "#2563EB",
-                  activeBg: isDark ? "rgba(59, 130, 246, 0.16)" : "rgba(37, 99, 235, 0.08)",
+                  activeBg: isDark ? "#132238" : "#EFF6FF",
                   icon: "arrow-up" as const,
                 },
                 {
@@ -1020,7 +1020,7 @@ export default function CallLogsScreen() {
                   value: missedCalls,
                   color: t.danger || "#EF4444",
                   activeBorder: t.danger || "#EF4444",
-                  activeBg: isDark ? "rgba(239, 68, 68, 0.16)" : "rgba(239, 68, 68, 0.08)",
+                  activeBg: isDark ? "#2B161A" : "#FEF2F2",
                   icon: "close" as const,
                 },
               ]
