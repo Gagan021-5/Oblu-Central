@@ -312,9 +312,6 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             "username": self.user.username,
             "email": self.user.email,
             "role": get_role(self.user),
-            "device_id": profile.device_id,
-            "device_model": profile.device_model,
-            "app_version": profile.app_version,
             "consent_given": profile.consent_given,
         }
         return data
