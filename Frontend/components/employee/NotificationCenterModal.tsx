@@ -21,7 +21,9 @@ import Animated, {
   FadeOut,
   SlideInDown,
   FadeInDown,
+  Easing,
 } from "react-native-reanimated";
+import Svg, { Circle, Path, Rect, Ellipse, G } from "react-native-svg";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Typography, FontSizes } from "@/constants/theme";
 import { employeeTheme } from "@/constants/employeeTheme";
@@ -30,6 +32,182 @@ import { FollowUpNotificationItem } from "@/services/followUpNotificationService
 import { triggerLightHaptic, triggerSelectionHaptic } from "@/utils/haptics";
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+const NotificationMascot: React.FC<{ isDark: boolean }> = ({ isDark }) => {
+  const floatY = useSharedValue(0);
+  const tilt = useSharedValue(0);
+  const bellSwing = useSharedValue(0);
+  const sparkleScale = useSharedValue(0.8);
+
+  useEffect(() => {
+    floatY.value = withRepeat(
+      withSequence(
+        withTiming(-10, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 1100, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
+    );
+    tilt.value = withRepeat(
+      withSequence(
+        withTiming(-3.5, { duration: 1300, easing: Easing.inOut(Easing.ease) }),
+        withTiming(3.5, { duration: 1300, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
+    );
+    bellSwing.value = withRepeat(
+      withSequence(
+        withTiming(-14, { duration: 350, easing: Easing.inOut(Easing.ease) }),
+        withTiming(14, { duration: 350, easing: Easing.inOut(Easing.ease) }),
+        withTiming(-8, { duration: 250, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 300, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 1400 })
+      ),
+      -1,
+      false
+    );
+    sparkleScale.value = withRepeat(
+      withSequence(
+        withTiming(1.18, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.75, { duration: 900, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
+    );
+  }, [floatY, tilt, bellSwing, sparkleScale]);
+
+  const bodyAnimStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: floatY.value },
+      { rotate: `${tilt.value}deg` },
+    ],
+  }));
+
+  const shadowAnimStyle = useAnimatedStyle(() => {
+    const progress = Math.min(1, Math.max(0, -floatY.value / 10));
+    return {
+      transform: [{ scaleX: 1 - progress * 0.24 }],
+      opacity: 0.22 - progress * 0.1,
+    };
+  });
+
+  const bellAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${bellSwing.value}deg` }],
+  }));
+
+  const sparkleAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: sparkleScale.value }],
+    opacity: sparkleScale.value > 1 ? 0.95 : 0.55,
+  }));
+
+  const primary = isDark ? "#10B981" : "#00A879";
+  const primarySoft = isDark ? "#065F46" : "#A7F3D0";
+  const faceColor = isDark ? "#1E293B" : "#FFFFFF";
+  const cheekColor = "#FB7185";
+  const bellGold = "#F59E0B";
+
+  return (
+    <View style={styles.mascotWrap}>
+      {/* Floating Sparkles */}
+      <Animated.View style={[styles.sparkleLeft, sparkleAnimStyle]}>
+        <Svg width={18} height={18} viewBox="0 0 24 24">
+          <Path
+            d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
+            fill={bellGold}
+          />
+        </Svg>
+      </Animated.View>
+
+      <Animated.View style={[styles.sparkleRight, sparkleAnimStyle]}>
+        <Svg width={14} height={14} viewBox="0 0 24 24">
+          <Path
+            d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
+            fill={primary}
+          />
+        </Svg>
+      </Animated.View>
+
+      {/* Ringing Bell Badge */}
+      <Animated.View style={[styles.mascotBellBadge, bellAnimStyle]}>
+        <View style={[styles.bellCircle, { backgroundColor: bellGold }]}>
+          <Ionicons name="notifications" size={16} color="#FFFFFF" />
+        </View>
+      </Animated.View>
+
+      {/* Main Bouncing Mascot */}
+      <Animated.View style={bodyAnimStyle}>
+        <Svg width={116} height={108} viewBox="0 0 120 112">
+          {/* Soft Aura */}
+          <Circle cx={60} cy={56} r={48} fill={primarySoft} opacity={isDark ? 0.25 : 0.45} />
+
+          {/* Cute Antenna */}
+          <Path d="M60 18 L60 8" stroke={primary} strokeWidth={3.5} strokeLinecap="round" />
+          <Circle cx={60} cy={7} r={5} fill={bellGold} />
+
+          {/* Waving Left Arm */}
+          <Path
+            d="M25 64 Q12 52 17 41"
+            stroke={primary}
+            strokeWidth={8}
+            strokeLinecap="round"
+            fill="none"
+          />
+          <Circle cx={17} cy={40} r={5} fill={bellGold} />
+
+          {/* Right Arm */}
+          <Path
+            d="M95 64 Q107 70 103 80"
+            stroke={primary}
+            strokeWidth={8}
+            strokeLinecap="round"
+            fill="none"
+          />
+
+          {/* Rounded Buddy Body */}
+          <Rect x={26} y={20} width={68} height={68} rx={28} fill={primary} />
+
+          {/* Inner Visor / Face */}
+          <Rect x={34} y={32} width={52} height={36} rx={18} fill={faceColor} />
+
+          {/* Happy Eyes */}
+          <Circle cx={49} cy={48} r={4.2} fill={isDark ? "#F8FAFC" : "#0F172A"} />
+          <Circle cx={71} cy={48} r={4.2} fill={isDark ? "#F8FAFC" : "#0F172A"} />
+          <Circle cx={50.5} cy={46.5} r={1.4} fill="#FFFFFF" />
+          <Circle cx={72.5} cy={46.5} r={1.4} fill="#FFFFFF" />
+
+          {/* Rosy Cheeks */}
+          <Ellipse cx={42} cy={55} rx={4} ry={2.4} fill={cheekColor} opacity={0.55} />
+          <Ellipse cx={78} cy={55} rx={4} ry={2.4} fill={cheekColor} opacity={0.55} />
+
+          {/* Cheerful Smile */}
+          <Path
+            d="M52 55 Q60 62 68 55"
+            stroke={isDark ? "#10B981" : "#00A879"}
+            strokeWidth={3}
+            strokeLinecap="round"
+            fill="none"
+          />
+
+          {/* Little Feet */}
+          <G>
+            <Ellipse cx={46} cy={92} rx={9} ry={5} fill={isDark ? "#059669" : "#047857"} />
+            <Ellipse cx={74} cy={92} rx={9} ry={5} fill={isDark ? "#059669" : "#047857"} />
+          </G>
+        </Svg>
+      </Animated.View>
+
+      {/* Squash & Stretch Ground Shadow */}
+      <Animated.View
+        style={[
+          styles.mascotShadow,
+          { backgroundColor: isDark ? "#000000" : "#0D2B20" },
+          shadowAnimStyle,
+        ]}
+      />
+    </View>
+  );
+};
 
 export interface NotificationCenterModalProps {
   visible: boolean;
@@ -556,29 +734,20 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           >
             {filteredNotifications.length === 0 ? (
               <View style={styles.emptyState}>
-                <View
-                  style={[
-                    styles.emptyIconBg,
-                    {
-                      backgroundColor: isDark
-                        ? "rgba(16, 185, 129, 0.10)"
-                        : "#EEF8F4",
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="checkmark-done-circle-outline"
-                    size={36}
-                    color={isDark ? "#10B981" : "#00A879"}
-                  />
-                </View>
+                <NotificationMascot isDark={isDark} />
                 <Text
                   style={[
                     styles.emptyTitle,
                     { color: isDark ? "#F8FAFC" : "#101513" },
                   ]}
                 >
-                  All caught up
+                  {activeFilter === "unread"
+                    ? "Zero unread — you're crushing it!"
+                    : activeFilter === "followups"
+                    ? "No pending follow-ups"
+                    : activeFilter === "tickets"
+                    ? "All clear on payment tickets"
+                    : "Welcome to your Notification Hub!"}
                 </Text>
                 <Text
                   style={[
@@ -587,10 +756,12 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   ]}
                 >
                   {activeFilter === "unread"
-                    ? "You have no unread notifications."
+                    ? "Nothing waiting for your attention right now. New alerts will pop up here as soon as they arrive."
+                    : activeFilter === "followups"
+                    ? "Scheduled customer callbacks and reminders will show up here right on time."
                     : activeFilter === "tickets"
-                    ? "No raised payment tickets."
-                    : "Follow-up reminders and payment alerts will appear here."}
+                    ? "No overdue or raised payment tickets right now. Keep up the great momentum!"
+                    : "You're all set! New follow-up reminders, payment ticket alerts, and important updates will land right here."}
                 </Text>
               </View>
             ) : (
@@ -811,26 +982,63 @@ const styles = StyleSheet.create({
   emptyState: {
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 40,
-    paddingHorizontal: 20,
+    paddingVertical: 28,
+    paddingHorizontal: 24,
   },
-  emptyIconBg: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+  mascotWrap: {
+    width: 150,
+    height: 126,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 12,
+    marginBottom: 14,
+  },
+  mascotShadow: {
+    width: 68,
+    height: 10,
+    borderRadius: 999,
+    marginTop: 2,
+  },
+  mascotBellBadge: {
+    position: "absolute",
+    top: 4,
+    right: 12,
+    zIndex: 4,
+  },
+  bellCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#F59E0B",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  sparkleLeft: {
+    position: "absolute",
+    top: 18,
+    left: 10,
+    zIndex: 3,
+  },
+  sparkleRight: {
+    position: "absolute",
+    bottom: 24,
+    right: 8,
+    zIndex: 3,
   },
   emptyTitle: {
-    fontSize: FontSizes.body,
+    fontSize: FontSizes.sectionTitle,
     fontFamily: Typography.bold,
-    marginBottom: 4,
+    textAlign: "center",
+    marginBottom: 6,
   },
   emptyBody: {
     fontSize: FontSizes.caption,
     fontFamily: Typography.regular,
     textAlign: "center",
-    lineHeight: 18,
+    lineHeight: 20,
+    maxWidth: 290,
   },
 });
