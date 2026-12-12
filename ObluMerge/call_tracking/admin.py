@@ -37,5 +37,3 @@ class CallLogAdmin(admin.ModelAdmin):
 
     ordering = ("-timestamp",)
     readonly_fields = ("synced_at",)
-
-admin.site.register(CallTrackingProfile)
