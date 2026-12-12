@@ -361,7 +361,7 @@ export const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
                   {u.username}
                 </Text>
                 <Text style={[styles.cardSub, { color: mutedColor }]} numberOfLines={1}>
-                  {u.role} • {u.device_model || "No device linked"}
+                  {u.email ? `${u.role} • ${u.email}` : u.role}
                 </Text>
               </View>
             </SearchResultRow>

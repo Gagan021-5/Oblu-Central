@@ -39,24 +39,6 @@ class CallTrackingProfile(models.Model): #call tracing model
         related_name="call_tracking_profile",
     )
 
-    device_id = models.CharField(
-        max_length=255,
-        blank=True,
-        default="",
-    )
-
-    device_model = models.CharField(
-        max_length=255,
-        blank=True,
-        default="",
-    )
-
-    app_version = models.CharField(
-        max_length=50,
-        blank=True,
-        default="",
-    )
-
     consent_given = models.BooleanField(default=False)
 
     def __str__(self):
@@ -197,48 +179,4 @@ class CallLog(models.Model):
 
     def __str__(self):
         return f"{self.user.username} — {self.call_type} — {self.phone_number} @ {self.timestamp}"
-
-
-
-class CallStats(models.Model):
-    """
-    Aggregated daily call statistics per user.
-    Populated by the `aggregate_call_stats` management command.
-    """
-
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="call_stats",
-    )
-    date = models.DateField(
-        db_index=True,
-        help_text="The date these statistics cover.",
-    )
-    total_calls = models.PositiveIntegerField(default=0)
-    total_duration = models.PositiveIntegerField(
-        default=0,
-        help_text="Total call duration in seconds for this date.",
-    )
-    calls_by_type = models.JSONField(
-        default=dict,
-        help_text='Breakdown by call type, e.g. {"incoming": 5, "outgoing": 3, "missed": 1}',
-    )
-    top_numbers = models.JSONField(
-        default=list,
-        help_text='Top contacted numbers, e.g. [{"number": "+91...", "count": 10}, ...]',
-    )
-
-    class Meta:
-        db_table = "call_stats"
-        ordering = ["-date"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "date"],
-                name="unique_user_date_stats",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user.username} — {self.date} — {self.total_calls} calls"
 

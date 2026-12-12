@@ -32,7 +32,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import CallLog, CallStats, CallTrackingProfile, normalize_phone
+from .models import CallLog, CallTrackingProfile, normalize_phone
 from .permissions import CanAccessCallTracking, IsAdminRole
 from access_control.roles import is_admin, get_subordinate_salesperson_ids
 from access_control.hierarchy import get_downline_user_ids
@@ -40,7 +40,6 @@ from access_control.services import get_user_effective_permissions
 from .serializers import (
     CallLogSerializer,  
     CallLogSyncSerializer,
-    CallStatsSerializer,
     UserSerializer,
     AdminProfileUpdateSerializer,
     get_role,
@@ -551,17 +550,11 @@ class AdminStatsView(APIView):
                 raise PermissionDenied("You do not have permission to view stats for this user.")
             logs = CallLog.objects.filter(user=target_user)
             username = target_user.username
-            profile, _ = CallTrackingProfile.objects.get_or_create(user=target_user)
-            device_id = profile.device_id
-            device_model = profile.device_model
             uid = target_user.id
         else:
             # Visible team aggregated stats
             logs = CallLog.objects.filter(user__in=visible_users)
-            total_emp = visible_users.count()
             username = "Entire Team"
-            device_id = "All Devices"
-            device_model = f"{total_emp} Employees"
             uid = 0
 
         logs = _apply_date_range_filter(
@@ -631,8 +624,6 @@ class AdminStatsView(APIView):
             {
                 "user_id": uid,
                 "username": username,
-                "device_id": device_id,
-                "device_model": device_model,
                 "total_calls": total_calls,
                 "total_duration": total_duration,
                 "calls_by_type": calls_by_type,

@@ -87,8 +87,7 @@ interface UserItem {
   username: string;
   email: string;
   role: string;
-  device_id: string | null;
-  device_model: string | null;
+  consent_given?: boolean;
   total_call_logs: number;
   last_call_timestamp?: string | null;
   date_joined: string;
@@ -418,7 +417,7 @@ export default function UsersScreen() {
   }, [users]);
 
   const activeAgents = useMemo(() => {
-    return users.filter((u) => u.device_id).length;
+    return users.filter((u) => u.consent_given || (u.total_call_logs || 0) > 0).length;
   }, [users]);
 
   // Format call duration
@@ -1104,9 +1103,9 @@ export default function UsersScreen() {
                       </Text>
                     </View>
                     <View style={styles.teamMemberRight}>
-                      <View style={[styles.deviceChip, { backgroundColor: item.device_id ? "#E6F8F2" : colors.secondarySurface }]}>
-                        <Text style={[styles.deviceText, { color: item.device_id ? colors.primary : colors.textMuted }]}>
-                          {item.device_model || "No device"}
+                      <View style={[styles.deviceChip, { backgroundColor: (item.consent_given || (item.total_call_logs || 0) > 0) ? "#E6F8F2" : colors.secondarySurface }]}>
+                        <Text style={[styles.deviceText, { color: (item.consent_given || (item.total_call_logs || 0) > 0) ? colors.primary : colors.textMuted }]}>
+                          {(item.total_call_logs || 0) > 0 ? `${item.total_call_logs} calls` : item.consent_given ? "Active" : "Pending"}
                         </Text>
                       </View>
                     </View>

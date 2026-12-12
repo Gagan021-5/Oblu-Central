@@ -60,15 +60,18 @@ export default function SecurityScreen() {
         const list = res.data?.results || res.data || [];
         if (Array.isArray(list)) {
           setDevices(
-            list.map((u: any) => ({
-              id: String(u.id),
-              username: u.username,
-              role: u.role || "employee",
-              model: u.device_model || (u.device_id ? "Android Device" : "No device linked"),
-              appVersion: u.app_version || "N/A",
-              lastPing: formatLastPing(u.last_call_timestamp),
-              status: u.device_id ? "Active" : "Not Linked",
-            }))
+            list.map((u: any) => {
+              const isLinked = Boolean(u.consent_given || (u.total_call_logs || 0) > 0);
+              return {
+                id: String(u.id),
+                username: u.username,
+                role: u.role || "employee",
+                model: isLinked ? "Android Device" : "Not Linked",
+                appVersion: isLinked ? "Synced" : "Pending",
+                lastPing: formatLastPing(u.last_call_timestamp),
+                status: isLinked ? "Active" : "Not Linked",
+              };
+            })
           );
           return;
         }

@@ -1,8 +1,15 @@
 from django.contrib import admin
 
-from .models import CallLog, CallStats, CallTrackingProfile
+from .models import CallLog, CallTrackingProfile
 
-admin.site.register(CallTrackingProfile)
+
+@admin.register(CallTrackingProfile)
+class CallTrackingProfileAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "consent_given")
+    list_filter = ("consent_given",)
+    search_fields = ("user__username", "user__email")
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("user").filter(user__is_active=True)
 
 
 @admin.register(CallLog)
@@ -31,22 +38,4 @@ class CallLogAdmin(admin.ModelAdmin):
     ordering = ("-timestamp",)
     readonly_fields = ("synced_at",)
 
-
-@admin.register(CallStats)
-class CallStatsAdmin(admin.ModelAdmin):
-    list_display = (
-        "id",
-        "user",
-        "date",
-        "total_calls",
-        "total_duration",
-    )
-
-    list_filter = ("date",)
-
-    search_fields = (
-        "user__username",
-        "user__email",
-    )
-
-    ordering = ("-date",)
+admin.site.register(CallTrackingProfile)

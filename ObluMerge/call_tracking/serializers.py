@@ -4,7 +4,7 @@ Serializers for the Call Tracer API.
 
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
-from .models import CallLog, CallStats, CallTrackingProfile
+from .models import CallLog, CallTrackingProfile
 
 User = get_user_model()
 
@@ -49,9 +49,6 @@ class UserSerializer(serializers.ModelSerializer):
     """Serializer for User details with aggregate call count and latest call time."""
 
     role = serializers.SerializerMethodField()
-    device_id = serializers.SerializerMethodField()
-    device_model = serializers.SerializerMethodField()
-    app_version = serializers.SerializerMethodField()
     consent_given = serializers.SerializerMethodField()
     total_call_logs = serializers.IntegerField(read_only=True, default=0)
     last_call_timestamp = serializers.DateTimeField(read_only=True, required=False, allow_null=True)
@@ -63,9 +60,6 @@ class UserSerializer(serializers.ModelSerializer):
             "username",
             "email",
             "role",
-            "device_id",
-            "device_model",
-            "app_version",
             "consent_given",
             "date_joined",
             "last_login",
@@ -84,18 +78,6 @@ class UserSerializer(serializers.ModelSerializer):
             except Exception:
                 obj._cached_call_profile = None
         return obj._cached_call_profile
-
-    def get_device_id(self, obj):
-        p = self._get_profile(obj)
-        return p.device_id if p else ""
-
-    def get_device_model(self, obj):
-        p = self._get_profile(obj)
-        return p.device_model if p else ""
-
-    def get_app_version(self, obj):
-        p = self._get_profile(obj)
-        return p.app_version if p else ""
 
     def get_consent_given(self, obj):
         p = self._get_profile(obj)
@@ -171,23 +153,4 @@ class CallLogSerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(url) if request else url
         except Exception:
             return None
-
-
-class CallStatsSerializer(serializers.ModelSerializer):
-    """CallStats model serializer for aggregated analytics."""
-
-    username = serializers.CharField(source="user.username", read_only=True)
-
-    class Meta:
-        model = CallStats
-        fields = [
-            "id",
-            "user",
-            "username",
-            "date",
-            "total_calls",
-            "total_duration",
-            "calls_by_type",
-            "top_numbers",
-        ]
 

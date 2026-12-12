@@ -33,8 +33,6 @@ export interface SearchTelephonyUser {
   username: string;
   email: string;
   role: string;
-  device_id?: string | null;
-  device_model?: string | null;
 }
 
 export interface SearchCallItem {
@@ -425,8 +423,7 @@ export function buildUnifiedSearchResults(params: {
     (u) =>
       (u.username || "").toLowerCase().includes(q) ||
       (u.email || "").toLowerCase().includes(q) ||
-      (u.role || "").toLowerCase().includes(q) ||
-      (u.device_model || "").toLowerCase().includes(q)
+      (u.role || "").toLowerCase().includes(q)
   );
 
   const employees = (params.localEmployees || []).filter(

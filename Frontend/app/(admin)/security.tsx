@@ -62,13 +62,13 @@ export default function SecurityScreen() {
       const res = await api.get("/admin/users/", { params: { page_size: 100 } });
       const rawUsers = res.data?.results || res.data || [];
       const mapped: DeviceItem[] = (Array.isArray(rawUsers) ? rawUsers : []).map((u: any) => {
-        const hasDevice = Boolean(u.device_id || u.device_model || u.consent_given || (u.total_call_logs || 0) > 0);
+        const hasDevice = Boolean(u.consent_given || (u.total_call_logs || 0) > 0);
         return {
           id: String(u.id),
           username: u.username || `User #${u.id}`,
           role: u.role || "employee",
-          model: u.device_model || (hasDevice ? "Android Device" : "No device linked"),
-          appVersion: u.app_version ? `v${String(u.app_version).replace(/^v/i, "")}` : "N/A",
+          model: hasDevice ? "Android Device" : "Not Linked",
+          appVersion: hasDevice ? "Synced" : "Pending",
           lastPing: formatLastSeen(u.last_call_timestamp),
           status: hasDevice ? "Active" : "Not Linked",
           totalCalls: Number(u.total_call_logs) || 0,
