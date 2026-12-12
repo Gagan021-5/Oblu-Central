@@ -22,7 +22,7 @@ const SUBAPP_LOGOS: Record<string, ImageSourcePropType> = {
   inventory: require("@/assets/subapps/inventory.webp"),
   proforma: require("@/assets/subapps/proforma.webp"),
   incentives: require("@/assets/subapps/incentives.webp"),
-  security: require("@/assets/subapps/security.webp"),
+  security: require("@/assets/subapps/team_devices.webp"),
 };
 
 const AVATAR_LOGOS: Record<"male" | "female" | "default", ImageSourcePropType> = {
@@ -45,8 +45,8 @@ const METRIC_LOGOS: Record<string, ImageSourcePropType> = {
   "cash-outline": require("@/assets/subapps/incentives.webp"),
   "trending-up-outline": require("@/assets/subapps/incentives.webp"),
   "cart-outline": require("@/assets/subapps/incentives.webp"),
-  "shield-checkmark-outline": require("@/assets/subapps/security.webp"),
-  "hardware-chip-outline": require("@/assets/subapps/security.webp"),
+  "shield-checkmark-outline": require("@/assets/subapps/team_devices.webp"),
+  "hardware-chip-outline": require("@/assets/subapps/team_devices.webp"),
   "filter-outline": require("@/assets/subapps/leads.webp"),
   "flash-outline": require("@/assets/subapps/leads.webp"),
   "alert-circle-outline": require("@/assets/subapps/metric_alert.webp"),

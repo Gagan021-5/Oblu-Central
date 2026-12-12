@@ -97,11 +97,9 @@ export default function SecurityScreen() {
     fetchDevices(true);
   }, [fetchDevices]);
 
-  const { linkedCount, healthPct } = useMemo(() => {
-    const total = devices.length;
-    const linked = devices.filter((d) => d.status === "Active").length;
-    const pct = total > 0 ? Math.round((linked / total) * 100) : 0;
-    return { linkedCount: linked, healthPct: `${pct}%` };
+  const { linkedDevices, linkedCount } = useMemo(() => {
+    const linked = devices.filter((d) => d.status === "Active");
+    return { linkedDevices: linked, linkedCount: linked.length };
   }, [devices]);
 
   return (
@@ -139,7 +137,7 @@ export default function SecurityScreen() {
         </View>
       ) : (
         <FlatList
-          data={devices}
+          data={linkedDevices}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 90 }]}
@@ -161,13 +159,15 @@ export default function SecurityScreen() {
                   icon="shield-checkmark-outline"
                   isHighlight
                 />
-                <MetricCard
-                  label="Sync Health"
-                  value={healthPct}
-                  subValue="devices linked"
-                  icon="hardware-chip-outline"
-                />
               </View>
+            </View>
+          }
+          ListEmptyComponent={
+            <View style={{ alignItems: "center", paddingVertical: 40 }}>
+              <Ionicons name="phone-portrait-outline" size={32} color={colors.textMuted} />
+              <Text style={{ color: colors.textMuted, marginTop: 8, fontFamily: Typography.medium }}>
+                No linked devices yet
+              </Text>
             </View>
           }
         renderItem={({ item }) => {

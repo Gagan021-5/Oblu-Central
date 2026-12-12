@@ -79,6 +79,7 @@ import {
   DashboardStats,
 } from "@/services/customerService";
 import { fetchLeadsFromApi } from "@/services/leadService";
+import { isAdminUser } from "@/services/permissionService";
 import { Customer } from "@/data/customerTypes";
 import { Lead } from "@/data/mockLeads";
 
@@ -118,12 +119,13 @@ const ADMIN_SLIDER_APPS: SliderAppItem[] = [
   { id: "inventory", label: "Inventory", icon: "cube" },
   { id: "proforma", label: "Proforma", icon: "document-text" },
   { id: "incentives", label: "Incentives", icon: "trophy" },
-  { id: "security", label: "Security", icon: "shield-checkmark" },
+  { id: "security", label: "Team Devices", icon: "shield-checkmark" },
 ];
 
 export default function UsersScreen() {
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, permissionProfile } = useAuth();
+  const isAdmin = isAdminUser(user, permissionProfile);
   const { isDark, colors } = useTheme();
 
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -162,7 +164,7 @@ export default function UsersScreen() {
 
   const handleMetricCardPress = (metricId: "staff" | "calls" | "customers" | "leaves", route: string) => {
     triggerLightHaptic();
-    if (metricId === "staff" || metricId === "leaves") {
+    if (metricId === "leaves" || (metricId === "staff" && !isAdmin)) {
       safePush(getMaintenanceRoute(metricId === "staff" ? "security" : "hrms"));
       return;
     }
@@ -178,7 +180,7 @@ export default function UsersScreen() {
       return;
     }
 
-    if (isSubAppUnderMaintenance(appId)) {
+    if (isSubAppUnderMaintenance(appId) && !(appId === "security" && isAdmin)) {
       safePush(getMaintenanceRoute(appId));
       return;
     }

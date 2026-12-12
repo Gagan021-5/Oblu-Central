@@ -397,6 +397,7 @@ export default function CallLogsScreen() {
   const [draftStartDate, setDraftStartDate] = useState<string>(() => formatYMD(new Date()));
   const [draftEndDate, setDraftEndDate] = useState<string>(() => formatYMD(new Date()));
   const [dateError, setDateError] = useState("");
+  const [chartZoom, setChartZoom] = useState<number>(1);
 
   const activeDateRange = useMemo(() => {
     const today = new Date();
@@ -506,31 +507,48 @@ export default function CallLogsScreen() {
   }, [fetchStats]);
 
   const trendData = useMemo(() => {
-    const today = new Date();
-    const days: string[] = [];
     const callsMap: Record<string, number> = {};
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-        d.getDate()
-      ).padStart(2, "0")}`;
-      days.push(key);
-      callsMap[key] = 0;
-    }
     if (stats?.daily_trend) {
       for (const item of stats.daily_trend) {
         if (item.date) callsMap[item.date] = item.calls || 0;
       }
     }
+
+    const days: string[] = [];
+    if (activeDateRange.start && activeDateRange.end) {
+      const startDt = new Date(`${activeDateRange.start}T00:00:00`);
+      const endDt = new Date(`${activeDateRange.end}T00:00:00`);
+      const diffDays = Math.round((endDt.getTime() - startDt.getTime()) / 86400000);
+      if (!isNaN(diffDays) && diffDays >= 0 && diffDays <= 31) {
+        for (let i = 0; i <= diffDays; i++) {
+          const d = new Date(startDt);
+          d.setDate(d.getDate() + i);
+          days.push(formatYMD(d));
+        }
+      } else if (stats?.daily_trend?.length) {
+        for (const item of stats.daily_trend) {
+          if (item.date) days.push(item.date);
+        }
+      }
+    }
+
+    if (days.length === 0) {
+      days.push(formatYMD(new Date()));
+    }
+
+    const step =
+      days.length > 10
+        ? Math.max(1, Math.ceil(days.length / Math.round(7 * chartZoom)))
+        : 1;
     return {
-      labels: days.map((d) => {
+      labels: days.map((d, idx) => {
+        if (step > 1 && idx % step !== 0 && idx !== days.length - 1) return "";
         const p = d.split("-");
         return `${parseInt(p[1], 10)}/${parseInt(p[2], 10)}`;
       }),
       data: days.map((d) => callsMap[d] || 0),
     };
-  }, [stats]);
+  }, [stats, activeDateRange.start, activeDateRange.end, chartZoom]);
 
   const hasZeroTeamLogs =
     isTeamOnlyScope &&
@@ -540,20 +558,38 @@ export default function CallLogsScreen() {
     selectedType === "all" &&
     datePreset === "all";
 
-  const incomingCalls = hasZeroTeamLogs ? 0 : (stats?.today_calls_by_type?.incoming || 0);
-  const outgoingCalls = hasZeroTeamLogs ? 0 : (stats?.today_calls_by_type?.outgoing || 0);
-  const missedCalls = hasZeroTeamLogs ? 0 : (stats?.today_calls_by_type?.missed || 0);
-  const todayTotal = hasZeroTeamLogs
+  const incomingCalls = hasZeroTeamLogs
     ? 0
-    : (stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls));
-  const displayDuration = hasZeroTeamLogs ? 0 : (stats?.today_total_duration || 0);
-  const totalStatsCalls = todayTotal || 1;
+    : datePreset === "all"
+    ? (stats?.today_calls_by_type?.incoming || 0)
+    : (stats?.calls_by_type?.incoming ?? 0);
+  const outgoingCalls = hasZeroTeamLogs
+    ? 0
+    : datePreset === "all"
+    ? (stats?.today_calls_by_type?.outgoing || 0)
+    : (stats?.calls_by_type?.outgoing ?? 0);
+  const missedCalls = hasZeroTeamLogs
+    ? 0
+    : datePreset === "all"
+    ? (stats?.today_calls_by_type?.missed || 0)
+    : (stats?.calls_by_type?.missed ?? 0);
+  const periodTotal = hasZeroTeamLogs
+    ? 0
+    : datePreset === "all"
+    ? (stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls))
+    : (stats?.total_calls ?? (incomingCalls + outgoingCalls + missedCalls));
+  const displayDuration = hasZeroTeamLogs
+    ? 0
+    : datePreset === "all"
+    ? (stats?.today_total_duration || 0)
+    : (stats?.total_duration ?? 0);
+  const totalStatsCalls = periodTotal || 1;
   const incomingPct = Math.round((incomingCalls / totalStatsCalls) * 100);
   const outgoingPct = Math.round((outgoingCalls / totalStatsCalls) * 100);
   const missedPct = Math.round((missedCalls / totalStatsCalls) * 100);
   const connectedCalls = incomingCalls + outgoingCalls;
-  const connectRatePct = todayTotal
-    ? Math.round((connectedCalls / todayTotal) * 100)
+  const connectRatePct = periodTotal
+    ? Math.round((connectedCalls / periodTotal) * 100)
     : 0;
 
   const trendSummary = useMemo(() => {
@@ -941,19 +977,10 @@ export default function CallLogsScreen() {
 
       <View style={{ flex: 1 }}>
         {/* ── VIEW 1: TIMELINE WITH LIVE KPI STRIP ────────────────── */}
-        <Animated.View
-          pointerEvents={activeMainTab === "timeline" ? "auto" : "none"}
+        <View
           style={{
             flex: 1,
-            opacity: tabAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-            transform: [
-              {
-                translateX: tabAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, -18],
-                }),
-              },
-            ],
+            display: activeMainTab === "timeline" ? "flex" : "none",
           }}
         >
           {/* ── Clickable KPI Filter Cards (Today's Total, Incoming, Outgoing, Missed — resets at 12:00 AM) ── */}
@@ -963,7 +990,7 @@ export default function CallLogsScreen() {
                 {
                   key: "all" as FilterType,
                   label: "TOTAL",
-                  value: todayTotal,
+                  value: periodTotal,
                   color: t.text,
                   activeBorder: t.primary,
                   activeBg: isDark ? "rgba(16, 185, 129, 0.14)" : "#ECFDF5",
@@ -1411,26 +1438,13 @@ export default function CallLogsScreen() {
               }}
             />
           )}
-        </Animated.View>
+        </View>
 
         {/* ── VIEW 2: FULL ANALYTICS & REPORTS ─────────────────── */}
-        <Animated.View
-          pointerEvents={activeMainTab === "analytics" ? "auto" : "none"}
+        <View
           style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            opacity: tabAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
-            transform: [
-              {
-                translateX: tabAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [18, 0],
-                }),
-              },
-            ],
+            flex: 1,
+            display: activeMainTab === "analytics" ? "flex" : "none",
           }}
         >
           <ScrollView
@@ -1504,6 +1518,75 @@ export default function CallLogsScreen() {
               </View>
             </TouchableOpacity>
 
+            {/* Quick Date Range Filter Chips on Analytics */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                paddingHorizontal: Spacing.screenPadding,
+                paddingBottom: 10,
+                gap: 8,
+              }}
+            >
+              {(
+                [
+                  { id: "all", label: "All Time" },
+                  { id: "1d", label: "1 Day" },
+                  { id: "1w", label: "Past 1 Week" },
+                  { id: "1m", label: "Past 1 Month" },
+                  { id: "3m", label: "Past 3 Months" },
+                  {
+                    id: "custom",
+                    label:
+                      datePreset === "custom" && activeDateRange.label
+                        ? activeDateRange.label
+                        : "Custom Range",
+                  },
+                ] as Array<{ id: DatePresetType; label: string }>
+              ).map((preset) => {
+                const isSelected = datePreset === preset.id;
+                return (
+                  <TouchableOpacity
+                    key={preset.id}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      setDateError("");
+                      setDatePreset(preset.id);
+                      if (preset.id === "custom") {
+                        setDraftStartDate(customStartDate);
+                        setDraftEndDate(customEndDate);
+                        setEmployeeModalVisible(true);
+                      }
+                    }}
+                    style={[
+                      styles.modalFilterChip,
+                      {
+                        backgroundColor: isSelected ? t.primary : t.surface,
+                        borderColor: isSelected ? t.primary : t.border,
+                      },
+                    ]}
+                  >
+                    {preset.id === "custom" && (
+                      <Ionicons
+                        name="calendar-outline"
+                        size={13}
+                        color={isSelected ? "#FFFFFF" : t.textSecondary}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.modalFilterChipText,
+                        { color: isSelected ? "#FFFFFF" : t.textSecondary },
+                      ]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
             {statsLoading ? (
               <View style={{ paddingHorizontal: 16, paddingTop: 8, gap: 12 }}>
                 <SkeletonBlock height={94} borderRadius={16} />
@@ -1541,7 +1624,7 @@ export default function CallLogsScreen() {
                         { color: t.text, fontVariant: ["tabular-nums"] },
                       ]}
                     >
-                      {stats?.today_total_calls || 0}
+                      {periodTotal}
                     </Text>
                     <Text style={[styles.analyticsKpiLbl, { color: t.textSecondary }]}>
                       Total Calls
@@ -1613,8 +1696,8 @@ export default function CallLogsScreen() {
                         { color: t.text, fontVariant: ["tabular-nums"] },
                       ]}
                     >
-                      {todayTotal
-                        ? formatDuration(Math.round(displayDuration / todayTotal))
+                      {periodTotal
+                        ? formatDuration(Math.round(displayDuration / periodTotal))
                         : "0s"}
                     </Text>
                     <Text style={[styles.analyticsKpiLbl, { color: t.textSecondary }]}>
@@ -1632,47 +1715,106 @@ export default function CallLogsScreen() {
                   ]}
                 >
                   <View style={styles.analyticsChartHeader}>
-                    <View>
+                    <View style={{ flex: 1, paddingRight: 8 }}>
                       <Text style={[styles.analyticsChartTitle, { color: t.text }]}>
                         Daily Call Volume
                       </Text>
                       <Text style={[styles.analyticsChartSub, { color: t.textSecondary }]}>
-                        Last 7 days activity trend
+                        {activeDateRange.label
+                          ? `${activeDateRange.label} activity trend`
+                          : "Today's activity"}
                       </Text>
                     </View>
-                    <View
-                      style={[
-                        styles.analyticsChartBadge,
-                        { backgroundColor: t.primarySurface },
-                      ]}
-                    >
-                      <Text style={[styles.analyticsChartBadgeText, { color: t.primary }]}>
-                        7 Days
-                      </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: t.border,
+                          backgroundColor: t.surfaceAlt,
+                          overflow: "hidden",
+                        }}
+                      >
+                        <TouchableOpacity
+                          onPress={() => {
+                            triggerSelectionHaptic();
+                            setChartZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))));
+                          }}
+                          disabled={chartZoom <= 1}
+                          style={{ paddingHorizontal: 8, paddingVertical: 4, opacity: chartZoom <= 1 ? 0.4 : 1 }}
+                          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                        >
+                          <Ionicons name="remove" size={14} color={t.text} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => {
+                            triggerSelectionHaptic();
+                            setChartZoom(1);
+                          }}
+                          style={{ paddingHorizontal: 4, paddingVertical: 4 }}
+                        >
+                          <Text style={{ fontSize: 11, fontFamily: Typography.semiBold, color: t.primary }}>
+                            {chartZoom}x
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => {
+                            triggerSelectionHaptic();
+                            setChartZoom((z) => Math.min(3, Number((z + 0.5).toFixed(1))));
+                          }}
+                          disabled={chartZoom >= 3}
+                          style={{ paddingHorizontal: 8, paddingVertical: 4, opacity: chartZoom >= 3 ? 0.4 : 1 }}
+                          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                        >
+                          <Ionicons name="add" size={14} color={t.text} />
+                        </TouchableOpacity>
+                      </View>
+                      <View
+                        style={[
+                          styles.analyticsChartBadge,
+                          { backgroundColor: t.primarySurface },
+                        ]}
+                      >
+                        <Text style={[styles.analyticsChartBadgeText, { color: t.primary }]}>
+                          {activeDateRange.label || "Today"}
+                        </Text>
+                      </View>
                     </View>
                   </View>
 
-                  <AppLineChart
-                    data={{
-                      labels: trendData.labels,
-                      datasets: [
-                        {
-                          data:
-                            trendData.data.length > 0 && trendData.data.some((v) => v > 0)
-                              ? trendData.data
-                              : [0, 0, 0, 0, 0, 0, 0],
-                        },
-                      ],
-                    }}
-                    width={Math.max(windowWidth - Spacing.screenPadding * 2 - 34, 240)}
-                    height={185}
-                    chartConfig={chartConfig}
-                    bezier
-                    withInnerLines
-                    withOuterLines={false}
-                    style={{ borderRadius: 14, marginTop: 6, marginBottom: 10 }}
-                    fromZero
-                  />
+                  <ScrollView
+                    horizontal
+                    scrollEnabled={chartZoom > 1}
+                    nestedScrollEnabled={chartZoom > 1}
+                    showsHorizontalScrollIndicator={chartZoom > 1}
+                    contentContainerStyle={chartZoom > 1 ? { paddingRight: 8 } : undefined}
+                  >
+                    <AppLineChart
+                      data={{
+                        labels: trendData.labels,
+                        datasets: [
+                          {
+                            data:
+                              trendData.data.length > 0 && trendData.data.some((v) => v > 0)
+                                ? trendData.data
+                                : [0],
+                          },
+                        ],
+                      }}
+                      width={Math.round(
+                        Math.max(windowWidth - Spacing.screenPadding * 2 - 34, 240) * chartZoom
+                      )}
+                      height={190}
+                      chartConfig={chartConfig}
+                      bezier
+                      withInnerLines
+                      withOuterLines={false}
+                      style={{ borderRadius: 14, marginTop: 6, marginBottom: 10 }}
+                      fromZero
+                    />
+                  </ScrollView>
 
                   {/* Chart Summary Meta Well */}
                   <View
@@ -1916,7 +2058,7 @@ export default function CallLogsScreen() {
               </>
             )}
           </ScrollView>
-        </Animated.View>
+        </View>
       </View>
 
       {/* ── 4. Recorded Call Analysis Modal (Screen 4 of Reference) ─ */}
