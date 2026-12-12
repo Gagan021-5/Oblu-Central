@@ -161,17 +161,20 @@ export default function CustomerDashboardScreen() {
     })();
   }, []);
 
-  const handleExportExcel = async () => {
+  const handleExportPdf = async () => {
     try {
       setExporting(true);
       const url = await getCustomerExportUrl({
         state: stateFilter,
         salesperson: salespersonFilter,
         search: debouncedSearch,
+        payment_status: paymentFilter,
+        has_outstanding: balanceFilter === "outstanding",
+        ordering: sortOption,
       });
       await Linking.openURL(url);
     } catch (error) {
-      Alert.alert("Export Error", "Could not start customer export.");
+      Alert.alert("Export Error", "Could not start customer PDF export.");
     } finally {
       setExporting(false);
     }
@@ -353,8 +356,8 @@ export default function CustomerDashboardScreen() {
               style={[
                 styles.backButton,
                 {
-                  backgroundColor: t.surface,
-                  borderColor: t.border,
+                  backgroundColor: isDark ? "rgba(53, 214, 160, 0.10)" : "#F2FBF7",
+                  borderColor: isDark ? "rgba(53, 214, 160, 0.28)" : "rgba(0, 168, 121, 0.25)",
                 },
               ]}
               onPress={() => setDrawerVisible(true)}
@@ -362,7 +365,7 @@ export default function CustomerDashboardScreen() {
               accessibilityLabel="Open customer navigation"
               activeOpacity={0.7}
             >
-              <Ionicons name="menu" size={18} color={t.text} />
+              <Ionicons name="menu" size={18} color={isDark ? "#35D6A0" : "#00A879"} />
             </TouchableOpacity>
           </View>
 
@@ -378,16 +381,16 @@ export default function CustomerDashboardScreen() {
             <Text style={[styles.screenSubtitle, { color: t.textSecondary }]} numberOfLines={1}>
               {effectiveTotalCount}{" "}
               {isBusinessManager || user?.hierarchy_scope?.can_view_all_salespersons
-                ? "enterprise relationships"
-                : "assigned accounts"}
+                ? "total customers"
+                : "assigned customers"}
             </Text>
           </View>
 
-          {/* Right Actions: Excel Download (Admins) + 3D Home Button */}
+          {/* Right Actions: PDF Download (Admins) + 3D Home Button */}
           <View style={styles.topRightActions}>
             {isSuperOrAdmin && (
               <TouchableOpacity
-                onPress={handleExportExcel}
+                onPress={handleExportPdf}
                 disabled={exporting}
                 style={[
                   styles.exportBtn,
@@ -397,14 +400,14 @@ export default function CustomerDashboardScreen() {
                   },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Download customers in Excel"
+                accessibilityLabel="Download customers as PDF"
               >
                 {exporting ? (
                   <ActivityIndicator size="small" color={isDark ? "#35D6A0" : "#00A879"} />
                 ) : (
                   <>
-                    <Ionicons name="download-outline" size={15} color={isDark ? "#35D6A0" : "#00A879"} />
-                    <Text style={[styles.exportBtnText, { color: isDark ? "#35D6A0" : "#00A879" }]}>Excel</Text>
+                    <Ionicons name="document-text-outline" size={15} color={isDark ? "#35D6A0" : "#00A879"} />
+                    <Text style={[styles.exportBtnText, { color: isDark ? "#35D6A0" : "#00A879" }]}>PDF</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -419,12 +422,12 @@ export default function CustomerDashboardScreen() {
             styles.summaryCard,
             {
               backgroundColor: t.surface,
-              borderColor: t.border,
+              borderColor: isDark ? "rgba(53, 214, 160, 0.24)" : "rgba(0, 168, 121, 0.20)",
             },
           ]}
         >
-          <Text style={[styles.summaryTitle, { color: t.textSecondary }]}>
-            PORTFOLIO SUMMARY
+          <Text style={[styles.summaryTitle, { color: isDark ? "#35D6A0" : "#00A879" }]}>
+            CUSTOMER SUMMARY
           </Text>
           <View style={styles.summaryMetricsRow}>
             <View style={styles.summaryItem}>
@@ -501,15 +504,27 @@ export default function CustomerDashboardScreen() {
             style={[
               styles.filterButton,
               {
-                backgroundColor: t.surface,
-                borderColor: filtersActive ? (isDark ? "#35D6A0" : "#00A879") : t.border,
+                backgroundColor: filtersActive
+                  ? isDark
+                    ? "rgba(53, 214, 160, 0.16)"
+                    : "#E6F8F2"
+                  : isDark
+                    ? "rgba(53, 214, 160, 0.08)"
+                    : "#F2FBF7",
+                borderColor: filtersActive
+                  ? isDark
+                    ? "#35D6A0"
+                    : "#00A879"
+                  : isDark
+                    ? "rgba(53, 214, 160, 0.25)"
+                    : "rgba(0, 168, 121, 0.25)",
               },
             ]}
           >
             <Ionicons
               name="options-outline"
               size={20}
-              color={filtersActive ? (isDark ? "#35D6A0" : "#00A879") : t.text}
+              color={isDark ? "#35D6A0" : "#00A879"}
             />
           </TouchableOpacity>
         </View>

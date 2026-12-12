@@ -80,8 +80,18 @@ export function CustomerFilterSheet({
       style={[
         styles.chip,
         {
-          backgroundColor: selected ? (isDark ? "rgba(53, 214, 160, 0.18)" : "#E6F8F2") : colors.card,
-          borderColor: selected ? accent : colors.cardBorder,
+          backgroundColor: selected
+            ? isDark
+              ? "rgba(53, 214, 160, 0.20)"
+              : "#DDF4EA"
+            : isDark
+              ? "rgba(53, 214, 160, 0.06)"
+              : "#F4FBF8",
+          borderColor: selected
+            ? accent
+            : isDark
+              ? "rgba(53, 214, 160, 0.22)"
+              : "rgba(0, 168, 121, 0.22)",
         },
       ]}
     >

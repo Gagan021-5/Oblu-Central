@@ -37,7 +37,7 @@ import { Ionicons } from "@expo/vector-icons";
 import AppLineChart from "@/components/charts/AppLineChart";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { isAdminUser } from "@/services/permissionService";
+import { isAdminUser, hasTeamHierarchy } from "@/services/permissionService";
 import { useEmployeeTheme } from "@/constants/employeeTheme";
 import { Typography, FontSizes, Spacing, Radius, Shadows } from "@/constants/theme";
 import { SearchBar } from "@/components/ui/SearchBar";
@@ -309,7 +309,7 @@ export default function CallLogsScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const { t, isDark } = useEmployeeTheme();
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ user_id?: string; username?: string }>();
+  const params = useLocalSearchParams<{ user_id?: string; username?: string; scope?: string }>();
 
   const [logs, setLogs] = useState<CallLogItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -320,6 +320,21 @@ export default function CallLogsScreen() {
   const [selectedType, setSelectedType] = useState<FilterType>("all");
   const { user, permissionProfile } = useAuth();
   const isAdm = isAdminUser(user, permissionProfile);
+  const canViewTeam = hasTeamHierarchy(user, permissionProfile) || isAdm;
+  const isPersonalScope = !canViewTeam || params.scope === "me";
+  const isTeamOnlyScope = canViewTeam && params.scope === "team";
+
+  const isMeUser = useCallback(
+    (id?: number | string | null, uname?: string | null) => {
+      if (!user) return false;
+      if (id != null && String(id) === String(user.id)) return true;
+      if (uname && user.username && uname.toLowerCase() === user.username.toLowerCase()) {
+        return true;
+      }
+      return false;
+    },
+    [user]
+  );
 
   const [searchPhone, setSearchPhone] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -354,7 +369,19 @@ export default function CallLogsScreen() {
   );
 
   // Analytics & Reports state
-  const [selectedStatsUser, setSelectedStatsUser] = useState<string>(params.user_id || "all");
+  const [selectedStatsUser, setSelectedStatsUser] = useState<string>(() => {
+    if (params.user_id) return params.user_id;
+    if (!canViewTeam && user?.id) return String(user.id);
+    return "all";
+  });
+
+  useEffect(() => {
+    if (params.user_id) {
+      setSelectedStatsUser(params.user_id);
+    } else if (!canViewTeam && user?.id) {
+      setSelectedStatsUser(String(user.id));
+    }
+  }, [params.user_id, canViewTeam, user?.id]);
   const [stats, setStats] = useState<any>(null);
   const [teamMembers, setTeamMembers] = useState<
     Array<{ id: number; username: string; role?: string; total_call_logs?: number }>
@@ -400,19 +427,27 @@ export default function CallLogsScreen() {
 
   const selectedEmployeeName = useMemo(() => {
     if (!selectedStatsUser || selectedStatsUser === "all") return null;
+    if (isMeUser(selectedStatsUser)) {
+      return "Me";
+    }
     const found = teamMembers.find((m) => m.id.toString() === selectedStatsUser);
     return found ? found.username : params.username || `Employee #${selectedStatsUser}`;
-  }, [selectedStatsUser, teamMembers, params.username]);
+  }, [selectedStatsUser, teamMembers, params.username, isMeUser]);
+
+  const showEmployeeFilterChip = Boolean(selectedEmployeeName) && !isPersonalScope;
 
   const filteredEmployees = useMemo(() => {
+    const base = isTeamOnlyScope
+      ? teamMembers.filter((m) => !isMeUser(m.id, m.username))
+      : teamMembers;
     const q = employeeSearch.trim().toLowerCase();
-    if (!q) return teamMembers;
-    return teamMembers.filter(
+    if (!q) return base;
+    return base.filter(
       (m) =>
         m.username.toLowerCase().includes(q) ||
         (m.role && m.role.toLowerCase().includes(q))
     );
-  }, [teamMembers, employeeSearch]);
+  }, [teamMembers, employeeSearch, isTeamOnlyScope, isMeUser]);
 
   const applyCustomDateRange = useCallback(() => {
     const s = draftStartDate.trim();
@@ -446,11 +481,14 @@ export default function CallLogsScreen() {
           ? `/admin/stats/${selectedStatsUser}/`
           : "/admin/stats/";
       const statsParams: Record<string, string> = {};
+      if (isTeamOnlyScope) statsParams.exclude_self = "1";
       if (activeDateRange.start) statsParams.start_date = activeDateRange.start;
       if (activeDateRange.end) statsParams.end_date = activeDateRange.end;
       const [statsRes, membersRes] = await Promise.allSettled([
         api.get(endpoint, { params: statsParams }),
-        api.get("/admin/users/"),
+        api.get("/admin/users/", {
+          params: isTeamOnlyScope ? { exclude_self: "1" } : undefined,
+        }),
       ]);
       if (statsRes.status === "fulfilled") {
         setStats(statsRes.value.data);
@@ -461,7 +499,7 @@ export default function CallLogsScreen() {
     } finally {
       setStatsLoading(false);
     }
-  }, [selectedStatsUser, activeDateRange.start, activeDateRange.end]);
+  }, [selectedStatsUser, activeDateRange.start, activeDateRange.end, isTeamOnlyScope]);
 
   useEffect(() => {
     fetchStats();
@@ -494,11 +532,21 @@ export default function CallLogsScreen() {
     };
   }, [stats]);
 
-  const incomingCalls = stats?.today_calls_by_type?.incoming || 0;
-  const outgoingCalls = stats?.today_calls_by_type?.outgoing || 0;
-  const missedCalls = stats?.today_calls_by_type?.missed || 0;
-  const todayTotal = stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls);
-  const displayDuration = stats?.today_total_duration || 0;
+  const hasZeroTeamLogs =
+    isTeamOnlyScope &&
+    !loading &&
+    logs.length === 0 &&
+    !debouncedSearch &&
+    selectedType === "all" &&
+    datePreset === "all";
+
+  const incomingCalls = hasZeroTeamLogs ? 0 : (stats?.today_calls_by_type?.incoming || 0);
+  const outgoingCalls = hasZeroTeamLogs ? 0 : (stats?.today_calls_by_type?.outgoing || 0);
+  const missedCalls = hasZeroTeamLogs ? 0 : (stats?.today_calls_by_type?.missed || 0);
+  const todayTotal = hasZeroTeamLogs
+    ? 0
+    : (stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls));
+  const displayDuration = hasZeroTeamLogs ? 0 : (stats?.today_total_duration || 0);
   const totalStatsCalls = todayTotal || 1;
   const incomingPct = Math.round((incomingCalls / totalStatsCalls) * 100);
   const outgoingPct = Math.round((outgoingCalls / totalStatsCalls) * 100);
@@ -569,6 +617,9 @@ export default function CallLogsScreen() {
           page: targetPage.toString(),
           page_size: "50",
         };
+        if (isTeamOnlyScope) {
+          queryParams.exclude_self = "1";
+        }
         if (selectedStatsUser && selectedStatsUser !== "all") {
           queryParams.user_id = selectedStatsUser;
         }
@@ -586,9 +637,12 @@ export default function CallLogsScreen() {
         }
         const response = await api.get("/admin/call-logs/", { params: queryParams });
         const data = response.data;
-        const results: CallLogItem[] = data.results || data;
+        const rawResults: CallLogItem[] = data.results || data;
+        const results: CallLogItem[] = isTeamOnlyScope
+          ? rawResults.filter((r) => !isMeUser(r.user, r.username))
+          : rawResults;
         const nextExists = !!data.next;
-        if (typeof data.count === "number") {
+        if (typeof data.count === "number" && !isTeamOnlyScope) {
           setTotalCount(data.count);
         } else if (!shouldAppend) {
           setTotalCount(results.length);
@@ -612,7 +666,7 @@ export default function CallLogsScreen() {
         loadingMoreRef.current = false;
       }
     },
-    [selectedStatsUser, selectedType, activeDateRange.start, activeDateRange.end, debouncedSearch]
+    [selectedStatsUser, selectedType, activeDateRange.start, activeDateRange.end, debouncedSearch, isTeamOnlyScope, isMeUser]
   );
 
   useEffect(() => {
@@ -772,7 +826,11 @@ export default function CallLogsScreen() {
           <Ionicons name="arrow-back" size={22} color={t.text} />
         </TouchableOpacity>
         <Text style={[styles.screenHeading, { color: t.text }]}>
-          Calls & Tracking
+          {isPersonalScope
+            ? "My Call Logs"
+            : isTeamOnlyScope
+              ? "Team Call Logs"
+              : "Calls & Tracking"}
         </Text>
         <View style={styles.topBarRight}>
           {!isAdm && (
@@ -1016,14 +1074,14 @@ export default function CallLogsScreen() {
                 setDraftEndDate(customEndDate);
                 setEmployeeModalVisible(true);
               }}
-              filterActive={selectedStatsUser !== "all" || datePreset !== "all"}
+              filterActive={showEmployeeFilterChip || datePreset !== "all"}
             />
           </View>
 
           {/* ── Active Employee / Date Filter Banner ───────────────── */}
-          {(selectedEmployeeName || datePreset !== "all") && (
+          {(showEmployeeFilterChip || datePreset !== "all") && (
             <View style={styles.activeEmployeeRow}>
-              {selectedEmployeeName && (
+              {showEmployeeFilterChip && (
                 <TouchableOpacity
                   activeOpacity={0.75}
                   onPress={() => setEmployeeModalVisible(true)}
@@ -1062,7 +1120,9 @@ export default function CallLogsScreen() {
               <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => {
-                  setSelectedStatsUser("all");
+                  if (!isPersonalScope) {
+                    setSelectedStatsUser("all");
+                  }
                   setDatePreset("all");
                 }}
                 style={[
@@ -1231,7 +1291,9 @@ export default function CallLogsScreen() {
                             style={[styles.callerName, { color: t.text }]}
                             numberOfLines={1}
                           >
-                            {log.username || log.phone_number}
+                            {isMeUser(log.user, log.username)
+                              ? "Me"
+                              : log.username || log.phone_number}
                           </Text>
                           <View style={styles.callPhoneRow}>
                             <Ionicons
@@ -2279,7 +2341,9 @@ export default function CallLogsScreen() {
                     </View>
                   )}
 
-                  {/* ── 3. Employee Section ── */}
+                  {/* ── 3. Employee Section (Team/Admin scope only) ── */}
+                  {!isPersonalScope && (
+                    <>
                   <Text
                     style={[
                       styles.filterSectionLabel,
@@ -2317,7 +2381,61 @@ export default function CallLogsScreen() {
                     )}
                   </View>
 
-                  {/* All Team Option */}
+                  {/* Dedicated My Calls (Me) Option */}
+                  {user?.id && !isTeamOnlyScope && (
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        setSelectedStatsUser(String(user.id));
+                        setEmployeeModalVisible(false);
+                      }}
+                      style={[
+                        styles.empRow,
+                        {
+                          backgroundColor:
+                            selectedStatsUser === String(user.id)
+                              ? isDark
+                                ? "rgba(16, 185, 129, 0.14)"
+                                : "#ECFDF5"
+                              : t.surface,
+                          borderColor:
+                            selectedStatsUser === String(user.id) ? t.primary : t.border,
+                        },
+                      ]}
+                    >
+                      <View style={styles.empRowLeft}>
+                        <View
+                          style={[
+                            styles.empAvatar,
+                            {
+                              backgroundColor:
+                                selectedStatsUser === String(user.id) ? t.primary : t.surfaceAlt,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name="person-outline"
+                            size={16}
+                            color={selectedStatsUser === String(user.id) ? "#FFFFFF" : t.textSecondary}
+                          />
+                        </View>
+                        <View>
+                          <Text style={[styles.empRowName, { color: t.text }]}>
+                            Me
+                          </Text>
+                          <Text style={[styles.empRowMeta, { color: t.textSecondary }]}>
+                            Only my own synced calls & recordings
+                          </Text>
+                        </View>
+                      </View>
+                      {selectedStatsUser === String(user.id) && (
+                        <Ionicons name="checkmark-circle" size={20} color={t.primary} />
+                      )}
+                    </TouchableOpacity>
+                  )}
+
+                  {/* All Team Option (Only for team/admin users) */}
+                  {canViewTeam && (
                   <TouchableOpacity
                     activeOpacity={0.75}
                     onPress={() => {
@@ -2367,6 +2485,7 @@ export default function CallLogsScreen() {
                       <Ionicons name="checkmark-circle" size={20} color={t.primary} />
                     )}
                   </TouchableOpacity>
+                  )}
 
                   {filteredEmployees.map((emp) => {
                     const isSelected = selectedStatsUser === emp.id.toString();
@@ -2413,7 +2532,7 @@ export default function CallLogsScreen() {
                               style={[styles.empRowName, { color: t.text }]}
                               numberOfLines={1}
                             >
-                              {emp.username}
+                              {isMeUser(emp.id, emp.username) ? "Me" : emp.username}
                             </Text>
                             <Text style={[styles.empRowMeta, { color: t.textSecondary }]}>
                               {emp.role ? `${emp.role.toUpperCase()} • ` : ""}
@@ -2436,6 +2555,8 @@ export default function CallLogsScreen() {
                         No employees match "{employeeSearch}"
                       </Text>
                     </View>
+                  )}
+                    </>
                   )}
                 </ScrollView>
 

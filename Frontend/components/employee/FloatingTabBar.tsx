@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useEffect } from "react";
-import { View, Text, Pressable, StyleSheet, Animated } from "react-native";
+import { View, Text, Pressable, StyleSheet, Animated, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, usePathname, useGlobalSearchParams } from "expo-router";
@@ -9,6 +9,15 @@ import { hasTeamHierarchy, isAdminUser } from "@/services/permissionService";
 import { getMaintenanceRoute, isSubAppUnderMaintenance } from "@/constants/maintenance";
 import { Typography, FontSizes, Shadows } from "@/constants/theme";
 import { triggerSelectionHaptic, triggerLightHaptic } from "@/utils/haptics";
+import { PersonAvatar3D } from "@/components/employee/SubAppLogo";
+
+const TAB_ICONS_3D: Record<string, any> = {
+  home: require("@/assets/subapps/home.webp"),
+  customers: require("@/assets/subapps/customers.webp"),
+  calls: require("@/assets/subapps/calls.webp"),
+  hrms: require("@/assets/subapps/hrms.webp"),
+  staff: require("@/assets/subapps/customers.webp"),
+};
 
 export interface FloatingTabBarProps {
   onQuickActionPress?: () => void;
@@ -27,9 +36,10 @@ interface TabItem {
 interface TabButtonProps {
   item: TabItem;
   isDark: boolean;
+  userGender?: string | null;
 }
 
-const TabButton: React.FC<TabButtonProps> = React.memo(({ item, isDark }) => {
+const TabButton: React.FC<TabButtonProps> = React.memo(({ item, isDark, userGender }) => {
   const bounceScale = useRef(new Animated.Value(1)).current;
 
   const handlePress = () => {
@@ -55,6 +65,8 @@ const TabButton: React.FC<TabButtonProps> = React.memo(({ item, isDark }) => {
   const inactiveColor = isDark ? "#64748B" : "#8FA09A";
   const color = item.isActive ? activeColor : inactiveColor;
 
+  const icon3D = TAB_ICONS_3D[item.key];
+
   return (
     <Pressable
       style={styles.tabButton}
@@ -64,11 +76,28 @@ const TabButton: React.FC<TabButtonProps> = React.memo(({ item, isDark }) => {
       accessibilityLabel={item.label}
     >
       <Animated.View style={[styles.tabContent, { transform: [{ scale: bounceScale }] }]}>
-        <Ionicons
-          name={item.isActive ? item.iconActive : item.iconInactive}
-          size={21}
-          color={color}
-        />
+        {item.key === "profile" ? (
+          <View style={{ opacity: item.isActive ? 1 : 0.78 }}>
+            <PersonAvatar3D
+              gender={userGender}
+              size={22}
+              borderWidth={item.isActive ? 1.5 : 1}
+              borderColor={item.isActive ? activeColor : "rgba(255, 255, 255, 0.22)"}
+            />
+          </View>
+        ) : icon3D ? (
+          <Image
+            source={icon3D}
+            style={{ width: 22, height: 22, opacity: item.isActive ? 1 : 0.72 }}
+            resizeMode="contain"
+          />
+        ) : (
+          <Ionicons
+            name={item.isActive ? item.iconActive : item.iconInactive}
+            size={21}
+            color={color}
+          />
+        )}
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
@@ -356,8 +385,8 @@ const FloatingTabBarComponent: React.FC<FloatingTabBarProps> = ({
         {onQuickActionPress ? (
           // Render with center rotating FAB
           <>
-            <TabButton item={currentNavItems[0]} isDark={isDark} />
-            <TabButton item={currentNavItems[1]} isDark={isDark} />
+            <TabButton item={currentNavItems[0]} isDark={isDark} userGender={user?.gender} />
+            <TabButton item={currentNavItems[1]} isDark={isDark} userGender={user?.gender} />
             
             <Pressable
               style={styles.fabButton}
@@ -378,13 +407,13 @@ const FloatingTabBarComponent: React.FC<FloatingTabBarProps> = ({
               </Animated.View>
             </Pressable>
 
-            <TabButton item={currentNavItems[2]} isDark={isDark} />
-            <TabButton item={currentNavItems[3]} isDark={isDark} />
+            <TabButton item={currentNavItems[2]} isDark={isDark} userGender={user?.gender} />
+            <TabButton item={currentNavItems[3]} isDark={isDark} userGender={user?.gender} />
           </>
         ) : (
           // Render standard 4 tabs
           currentNavItems.map((item) => (
-            <TabButton key={item.key} item={item} isDark={isDark} />
+            <TabButton key={item.key} item={item} isDark={isDark} userGender={user?.gender} />
           ))
         )}
       </View>

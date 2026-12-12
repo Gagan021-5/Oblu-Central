@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { hasPermission, hasRole } from "@/services/permissionService";
+import { hasPermission, hasRole, isAdminUser as checkIsAdmin } from "@/services/permissionService";
 import { Typography } from "@/constants/theme";
 import { SubAppLogo } from "@/components/employee/SubAppLogo";
 
@@ -38,7 +38,9 @@ export function CustomerNavDrawer({ visible, onClose, isAdmin = false }: Props) 
     hasRole(permissionProfile, "business") || roleText.includes("business manager");
   const isFinance = roleText.includes("finance") || hasRole(permissionProfile, "finance");
   const isAdminUser =
-    isAdmin || isSuperuser || roleText.includes("admin") || hasRole(permissionProfile, "admin");
+    isAdmin ||
+    isSuperuser ||
+    checkIsAdmin(user, permissionProfile);
 
   const canViewAllCustomers =
     isAdminUser ||
@@ -60,13 +62,7 @@ export function CustomerNavDrawer({ visible, onClose, isAdmin = false }: Props) 
     isFinance ||
     canViewAllCustomers ||
     Boolean(user);
-  const canManageIncentives =
-    isSuperuser ||
-    isAdminUser ||
-    isFinance ||
-    hasRole(permissionProfile, "accounts_operations") ||
-    hasPermission(permissionProfile, "incentive.manage_payout") ||
-    hasPermission(permissionProfile, "incentive.manage_config");
+  const canManageIncentives = isSuperuser || isAdminUser;
 
   const tool = (slug: string) => `/(employee)/customers/tool/${slug}`;
   const sections = [

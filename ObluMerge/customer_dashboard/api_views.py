@@ -861,9 +861,14 @@ class CustomerFilterOptionsView(APIView):
             if sp.name and sp.name.strip().lower() not in EXCLUDED_SALESPERSON_NAMES_SET
         ]
         states = Customer.objects.exclude(state__isnull=True).exclude(state="").values_list("state", flat=True).distinct().order_by("state")
+        invalid_states = {"nan", "tami", "none", "null", "n/a", "na", "-"}
         return Response({
             "salespersons": active_salespersons,
-            "states": [s for s in states if s],
+            "states": [
+                s.strip()
+                for s in states
+                if s and s.strip() and s.strip().lower() not in invalid_states
+            ],
         })
 
 

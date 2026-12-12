@@ -53,41 +53,41 @@ const QuickActionButton: React.FC<QuickActionButtonProps> = ({
   const bg =
     variant === "primary"
       ? isDark
-        ? "rgba(53, 214, 160, 0.16)"
+        ? "rgba(53, 214, 160, 0.20)"
         : "#DDF4EA"
       : variant === "warning"
       ? isDark
         ? "rgba(239, 68, 68, 0.16)"
         : "rgba(239, 68, 68, 0.10)"
       : isDark
-      ? "rgba(255, 255, 255, 0.06)"
-      : "rgba(16, 21, 19, 0.05)";
+      ? "rgba(53, 214, 160, 0.10)"
+      : "rgba(0, 168, 121, 0.08)";
 
   const color =
     variant === "primary"
       ? isDark
         ? "#35D6A0"
-        : "#00A879"
+        : "#00996E"
       : variant === "warning"
       ? isDark
         ? "#F87171"
         : "#DC2626"
       : isDark
-      ? "#BAC7C1"
-      : "#4E5A55";
+      ? "#6EE7B7"
+      : "#008A63";
 
   const border =
     variant === "primary"
       ? isDark
-        ? "rgba(53, 214, 160, 0.28)"
-        : "rgba(0, 168, 121, 0.25)"
+        ? "rgba(53, 214, 160, 0.35)"
+        : "rgba(0, 168, 121, 0.32)"
       : variant === "warning"
       ? isDark
         ? "rgba(239, 68, 68, 0.30)"
         : "rgba(239, 68, 68, 0.20)"
       : isDark
-      ? "rgba(255, 255, 255, 0.09)"
-      : "rgba(16, 21, 19, 0.08)";
+      ? "rgba(53, 214, 160, 0.22)"
+      : "rgba(0, 168, 121, 0.22)";
 
   return (
     <AnimatedPressable

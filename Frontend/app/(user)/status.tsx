@@ -35,7 +35,7 @@ import { createLeadApi } from "@/services/leadService";
 import { scheduleFollowUpNotifications } from "@/services/followUpNotificationService";
 import { mockEmployee } from "@/data/mockEmployee";
 import { SubAppHomeButton } from "@/components/navigation/SubAppHomeButton";
-import { hasTeamHierarchy } from "@/services/permissionService";
+import { hasTeamHierarchy, isAdminUser } from "@/services/permissionService";
 
 const themeModes: Array<{ key: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphMap }> = [
   { key: "light", label: "Light", icon: "sunny-outline" },
@@ -46,7 +46,9 @@ const themeModes: Array<{ key: ThemeMode; label: string; icon: keyof typeof Ioni
 export default function StatusScreen() {
   const insets = useSafeAreaInsets();
   const { user, permissionProfile, logout } = useAuth();
-  const canViewTeamCalls = hasTeamHierarchy(user, permissionProfile);
+  const canViewTeamCalls =
+    hasTeamHierarchy(user, permissionProfile) ||
+    isAdminUser(user, permissionProfile);
   const { colors, isDark, mode, setMode } = useTheme();
 
   const avatarInitials = user?.username
@@ -350,268 +352,392 @@ export default function StatusScreen() {
           </View>
         </View>
 
-        <TouchableOpacity
-          onPress={() => router.push("/(admin)/call-logs" as any)}
-          activeOpacity={0.8}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: 14,
-            borderRadius: 16,
-            backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "#EBF7F3",
-            borderWidth: 1,
-            borderColor: isDark ? "rgba(53, 214, 160, 0.35)" : "rgba(0, 168, 121, 0.28)",
-            marginBottom: 14,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
-            <View
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 12,
-                backgroundColor: "#159A7C",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Ionicons name={canViewTeamCalls ? "people-outline" : "call-outline"} size={20} color="#FFFFFF" />
+        {/* ── Call Logs Access (Permission-Aware) ───────────────── */}
+        <View style={{ gap: 10, marginBottom: 14 }}>
+          {/* Dedicated My Call Logs (Me) */}
+          <TouchableOpacity
+            onPress={() =>
+              router.push({
+                pathname: "/(admin)/call-logs",
+                params: user?.id
+                  ? { user_id: String(user.id), scope: "me" }
+                  : { scope: "me" },
+              } as any)
+            }
+            activeOpacity={0.8}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: 13,
+              borderRadius: 16,
+              backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "#EBF7F3",
+              borderWidth: 1,
+              borderColor: isDark
+                ? "rgba(53, 214, 160, 0.35)"
+                : "rgba(0, 168, 121, 0.28)",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+              <View
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 12,
+                  backgroundColor: "#159A7C",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="person-outline" size={19} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Text
+                    style={{
+                      fontFamily: Typography.bold,
+                      fontSize: 14,
+                      color: colors.textPrimary,
+                    }}
+                  >
+                    My Call Logs
+                  </Text>
+                  <View
+                    style={{
+                      paddingHorizontal: 7,
+                      paddingVertical: 2,
+                      borderRadius: 999,
+                      backgroundColor: isDark
+                        ? "rgba(53, 214, 160, 0.22)"
+                        : "rgba(21, 154, 124, 0.14)",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontFamily: Typography.bold,
+                        fontSize: 10,
+                        color: isDark ? "#35D6A0" : "#159A7C",
+                      }}
+                    >
+                      ME
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  style={{
+                    fontFamily: Typography.regular,
+                    fontSize: 12,
+                    color: colors.textSecondary,
+                    marginTop: 1,
+                  }}
+                >
+                  View your own synced calls & recordings
+                </Text>
+              </View>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: Typography.bold, fontSize: 14, color: colors.textPrimary }}>
-                {canViewTeamCalls ? "Team Call Logs & Recordings" : "My Call Logs & Recordings"}
-              </Text>
-              <Text style={{ fontFamily: Typography.regular, fontSize: 12, color: colors.textSecondary }}>
-                {canViewTeamCalls
-                  ? "View your own & downline team calls and recordings"
-                  : "View your synced call history & recordings"}
-              </Text>
-            </View>
-          </View>
             <Ionicons name="chevron-forward" size={18} color="#159A7C" />
           </TouchableOpacity>
 
-        {/* Primary Connection Status Card */}
-        <View
-          style={[
-            styles.heroCard,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.cardBorder,
-            },
-            Shadows.cardElevated,
-          ]}
-        >
-          <View style={styles.statusIconContainer}>
-            <View
-              style={[
-                styles.statusIconBg,
-                {
-                  backgroundColor: permissionActive
-                    ? colors.emeraldLight
-                    : colors.amberLight,
-                },
-              ]}
+          {/* Team Call Logs (Shown only for hierarchy/admin users) */}
+          {canViewTeamCalls && (
+            <TouchableOpacity
+              onPress={() =>
+                router.push({
+                  pathname: "/(admin)/call-logs",
+                  params: { user_id: "all", scope: "team" },
+                } as any)
+              }
+              activeOpacity={0.8}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: 13,
+                borderRadius: 16,
+                backgroundColor: colors.card,
+                borderWidth: 1,
+                borderColor: colors.cardBorder,
+              }}
             >
-              <Ionicons
-                name={permissionActive ? "shield-checkmark" : "warning-outline"}
-                size={34}
-                color={permissionActive ? colors.emerald : colors.amber}
-              />
-            </View>
-          </View>
-
-          <View
-            style={[
-              styles.statusBadge,
-              {
-                backgroundColor: permissionActive
-                  ? colors.emeraldLight
-                  : colors.amberLight,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.greenDot,
-                {
-                  backgroundColor: permissionActive ? colors.emerald : colors.amber,
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.statusBadgeText,
-                {
-                  color: permissionActive ? colors.emerald : colors.amber,
-                },
-              ]}
-            >
-              {permissionActive ? "CONNECTED & ACTIVE" : "PERMISSION REQUIRED"}
-            </Text>
-          </View>
-
-          <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
-            Activity Sync
-          </Text>
-          <Text style={[styles.heroDescription, { color: colors.textSecondary }]}>
-            {permissionActive
-              ? "Your device is connected to the team workspace. New call logs are automatically captured and synced to the CRM."
-              : "Call log permission is required on this device to track business calls and sync with your team."}
-          </Text>
-
-          {/* Sync Now Button */}
-          <TouchableOpacity
-            style={[
-              styles.syncNowButton,
-              {
-                backgroundColor: colors.mintTintedSurface,
-                borderColor: colors.primaryBorder,
-              },
-            ]}
-            onPress={handleManualSync}
-            disabled={syncingNow}
-            activeOpacity={0.75}
-          >
-            {syncingNow ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : (
-              <>
-                <Ionicons name="cloud-upload-outline" size={16} color={colors.primary} />
-                <Text style={[styles.syncNowText, { color: colors.primary }]}>
-                  Sync Activity Now
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+                <View
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 12,
+                    backgroundColor: isDark ? "rgba(59, 130, 246, 0.2)" : "#EFF6FF",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons
+                    name="people-outline"
+                    size={19}
+                    color={isDark ? "#60A5FA" : "#2563EB"}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <Text
+                      style={{
+                        fontFamily: Typography.bold,
+                        fontSize: 14,
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      Team Call Logs
+                    </Text>
+                    <View
+                      style={{
+                        paddingHorizontal: 7,
+                        paddingVertical: 2,
+                        borderRadius: 999,
+                        backgroundColor: isDark
+                          ? "rgba(59, 130, 246, 0.2)"
+                          : "#EFF6FF",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontFamily: Typography.bold,
+                          fontSize: 10,
+                          color: isDark ? "#60A5FA" : "#2563EB",
+                        }}
+                      >
+                        TEAM
+                      </Text>
+                    </View>
+                  </View>
+                  <Text
+                    style={{
+                      fontFamily: Typography.regular,
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      marginTop: 1,
+                    }}
+                  >
+                    View downline & team calls and recordings
+                  </Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
         </View>
 
-        {/* ── Status Diagnostics Card ──────────────────────────── */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
-            DEVICE & CONNECTION STATUS
-          </Text>
-        </View>
-
+        {/* ── Concise Activity Sync & Device Status Card ────────── */}
         <View
           style={[
             styles.detailsCard,
             {
               backgroundColor: colors.card,
               borderColor: colors.cardBorder,
+              padding: 14,
             },
-            Shadows.card,
+            Shadows.cardElevated,
           ]}
         >
-          {/* Sync Status Row */}
-          <View style={styles.detailRow}>
-            <View
-              style={[
-                styles.detailIconBg,
-                { backgroundColor: colors.primaryLight },
-              ]}
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  backgroundColor: permissionActive
+                    ? colors.emeraldLight
+                    : colors.amberLight,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons
+                  name={permissionActive ? "shield-checkmark" : "warning-outline"}
+                  size={20}
+                  color={permissionActive ? colors.emerald : colors.amber}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Text
+                    style={{
+                      fontFamily: Typography.bold,
+                      fontSize: 15,
+                      color: colors.textPrimary,
+                    }}
+                  >
+                    Activity Sync
+                  </Text>
+                  <View
+                    style={[
+                      styles.statusTag,
+                      {
+                        backgroundColor: permissionActive
+                          ? colors.emeraldLight
+                          : colors.amberLight,
+                        paddingHorizontal: 7,
+                        paddingVertical: 2,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontFamily: Typography.bold,
+                        fontSize: 10,
+                        color: permissionActive ? colors.emerald : colors.amber,
+                      }}
+                    >
+                      {permissionActive ? "ACTIVE" : "ACTION NEEDED"}
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  style={{
+                    fontFamily: Typography.regular,
+                    fontSize: 12,
+                    color: colors.textSecondary,
+                    marginTop: 2,
+                  }}
+                >
+                  {permissionActive
+                    ? "Auto-syncing calls in background"
+                    : "Grant call log permission to enable sync"}
+                </Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 11,
+                paddingVertical: 8,
+                borderRadius: 10,
+                backgroundColor: colors.mintTintedSurface,
+                borderWidth: 1,
+                borderColor: colors.primaryBorder,
+              }}
+              onPress={handleManualSync}
+              disabled={syncingNow}
+              activeOpacity={0.75}
             >
-              <Ionicons name="sync-outline" size={18} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
-                Sync Channel
-              </Text>
-              <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
-                {refreshing ? "Refreshing..." : "Active (Background)"}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.statusTag,
-                { backgroundColor: colors.emeraldLight },
-              ]}
-            >
-              <Text style={[styles.statusTagText, { color: colors.emerald }]}>
-                Online
-              </Text>
-            </View>
+              {syncingNow ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <>
+                  <Ionicons name="cloud-upload-outline" size={14} color={colors.primary} />
+                  <Text
+                    style={{
+                      fontFamily: Typography.semiBold,
+                      fontSize: 12,
+                      color: colors.primary,
+                    }}
+                  >
+                    Sync
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
 
-          <View style={[styles.divider, { backgroundColor: colors.borderLight }]} />
+          <View
+            style={[
+              styles.divider,
+              { backgroundColor: colors.borderLight, marginVertical: 12 },
+            ]}
+          />
 
-          {/* Last Sync Time Row */}
-          <View style={styles.detailRow}>
+          {/* Compact 3-item status strip */}
+          <View style={{ flexDirection: "row", gap: 8 }}>
             <View
-              style={[
-                styles.detailIconBg,
-                { backgroundColor: colors.cyanLight },
-              ]}
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                paddingHorizontal: 10,
+                borderRadius: 12,
+                backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "#F8FAFC",
+              }}
             >
-              <Ionicons name="time-outline" size={18} color={colors.cyan} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
-                Last Synchronized
+              <Text style={{ fontFamily: Typography.medium, fontSize: 10, color: colors.textMuted }}>
+                CHANNEL
               </Text>
-              <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
+              <Text
+                style={{
+                  fontFamily: Typography.semiBold,
+                  fontSize: 12,
+                  color: colors.emerald,
+                  marginTop: 2,
+                }}
+                numberOfLines={1}
+              >
+                {refreshing ? "Refreshing..." : "Online"}
+              </Text>
+            </View>
+
+            <View
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                paddingHorizontal: 10,
+                borderRadius: 12,
+                backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "#F8FAFC",
+              }}
+            >
+              <Text style={{ fontFamily: Typography.medium, fontSize: 10, color: colors.textMuted }}>
+                LAST SYNC
+              </Text>
+              <Text
+                style={{
+                  fontFamily: Typography.semiBold,
+                  fontSize: 12,
+                  color: colors.textPrimary,
+                  marginTop: 2,
+                }}
+                numberOfLines={1}
+              >
                 {lastSync || "Just now"}
               </Text>
             </View>
-          </View>
 
-          <View style={[styles.divider, { backgroundColor: colors.borderLight }]} />
-
-          {/* Permission Row */}
-          <TouchableOpacity
-            style={styles.detailRow}
-            onPress={handlePermissionRequest}
-            activeOpacity={0.7}
-          >
-            <View
-              style={[
-                styles.detailIconBg,
-                {
-                  backgroundColor: permissionActive
-                    ? colors.emeraldLight
-                    : colors.amberLight,
-                },
-              ]}
+            <TouchableOpacity
+              onPress={handlePermissionRequest}
+              activeOpacity={0.7}
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                paddingHorizontal: 10,
+                borderRadius: 12,
+                backgroundColor: permissionActive
+                  ? isDark
+                    ? "rgba(16,185,129,0.12)"
+                    : "#ECFDF5"
+                  : colors.amberLight,
+              }}
             >
-              <Ionicons
-                name={
-                  permissionActive
-                    ? "checkmark-circle-outline"
-                    : "alert-circle-outline"
-                }
-                size={18}
-                color={permissionActive ? colors.emerald : colors.amber}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
-                Call Log Permission
+              <Text style={{ fontFamily: Typography.medium, fontSize: 10, color: colors.textMuted }}>
+                PERMISSION
               </Text>
-              <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
-                {permissionActive ? "Permission Granted" : "Permission Required"}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.statusTag,
-                {
-                  backgroundColor: permissionActive
-                    ? colors.emeraldLight
-                    : colors.amberLight,
-                },
-              ]}
-            >
               <Text
-                style={[
-                  styles.statusTagText,
-                  { color: permissionActive ? colors.emerald : colors.amber },
-                ]}
+                style={{
+                  fontFamily: Typography.semiBold,
+                  fontSize: 12,
+                  color: permissionActive ? colors.emerald : colors.amber,
+                  marginTop: 2,
+                }}
+                numberOfLines={1}
               >
                 {permissionActive ? "Granted" : "Tap to Grant"}
               </Text>
-            </View>
-          </TouchableOpacity>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
 

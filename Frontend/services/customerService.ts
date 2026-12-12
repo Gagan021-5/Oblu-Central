@@ -275,12 +275,18 @@ export interface CustomerFilterOptions {
   states: string[];
 }
 
+const INVALID_STATES = new Set(["nan", "tami", "none", "null", "n/a", "na", "-"]);
+
 export async function fetchCustomerFilterOptionsApi(): Promise<CustomerFilterOptions> {
   const res = await api.get<CustomerFilterOptions>("/customers/filter-options/");
   const data = res.data;
   return {
     ...data,
     salespersons: (data?.salespersons || []).filter((s) => isSalespersonActive(s?.name)),
+    states: (data?.states || []).filter((st) => {
+      const clean = String(st || "").trim();
+      return Boolean(clean) && !INVALID_STATES.has(clean.toLowerCase());
+    }),
   };
 }
 

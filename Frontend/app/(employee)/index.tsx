@@ -556,7 +556,7 @@ export default function EmployeeHomeScreen() {
                     ]
                   : [
                       'Search "customers"',
-                      'Search "leads"',
+                      'Search "follow-ups"',
                       'Search "accounts"',
                       'Search "records"',
                     ]
@@ -962,12 +962,14 @@ export default function EmployeeHomeScreen() {
                   customersCount={stats?.totalCustomers ?? 0}
                   followUpsCount={stats?.followUpsDueCount ?? 0}
                 />
-                <SubAppCard
-                  type="leads"
-                  onPress={() => router.push("/(employee)/leads" as any)}
-                  leadsCount={stats?.totalLeadsCount ?? leads.length}
-                  pipelineValue={stats?.totalOutstandingFormatted ? `Due ${stats.totalOutstandingFormatted}` : "Active"}
-                />
+                {!isSubAppUnderMaintenance("leads") && (
+                  <SubAppCard
+                    type="leads"
+                    onPress={() => router.push("/(employee)/leads" as any)}
+                    leadsCount={stats?.totalLeadsCount ?? leads.length}
+                    pipelineValue={stats?.totalOutstandingFormatted ? `Due ${stats.totalOutstandingFormatted}` : "Active"}
+                  />
+                )}
               </View>
             )}
 
@@ -1097,14 +1099,25 @@ export default function EmployeeHomeScreen() {
                     loading={statsLoading && !stats}
                     onPress={() => openSubApp("customers")}
                   />
-                  <MetricCard
-                    label="Active Leads"
-                    value={String(stats?.totalLeadsCount ?? leads.length)}
-                    subValue="pipeline prospects"
-                    icon="filter-outline"
-                    loading={statsLoading && !stats}
-                    onPress={() => openSubApp("leads")}
-                  />
+                  {isSubAppUnderMaintenance("leads") ? (
+                    <MetricCard
+                      label="Total Exposure"
+                      value={stats?.totalOutstandingFormatted ?? "₹0"}
+                      subValue="receivables due"
+                      icon="wallet-outline"
+                      loading={statsLoading && !stats}
+                      onPress={() => openSubApp("customers")}
+                    />
+                  ) : (
+                    <MetricCard
+                      label="Active Leads"
+                      value={String(stats?.totalLeadsCount ?? leads.length)}
+                      subValue="pipeline prospects"
+                      icon="filter-outline"
+                      loading={statsLoading && !stats}
+                      onPress={() => openSubApp("leads")}
+                    />
+                  )}
                 </View>
               </View>
             )}

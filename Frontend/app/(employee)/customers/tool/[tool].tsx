@@ -1057,7 +1057,18 @@ export default function CustomerToolScreen() {
     const remarksCount = Number(row.remarks_count ?? row.remarksCount ?? row.remark_count ?? (Array.isArray(row.remarks) ? row.remarks.length : 0));
 
     return (
-      <View key={String(customerId ?? index)} style={[styles.customerPortfolioCard, card, isMemberOfUnit && { marginLeft: 10, borderLeftWidth: 3.5, borderLeftColor: "#159A7C" }]}>
+      <View
+        key={String(customerId ?? index)}
+        style={[
+          styles.customerPortfolioCard,
+          card,
+          isMemberOfUnit && {
+            marginLeft: 8,
+            backgroundColor: isDark ? "#131C19" : "#F8FCFA",
+            borderColor: isDark ? "rgba(53, 214, 160, 0.22)" : "rgba(0, 168, 121, 0.22)",
+          },
+        ]}
+      >
         <TouchableOpacity accessibilityRole="button" onPress={() => openCustomerDetail(customerId)} activeOpacity={0.78}>
           <View style={styles.customerPortfolioHeader}>
             <View style={[styles.customerAvatar, { backgroundColor: isDark ? "#183B32" : "#E2F7F1" }]}>

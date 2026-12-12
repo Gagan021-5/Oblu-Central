@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Dimensions,
+  FlatList,
   Linking,
   Platform,
   RefreshControl,
@@ -233,6 +234,13 @@ export default function CustomerMapScreen() {
       border: none;
       cursor: pointer;
     }
+    /* Lightweight GPU-friendly 3D Glossy SVG Pins */
+    .pin-3d-svg {
+      display: block;
+      will-change: transform;
+      contain: layout style paint;
+      cursor: pointer;
+    }
     /* Touch controls */
     .touch-controls {
       position: absolute;
@@ -335,17 +343,21 @@ export default function CustomerMapScreen() {
       sendToNative({ type: 'TOUCH_END' });
     }, { passive: true });
 
-    // 1. High-resolution Esri World Street Map Layer (Globe, Terrain, Streets)
+    // 1. High-resolution Esri World Street Map Layer (No API key required, smooth panning)
     const esriStreets = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 18
+      maxZoom: 18,
+      updateWhenIdle: true,
+      keepBuffer: 2
     }).addTo(map);
 
     const esriTopo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 18
+      maxZoom: 18,
+      updateWhenIdle: true
     });
 
     const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18
+      maxZoom: 18,
+      updateWhenIdle: true
     });
 
     let currentLayerIdx = 0;
@@ -354,6 +366,7 @@ export default function CustomerMapScreen() {
       { name: "🏔️ Topo", layer: esriTopo },
       { name: "🌐 OpenStreet", layer: osm }
     ];
+    document.getElementById('layerName').innerText = layers[0].name;
     function cycleLayer() {
       map.removeLayer(layers[currentLayerIdx].layer);
       currentLayerIdx = (currentLayerIdx + 1) % layers.length;
@@ -363,30 +376,53 @@ export default function CustomerMapScreen() {
 
     const clusters = ${JSON.stringify(clustersPayload)};
 
-    clusters.forEach(c => {
+    clusters.forEach((c, idx) => {
       if (!c.lat || !c.lon) return;
 
       const count = c.count || 1;
-      const color = count > 10 ? '#0EA5E9' : count > 3 ? '#6366F1' : '#159A7C';
-      const radius = Math.min(20, Math.max(8, Math.sqrt(count) * 4));
+      const tier = count > 10 ? ['38BDF8', '0284C7', '0369A1'] : count > 3 ? ['818CF8', '6366F1', '4338CA'] : ['34D399', '00A879', '047857'];
+      const w = count > 10 ? 34 : count > 3 ? 29 : 24;
+      const h = Math.round(w * 1.28);
+      const fontSize = count > 99 ? 9 : count > 10 ? 11 : 10;
+      const gid = 'g' + idx;
 
-      const marker = L.circleMarker([c.lat, c.lon], {
-        radius: radius,
-        fillColor: color,
-        color: '#FFFFFF',
-        weight: 2,
-        opacity: 1,
-        fillOpacity: 0.88
-      }).addTo(map);
+      const iconHtml = \`
+        <svg class="pin-3d-svg" width="\${w}" height="\${h}" viewBox="0 0 36 46" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="\${gid}" x1="15%" y1="10%" x2="85%" y2="90%">
+              <stop offset="0%" stop-color="#\${tier[0]}"/>
+              <stop offset="55%" stop-color="#\${tier[1]}"/>
+              <stop offset="100%" stop-color="#\${tier[2]}"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="18" cy="43" rx="8" ry="2.6" fill="rgba(15,23,42,0.28)"/>
+          <path d="M18 2C9.7 2 3 8.7 3 17c0 10.6 15 24.5 15 24.5S33 27.6 33 17C33 8.7 26.3 2 18 2z" fill="url(#\${gid})" stroke="#FFFFFF" stroke-width="2.2"/>
+          <ellipse cx="13.5" cy="10.5" rx="4.2" ry="2.2" transform="rotate(-25 13.5 10.5)" fill="rgba(255,255,255,0.42)"/>
+          <text x="18" y="20.5" text-anchor="middle" fill="#FFFFFF" font-size="\${fontSize + 1}" font-weight="800" font-family="-apple-system,sans-serif">\${count}</text>
+        </svg>
+      \`;
 
-      marker.bindTooltip(c.district + ' (' + count + ')', { direction: 'top', offset: [0, -radius] });
+      const icon = L.divIcon({
+        className: '',
+        html: iconHtml,
+        iconSize: [w, h],
+        iconAnchor: [w / 2, h - 3],
+        popupAnchor: [0, -(h - 6)]
+      });
+
+      const marker = L.marker([c.lat, c.lon], { icon }).addTo(map);
+
+      marker.bindTooltip(c.district + ' (' + count + ')', { direction: 'top', offset: [0, -(h - 4)] });
+
+      const safeDistrict = String(c.district || '').replace(/'/g, "\\\\'");
+      const safeState = String(c.state || 'India').replace(/'/g, "\\\\'");
 
       const popupHtml = \`
         <div class="custom-popup">
           <div class="popup-title">\${c.district}</div>
           <div class="popup-state">\${c.state || 'India'}</div>
           <div class="popup-count-badge">\${count} \${count === 1 ? 'Account' : 'Accounts'}</div>
-          <button class="popup-btn" onclick="selectDistrict('\${c.district}', '\${c.state}')">Inspect Details</button>
+          <button class="popup-btn" onclick="selectDistrict('\${safeDistrict}', '\${safeState}')">Inspect Details</button>
         </div>
       \`;
       marker.bindPopup(popupHtml);
@@ -455,12 +491,19 @@ export default function CustomerMapScreen() {
 
   return (
     <>
-      <ScrollView
+      <FlatList
+        data={filteredClusters}
+        keyExtractor={(dc) => `dir-${dc.district}-${dc.state}`}
         scrollEnabled={scrollEnabled}
         style={{ flex: 1, backgroundColor: colors.background }}
         contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 12) + 8, paddingBottom: 110 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} />}
-      >
+        initialNumToRender={12}
+        maxToRenderPerBatch={15}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === "android"}
+        ListHeaderComponent={
+          <>
         <View style={styles.top}>
           <TouchableOpacity
             accessibilityLabel="Open customer navigation menu"
@@ -709,33 +752,33 @@ export default function CustomerMapScreen() {
           </View>
         ) : null}
 
-        {/* District Directory Listing */}
+        {/* District Directory Listing Header */}
         <View style={styles.directorySection}>
           <Text style={[styles.sectionTitle, { color: foreground }]}>
             All Districts ({filteredClusters.length})
           </Text>
-
-          {filteredClusters.map((dc) => (
-            <TouchableOpacity
-              key={`dir-${dc.district}-${dc.state}`}
-              style={[styles.districtRow, card]}
-              onPress={() => setSelectedCluster(dc)}
-              activeOpacity={0.75}
-            >
-              <View style={[styles.badgeCount, { backgroundColor: isDark ? "rgba(32, 185, 154, 0.15)" : "#E2F7F1" }]}>
-                <Text style={{ color: "#159A7C", fontFamily: Typography.bold, fontSize: 13 }}>{dc.count}</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.distName, { color: foreground }]}>
-                  {dc.district}
-                </Text>
-                <Text style={[styles.distState, { color: muted }]}>{dc.state || "India"}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={muted} />
-            </TouchableOpacity>
-          ))}
         </View>
-      </ScrollView>
+          </>
+        }
+        renderItem={({ item: dc }) => (
+          <TouchableOpacity
+            style={[styles.districtRow, card, { marginBottom: 8 }]}
+            onPress={() => setSelectedCluster(dc)}
+            activeOpacity={0.75}
+          >
+            <View style={[styles.badgeCount, { backgroundColor: isDark ? "rgba(32, 185, 154, 0.15)" : "#E2F7F1" }]}>
+              <Text style={{ color: "#159A7C", fontFamily: Typography.bold, fontSize: 13 }}>{dc.count}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.distName, { color: foreground }]}>
+                {dc.district}
+              </Text>
+              <Text style={[styles.distState, { color: muted }]}>{dc.state || "India"}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={muted} />
+          </TouchableOpacity>
+        )}
+      />
 
       <CustomerNavDrawer
         visible={drawerVisible}

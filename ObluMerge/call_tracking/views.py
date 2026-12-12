@@ -238,11 +238,23 @@ class CallRecordingUploadView(APIView):
         )
 
 
+def _filter_active_call_users(queryset):
+    """
+    Exclude deactivated Django users and HRMS employees marked inactive/terminated.
+    """
+    from hrms.models import Employee
+
+    return queryset.filter(is_active=True).filter(
+        Q(employee_profile__isnull=True)
+        | Q(employee_profile__status=Employee.Status.ACTIVE)
+    )
+
+
 def _get_visible_call_users(user):
     """
     Hierarchy-based user visibility for call tracking:
-    - Admins / org-wide call_logs.view -> all non-staff/non-superuser employees
-    - Managers (HRMS downline or SalesPerson downline) -> self + downline user IDs
+    - Admins / org-wide call_logs.view -> all active non-staff/non-superuser employees
+    - Managers (HRMS downline or SalesPerson downline) -> self + active downline user IDs
     - Individual -> self only
     """
     effective = get_user_effective_permissions(user)
@@ -251,7 +263,9 @@ def _get_visible_call_users(user):
         or "*" in effective
         or "all" in effective.get("call_logs.view", set())
     ):
-        return User.objects.filter(is_staff=False, is_superuser=False)
+        return _filter_active_call_users(
+            User.objects.filter(is_staff=False, is_superuser=False)
+        )
 
     visible_ids = {user.id}
     downline_ids = get_downline_user_ids(user) or []
@@ -265,7 +279,9 @@ def _get_visible_call_users(user):
         ).values_list("user_id", flat=True)
         visible_ids.update(sp_uids)
 
-    return User.objects.filter(id__in=list(visible_ids))
+    return _filter_active_call_users(
+        User.objects.filter(id__in=list(visible_ids))
+    )
 
 
 class CallRecordingStreamView(APIView):
@@ -433,8 +449,11 @@ class AdminUserListView(generics.ListAPIView):
     pagination_class = StandardResultsSetPagination
 
     def get_queryset(self):
+        qs = _get_visible_call_users(self.request.user)
+        if self.request.query_params.get("exclude_self") in ("1", "true"):
+            qs = qs.exclude(id=self.request.user.id)
         return (
-            _get_visible_call_users(self.request.user)
+            qs
             .annotate(
                 total_call_logs=Count("call_logs"),
                 last_call_timestamp=Max("call_logs__timestamp"),
@@ -473,6 +492,8 @@ class AdminCallLogView(generics.ListAPIView):
 
     def get_queryset(self):
         visible_users = _get_visible_call_users(self.request.user)
+        if self.request.query_params.get("exclude_self") in ("1", "true"):
+            visible_users = visible_users.exclude(id=self.request.user.id)
         queryset = CallLog.objects.filter(
             user__in=visible_users
         ).select_related("user")
@@ -520,6 +541,8 @@ class AdminStatsView(APIView):
         from django.db.models.functions import TruncDate
 
         visible_users = _get_visible_call_users(request.user)
+        if request.query_params.get("exclude_self") in ("1", "true"):
+            visible_users = visible_users.exclude(id=request.user.id)
         user_param = user_id or request.query_params.get("user_id")
 
         if user_param and str(user_param) not in ["0", "all"]:

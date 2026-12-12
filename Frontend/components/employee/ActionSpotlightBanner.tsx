@@ -13,6 +13,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Typography } from "@/constants/theme";
+import { isSubAppUnderMaintenance } from "@/constants/maintenance";
 import { triggerLightHaptic, triggerSelectionHaptic } from "@/utils/haptics";
 import { router } from "expo-router";
 
@@ -46,7 +47,8 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
 }) => {
   const { isDark } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
-  const cardWidth = Math.max(260, windowWidth - 32);
+  const [measuredWidth, setMeasuredWidth] = useState<number>(0);
+  const cardWidth = measuredWidth > 0 ? measuredWidth : Math.max(260, windowWidth - 32);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
@@ -85,19 +87,19 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
       });
     }
 
-    if (callsCount > 0) {
+    if (callsCount > 0 && !isSubAppUnderMaintenance("calls")) {
       items.push({
         id: "calls",
         icon: "call-outline",
         title: "Live Telephony Active",
         subtitle: `${callsCount} calls synced with central telemetry`,
         actionLabel: "Logs →",
-        route: "/(employee)/customers/tool/call_tracker",
+        route: "/(admin)/call-logs",
         isLive: true,
       });
     }
 
-    if (pendingLeavesCount > 0) {
+    if (pendingLeavesCount > 0 && !isSubAppUnderMaintenance("hrms")) {
       items.push({
         id: "leaves",
         icon: "time-outline",
@@ -109,18 +111,19 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
       });
     }
 
-    // Default fast action card
-    items.push({
-      id: "proforma",
-      icon: "flash-outline",
-      title: "Commercial Dispatch",
-      subtitle: "Issue quick proforma or tax quotation",
-      actionLabel: "Create →",
-      route: "/(employee)/proforma",
-      isLive: false,
-    });
+    if (!isSubAppUnderMaintenance("proforma")) {
+      items.push({
+        id: "proforma",
+        icon: "flash-outline",
+        title: "Commercial Dispatch",
+        subtitle: "Issue quick proforma or tax quotation",
+        actionLabel: "Create →",
+        route: "/(employee)/proforma",
+        isLive: false,
+      });
+    }
 
-    if (items.length < 2 && leadsCount > 0) {
+    if (items.length < 2 && leadsCount > 0 && !isSubAppUnderMaintenance("leads")) {
       items.push({
         id: "leads",
         icon: "filter-outline",
@@ -129,6 +132,18 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
         actionLabel: "Pipeline →",
         route: "/(employee)/leads",
         isLive: true,
+      });
+    }
+
+    if (items.length === 0) {
+      items.push({
+        id: "customers",
+        icon: "people-outline",
+        title: "Customer Portfolio",
+        subtitle: "Review assigned accounts, dues & follow-ups",
+        actionLabel: "Open →",
+        route: "/(employee)/customers",
+        isLive: false,
       });
     }
 
@@ -171,7 +186,13 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
   };
 
   return (
-    <View style={styles.bannerContainer}>
+    <View
+      style={styles.bannerContainer}
+      onLayout={(e) => {
+        const w = Math.floor(e.nativeEvent.layout.width);
+        if (w > 0 && w !== measuredWidth) setMeasuredWidth(w);
+      }}
+    >
       <FlatList
         ref={flatListRef}
         data={spotlightCards}
