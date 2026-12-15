@@ -127,7 +127,8 @@ export async function fetchDeviceCallLogs(
     if (!CallLogs || !CallLogs.load) return [];
 
     const filter = sinceTimestamp > 0 ? { minTimestamp: sinceTimestamp } : undefined;
-    const logs = await CallLogs.load(-1, filter);
+    const limit = sinceTimestamp > 0 ? -1 : 300;
+    const logs = await CallLogs.load(limit, filter);
 
     if (!Array.isArray(logs)) return [];
 

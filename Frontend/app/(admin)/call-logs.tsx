@@ -403,7 +403,12 @@ export default function CallLogsScreen() {
     const today = new Date();
     const endStr = formatYMD(today);
     if (datePreset === "all") return { start: "", end: "", label: "" };
-    if (datePreset === "1d") return { start: endStr, end: endStr, label: "1 Day (Today)" };
+    if (datePreset === "1d") {
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const yStr = formatYMD(yesterday);
+      return { start: yStr, end: yStr, label: "Yesterday" };
+    }
     if (datePreset === "1w") {
       const start = new Date(today);
       start.setDate(start.getDate() - 6);
@@ -561,28 +566,28 @@ export default function CallLogsScreen() {
   const incomingCalls = hasZeroTeamLogs
     ? 0
     : datePreset === "all"
-    ? (stats?.today_calls_by_type?.incoming || 0)
-    : (stats?.calls_by_type?.incoming ?? 0);
+      ? (stats?.today_calls_by_type?.incoming || 0)
+      : (stats?.calls_by_type?.incoming ?? 0);
   const outgoingCalls = hasZeroTeamLogs
     ? 0
     : datePreset === "all"
-    ? (stats?.today_calls_by_type?.outgoing || 0)
-    : (stats?.calls_by_type?.outgoing ?? 0);
+      ? (stats?.today_calls_by_type?.outgoing || 0)
+      : (stats?.calls_by_type?.outgoing ?? 0);
   const missedCalls = hasZeroTeamLogs
     ? 0
     : datePreset === "all"
-    ? (stats?.today_calls_by_type?.missed || 0)
-    : (stats?.calls_by_type?.missed ?? 0);
+      ? (stats?.today_calls_by_type?.missed || 0)
+      : (stats?.calls_by_type?.missed ?? 0);
   const periodTotal = hasZeroTeamLogs
     ? 0
     : datePreset === "all"
-    ? (stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls))
-    : (stats?.total_calls ?? (incomingCalls + outgoingCalls + missedCalls));
+      ? (stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls))
+      : (stats?.total_calls ?? (incomingCalls + outgoingCalls + missedCalls));
   const displayDuration = hasZeroTeamLogs
     ? 0
     : datePreset === "all"
-    ? (stats?.today_total_duration || 0)
-    : (stats?.total_duration ?? 0);
+      ? (stats?.today_total_duration || 0)
+      : (stats?.total_duration ?? 0);
   const totalStatsCalls = periodTotal || 1;
   const incomingPct = Math.round((incomingCalls / totalStatsCalls) * 100);
   const outgoingPct = Math.round((outgoingCalls / totalStatsCalls) * 100);
@@ -651,7 +656,7 @@ export default function CallLogsScreen() {
       try {
         const queryParams: Record<string, string> = {
           page: targetPage.toString(),
-          page_size: "50",
+          page_size: "25",
         };
         if (isTeamOnlyScope) {
           queryParams.exclude_self = "1";
@@ -716,13 +721,13 @@ export default function CallLogsScreen() {
   useEffect(() => {
     if (activeMainTab !== "timeline") return;
     const interval = setInterval(() => {
-      if (!loadingMoreRef.current) {
+      if (!loadingMoreRef.current && page === 1) {
         fetchLogs(1, false, true);
         fetchStats();
       }
     }, 15000);
     return () => clearInterval(interval);
-  }, [activeMainTab, fetchLogs, fetchStats]);
+  }, [activeMainTab, page, fetchLogs, fetchStats]);
 
   const loadMore = useCallback(() => {
     if (!hasMore || loading || loadingMoreRef.current) return;
@@ -1531,7 +1536,7 @@ export default function CallLogsScreen() {
               {(
                 [
                   { id: "all", label: "All Time" },
-                  { id: "1d", label: "1 Day" },
+                  { id: "1d", label: "Yesterday" },
                   { id: "1w", label: "Past 1 Week" },
                   { id: "1m", label: "Past 1 Month" },
                   { id: "3m", label: "Past 3 Months" },
@@ -2292,63 +2297,134 @@ export default function CallLogsScreen() {
           style={styles.empModalBackdrop}
         >
           <View
+            style={[
+              styles.empModalSheet,
+              {
+                backgroundColor: t.bg,
+                borderColor: t.border,
+                paddingBottom: Math.max(insets.bottom, 16) + 12,
+              },
+            ]}
+          >
+            <View style={[styles.empModalHeader, { borderBottomColor: t.border }]}>
+              <View>
+                <Text style={[styles.empModalTitle, { color: t.text }]}>
+                  Filter Calls
+                </Text>
+                <Text style={[styles.empModalSubtitle, { color: t.textSecondary }]}>
+                  Date range & employee
+                </Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                {(selectedStatsUser !== "all" || datePreset !== "all") && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      const todayStr = formatYMD(new Date());
+                      setSelectedStatsUser("all");
+                      setDatePreset("all");
+                      setCustomStartDate(todayStr);
+                      setCustomEndDate(todayStr);
+                      setDraftStartDate(todayStr);
+                      setDraftEndDate(todayStr);
+                      setDateError("");
+                    }}
+                    style={[
+                      styles.resetAllBtn,
+                      { backgroundColor: t.surface, borderColor: t.border },
+                    ]}
+                  >
+                    <Text style={[styles.resetAllText, { color: t.textSecondary }]}>
+                      Reset
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={() => setEmployeeModalVisible(false)}
+                  style={[
+                    styles.empModalCloseBtn,
+                    { backgroundColor: t.surface, borderColor: t.border },
+                  ]}
+                >
+                  <Ionicons name="close" size={18} color={t.text} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.empListContent}
+            >
+              {/* ── 1. Date Range Section ── */}
+              <Text
                 style={[
-                  styles.empModalSheet,
-                  {
-                    backgroundColor: t.bg,
-                    borderColor: t.border,
-                    paddingBottom: Math.max(insets.bottom, 16) + 12,
-                  },
+                  styles.filterSectionLabel,
+                  { color: t.textSecondary },
                 ]}
               >
-                <View style={[styles.empModalHeader, { borderBottomColor: t.border }]}>
-                  <View>
-                    <Text style={[styles.empModalTitle, { color: t.text }]}>
-                      Filter Calls
-                    </Text>
-                    <Text style={[styles.empModalSubtitle, { color: t.textSecondary }]}>
-                      Date range & employee
-                    </Text>
-                  </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    {(selectedStatsUser !== "all" || datePreset !== "all") && (
-                      <TouchableOpacity
-                        onPress={() => {
-                          const todayStr = formatYMD(new Date());
-                          setSelectedStatsUser("all");
-                          setDatePreset("all");
-                          setCustomStartDate(todayStr);
-                          setCustomEndDate(todayStr);
-                          setDraftStartDate(todayStr);
-                          setDraftEndDate(todayStr);
-                          setDateError("");
-                        }}
-                        style={[
-                          styles.resetAllBtn,
-                          { backgroundColor: t.surface, borderColor: t.border },
-                        ]}
-                      >
-                        <Text style={[styles.resetAllText, { color: t.textSecondary }]}>
-                          Reset
-                        </Text>
-                      </TouchableOpacity>
-                    )}
+                DATE RANGE
+              </Text>
+              <View style={styles.modalChipsWrap}>
+                {(
+                  [
+                    { id: "all", label: "All Time" },
+                    { id: "1d", label: "1 Day" },
+                    { id: "1w", label: "Past 1 Week" },
+                    { id: "1m", label: "Past 1 Month" },
+                    { id: "3m", label: "Past 3 Months" },
+                    { id: "custom", label: "Custom Range" },
+                  ] as Array<{ id: DatePresetType; label: string }>
+                ).map((preset) => {
+                  const isSelected = datePreset === preset.id;
+                  return (
                     <TouchableOpacity
-                      onPress={() => setEmployeeModalVisible(false)}
+                      key={preset.id}
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        setDateError("");
+                        setDatePreset(preset.id);
+                        if (preset.id === "custom") {
+                          setDraftStartDate(customStartDate);
+                          setDraftEndDate(customEndDate);
+                        } else {
+                          Keyboard.dismiss();
+                          setEmployeeModalVisible(false);
+                        }
+                      }}
                       style={[
-                        styles.empModalCloseBtn,
-                        { backgroundColor: t.surface, borderColor: t.border },
+                        styles.modalFilterChip,
+                        {
+                          backgroundColor: isSelected ? t.primary : t.surface,
+                          borderColor: isSelected ? t.primary : t.border,
+                        },
                       ]}
                     >
-                      <Ionicons name="close" size={18} color={t.text} />
+                      {preset.id === "custom" && (
+                        <Ionicons
+                          name="calendar-outline"
+                          size={13}
+                          color={isSelected ? "#FFFFFF" : t.textSecondary}
+                        />
+                      )}
+                      <Text
+                        style={[
+                          styles.modalFilterChipText,
+                          { color: isSelected ? "#FFFFFF" : t.textSecondary },
+                        ]}
+                      >
+                        {preset.label}
+                      </Text>
                     </TouchableOpacity>
-                  </View>
-                </View>
+                  );
+                })}
+              </View>
 
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={styles.empListContent}
+              {datePreset === "custom" && (
+                <View
+                  style={[
+                    styles.customDateBox,
+                    { backgroundColor: t.surface, borderColor: t.border },
+                  ]}
                 >
                   {/* ── 1. Date Range Section ── */}
                   <Text
@@ -2363,7 +2439,7 @@ export default function CallLogsScreen() {
                     {(
                       [
                         { id: "all", label: "All Time" },
-                        { id: "1d", label: "1 Day" },
+                        { id: "1d", label: "Yesterday" },
                         { id: "1w", label: "Past 1 Week" },
                         { id: "1m", label: "Past 1 Month" },
                         { id: "3m", label: "Past 3 Months" },
@@ -2414,78 +2490,26 @@ export default function CallLogsScreen() {
                     })}
                   </View>
 
-                  {datePreset === "custom" && (
-                    <View
-                      style={[
-                        styles.customDateBox,
-                        { backgroundColor: t.surface, borderColor: t.border },
-                      ]}
-                    >
-                      <View style={styles.customDateRow}>
-                        <View style={styles.customDateCol}>
-                          <Text style={[styles.customDateLabel, { color: t.textSecondary }]}>
-                            From (YYYY-MM-DD)
-                          </Text>
-                          <TextInput
-                            value={draftStartDate}
-                            onChangeText={setDraftStartDate}
-                            placeholder="2026-11-25"
-                            placeholderTextColor={t.textSecondary}
-                            style={[
-                              styles.customDateInput,
-                              {
-                                color: t.text,
-                                backgroundColor: t.bg,
-                                borderColor: t.border,
-                              },
-                            ]}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                          />
-                        </View>
-                        <View style={styles.customDateCol}>
-                          <Text style={[styles.customDateLabel, { color: t.textSecondary }]}>
-                            To (YYYY-MM-DD)
-                          </Text>
-                          <TextInput
-                            value={draftEndDate}
-                            onChangeText={setDraftEndDate}
-                            placeholder="2026-11-25"
-                            placeholderTextColor={t.textSecondary}
-                            style={[
-                              styles.customDateInput,
-                              {
-                                color: t.text,
-                                backgroundColor: t.bg,
-                                borderColor: t.border,
-                              },
-                            ]}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                          />
-                        </View>
-                      </View>
-
-                      {!!dateError && (
-                        <Text style={[styles.customDateError, { color: t.danger }]}>
-                          {dateError}
-                        </Text>
-                      )}
-
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={applyCustomDateRange}
-                        style={[styles.applyDateBtn, { backgroundColor: t.primary }]}
-                      >
-                        <Ionicons name="checkmark" size={16} color="#FFFFFF" />
-                        <Text style={styles.applyDateBtnText}>Apply Date Range</Text>
-                      </TouchableOpacity>
-                    </View>
+                  {!!dateError && (
+                    <Text style={[styles.customDateError, { color: t.danger }]}>
+                      {dateError}
+                    </Text>
                   )}
 
-                  {/* ── 3. Employee Section (Team/Admin scope only) ── */}
-                  {!isPersonalScope && (
-                    <>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={applyCustomDateRange}
+                    style={[styles.applyDateBtn, { backgroundColor: t.primary }]}
+                  >
+                    <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                    <Text style={styles.applyDateBtnText}>Apply Date Range</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* ── 3. Employee Section (Team/Admin scope only) ── */}
+              {!isPersonalScope && (
+                <>
                   <Text
                     style={[
                       styles.filterSectionLabel,
@@ -2578,55 +2602,55 @@ export default function CallLogsScreen() {
 
                   {/* All Team Option (Only for team/admin users) */}
                   {canViewTeam && (
-                  <TouchableOpacity
-                    activeOpacity={0.75}
-                    onPress={() => {
-                      setSelectedStatsUser("all");
-                      setEmployeeModalVisible(false);
-                    }}
-                    style={[
-                      styles.empRow,
-                      {
-                        backgroundColor:
-                          selectedStatsUser === "all"
-                            ? isDark
-                              ? "rgba(16, 185, 129, 0.14)"
-                              : "#ECFDF5"
-                            : t.surface,
-                        borderColor:
-                          selectedStatsUser === "all" ? t.primary : t.border,
-                      },
-                    ]}
-                  >
-                    <View style={styles.empRowLeft}>
-                      <View
-                        style={[
-                          styles.empAvatar,
-                          {
-                            backgroundColor:
-                              selectedStatsUser === "all" ? t.primary : t.surfaceAlt,
-                          },
-                        ]}
-                      >
-                        <Ionicons
-                          name="people-outline"
-                          size={16}
-                          color={selectedStatsUser === "all" ? "#FFFFFF" : t.textSecondary}
-                        />
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        setSelectedStatsUser("all");
+                        setEmployeeModalVisible(false);
+                      }}
+                      style={[
+                        styles.empRow,
+                        {
+                          backgroundColor:
+                            selectedStatsUser === "all"
+                              ? isDark
+                                ? "rgba(16, 185, 129, 0.14)"
+                                : "#ECFDF5"
+                              : t.surface,
+                          borderColor:
+                            selectedStatsUser === "all" ? t.primary : t.border,
+                        },
+                      ]}
+                    >
+                      <View style={styles.empRowLeft}>
+                        <View
+                          style={[
+                            styles.empAvatar,
+                            {
+                              backgroundColor:
+                                selectedStatsUser === "all" ? t.primary : t.surfaceAlt,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name="people-outline"
+                            size={16}
+                            color={selectedStatsUser === "all" ? "#FFFFFF" : t.textSecondary}
+                          />
+                        </View>
+                        <View>
+                          <Text style={[styles.empRowName, { color: t.text }]}>
+                            All Team
+                          </Text>
+                          <Text style={[styles.empRowMeta, { color: t.textSecondary }]}>
+                            Combined calls across {teamMembers.length} employees
+                          </Text>
+                        </View>
                       </View>
-                      <View>
-                        <Text style={[styles.empRowName, { color: t.text }]}>
-                          All Team
-                        </Text>
-                        <Text style={[styles.empRowMeta, { color: t.textSecondary }]}>
-                          Combined calls across {teamMembers.length} employees
-                        </Text>
-                      </View>
-                    </View>
-                    {selectedStatsUser === "all" && (
-                      <Ionicons name="checkmark-circle" size={20} color={t.primary} />
-                    )}
-                  </TouchableOpacity>
+                      {selectedStatsUser === "all" && (
+                        <Ionicons name="checkmark-circle" size={20} color={t.primary} />
+                      )}
+                    </TouchableOpacity>
                   )}
 
                   {filteredEmployees.map((emp) => {
@@ -2698,27 +2722,27 @@ export default function CallLogsScreen() {
                       </Text>
                     </View>
                   )}
-                    </>
-                  )}
-                </ScrollView>
+                </>
+              )}
+            </ScrollView>
 
-                <View style={[styles.modalFooterBar, { borderTopColor: t.border }]}>
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      if (datePreset === "custom") {
-                        applyCustomDateRange();
-                      } else {
-                        Keyboard.dismiss();
-                        setEmployeeModalVisible(false);
-                      }
-                    }}
-                    style={[styles.applyDateBtn, { backgroundColor: t.primary }]}
-                  >
-                    <Text style={styles.applyDateBtnText}>Show Results</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+            <View style={[styles.modalFooterBar, { borderTopColor: t.border }]}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  if (datePreset === "custom") {
+                    applyCustomDateRange();
+                  } else {
+                    Keyboard.dismiss();
+                    setEmployeeModalVisible(false);
+                  }
+                }}
+                style={[styles.applyDateBtn, { backgroundColor: t.primary }]}
+              >
+                <Text style={styles.applyDateBtnText}>Show Results</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
     </View>

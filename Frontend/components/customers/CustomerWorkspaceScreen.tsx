@@ -49,17 +49,17 @@ const PIE_COLORS = [
 ];
 
 const links = [
-  { title: "Customer Directory", description: "Search accounts and open customer records", icon: "people-outline", route: "/(employee)/customers", color: "#20B99A", permissions: ["customer.view", "customer.view_all"] },
+  { title: "Customer Directory", description: "Search accounts and open customer records", icon: "people-outline", route: "/(employee)/customers", color: "#20B99A", permission: "customer.view_all" },
   { title: "Team Customers", description: "Review customers in your permitted team scope", icon: "person-add-outline", route: "/(employee)/customers/tool/team-customers", color: "#159A7C", permissions: ["customer.view", "customer.view_all"] },
   { title: "Payment Follow-ups", description: "Review customers with pending or overdue payments", icon: "cash-outline", route: "/(employee)/customers/tool/payment-followups", color: "#F59E0B", permission: "payment.view" },
   { title: "Monthly Sales Report", description: "Review monthly sales performance", icon: "calendar-outline", route: "/(employee)/customers/tool/monthly-sales", color: "#0EA5E9", permissions: ["customer.view", "customer.view_all", "payment.view"] },
   { title: "Detailed Map", description: "Browse customer locations by city and state", icon: "map-outline", route: "/(employee)/customers/map", color: "#0EA5E9", permission: "customer.view_all" },
-  { title: "My Incentives", description: "View your incentive workspace", icon: "wallet-outline", route: "/(employee)/incentives", color: "#A855F7" },
-  { title: "RSM Team Incentives", description: "Review team incentive performance", icon: "people-outline", route: "/(employee)/customers/tool/rsm-incentives", color: "#6366F1", roles: ["rsm", "sales_head", "admin", "accountant", "finance"] },
+  { title: "My Incentives", description: "View your incentive workspace", icon: "wallet-outline", route: "/(employee)/incentives", color: "#A855F7", permissions: ["incentive.view", "incentive.view_team", "incentive.view_all"] },
+  { title: "RSM Team Incentives", description: "Review team incentive performance", icon: "people-outline", route: "/(employee)/customers/tool/rsm-incentives", color: "#6366F1", roles: ["rsm", "sales_head", "admin", "finance"] },
   { title: "Sales Head Incentives", description: "Review sales head incentive performance", icon: "git-network-outline", route: "/(employee)/customers/tool/sales-head-incentives", color: "#6366F1", roles: ["sales_head", "business", "admin", "finance"] },
   { title: "Cross-Selling Matrix", description: "Identify customer product gap opportunities", icon: "grid-outline", route: "/(employee)/customers/tool/cross-selling", color: "#159A7C", permissions: ["customer.view", "customer.view_all"] },
-  { title: "Voucher Approvals", description: "Review and approve pending voucher claim requests", icon: "checkbox-outline", route: "/(employee)/customers/tool/voucher-approvals", color: "#159A7C", roles: ["admin", "accounts_operations", "sales_head", "finance", "business", "salesperson", "rsm"] },
-  { title: "Unassigned Customers", description: "Review and assign unattached accounts", icon: "person-remove-outline", route: "/(employee)/customers/tool/unassigned", color: "#EF4444", permissions: ["customer.view_all", "customer.view"] },
+  { title: "Voucher Approvals", description: "Review and approve pending voucher claim requests", icon: "checkbox-outline", route: "/(employee)/customers/tool/voucher-approvals", color: "#159A7C", roles: ["admin", "accounts_operations", "sales_head", "finance", "business"] },
+  { title: "Unassigned Customers", description: "Review and assign unattached accounts", icon: "person-remove-outline", route: "/(employee)/customers/tool/unassigned", color: "#EF4444", permission: "customer.view_all" },
 ];
 
 export default function CustomerWorkspaceScreen({ isAdmin = false }: { isAdmin?: boolean }) {
@@ -136,10 +136,10 @@ export default function CustomerWorkspaceScreen({ isAdmin = false }: { isAdmin?:
 
   const can = useCallback(
     (permission: string) => {
-      if (userIsSuperuser || isFinance) return true;
+      if (userIsSuperuser) return true;
       return hasPermission(permissionProfile, permission);
     },
-    [userIsSuperuser, isFinance, permissionProfile]
+    [userIsSuperuser, permissionProfile]
   );
 
   const load = useCallback(async () => {
@@ -176,7 +176,7 @@ export default function CustomerWorkspaceScreen({ isAdmin = false }: { isAdmin?:
   const chartWidth = Math.max(260, screenWidth - 72);
 
   const availableLinks = links.filter((item) => {
-    if (userIsSuperuser || isFinance) return true;
+    if (userIsSuperuser) return true;
     if (item.permission && !can(item.permission)) return false;
     if (item.permissions && !item.permissions.some(can)) return false;
     if (item.roles && !item.roles.some(userHasRole)) return false;

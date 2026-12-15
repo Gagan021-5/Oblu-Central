@@ -48,7 +48,8 @@ export function CustomerNavDrawer({ visible, onClose, isAdmin = false }: Props) 
     isSalesHead ||
     hasPermission(permissionProfile, "customer.view_all");
   const canViewAnalyticsAndMap = canViewAllCustomers;
-  const canViewCustomers = true; // All authenticated employees have access to customer listing
+  const canViewCustomers =
+    canViewAllCustomers || hasPermission(permissionProfile, "customer.view");
   const canViewPayments =
     isAdminUser || isFinance || isSalesHead || hasPermission(permissionProfile, "payment.view");
   const canViewTeamIncentives = isSuperuser || isAdminUser || isRsm || isSalesHead || isFinance;
@@ -60,8 +61,7 @@ export function CustomerNavDrawer({ visible, onClose, isAdmin = false }: Props) 
     hasRole(permissionProfile, "accounts_operations") ||
     isSalesHead ||
     isFinance ||
-    canViewAllCustomers ||
-    Boolean(user);
+    hasPermission(permissionProfile, "voucher.approve");
   const canManageIncentives = isSuperuser || isAdminUser;
 
   const tool = (slug: string) => `/(employee)/customers/tool/${slug}`;

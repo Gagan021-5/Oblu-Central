@@ -594,11 +594,12 @@ class AdminStatsView(APIView):
         )
         today_total_duration = today_logs.aggregate(total=Sum("duration"))["total"] or 0
 
-        # Top 5 contacted numbers
-        phone_counts = Counter(logs.values_list("phone_number", flat=True))
+        # Top 5 contacted numbers (computed in SQL instead of loading all rows into Python)
         top_numbers = [
-            {"phone_number": number, "count": count}
-            for number, count in phone_counts.most_common(5)
+            {"phone_number": row["phone_number"], "count": row["count"]}
+            for row in logs.values("phone_number")
+            .annotate(count=Count("id"))
+            .order_by("-count")[:5]
         ]
 
         # Real-time daily trend directly from CallLog table
