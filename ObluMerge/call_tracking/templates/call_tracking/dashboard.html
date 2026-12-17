@@ -533,7 +533,7 @@
         const y = new Date(now);
         y.setDate(y.getDate() - 1);
         const s = fmtYMD(y);
-        return { start: s, end: s, label: "Yesterday" };
+        return { start: s, end: todayStr, label: "Yesterday" };
       }
       if (preset === "1w") {
         const d = new Date(now);

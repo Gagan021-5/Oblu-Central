@@ -60,7 +60,7 @@ interface CallLogItem {
 }
 
 type FilterType = "all" | "incoming" | "outgoing" | "missed";
-type DatePresetType = "all" | "1d" | "1w" | "1m" | "3m" | "custom";
+type DatePresetType = "all" | "today" | "1d" | "1w" | "1m" | "3m" | "custom";
 type AnalysisTab = "Playback" | "Details";
 type TimelineRow =
   | { kind: "header"; key: string; title: string; count: number }
@@ -358,6 +358,9 @@ export default function CallLogsScreen() {
       if (nextTab === activeMainTab) return;
       triggerSelectionHaptic();
       setActiveMainTab(nextTab);
+      if (nextTab === "analytics" && datePreset === "all") {
+        setDatePreset("today");
+      }
       Animated.spring(tabAnim, {
         toValue: nextTab === "analytics" ? 1 : 0,
         friction: 8,
@@ -365,7 +368,7 @@ export default function CallLogsScreen() {
         useNativeDriver: true,
       }).start();
     },
-    [activeMainTab, tabAnim]
+    [activeMainTab, tabAnim, datePreset]
   );
 
   // Analytics & Reports state
@@ -403,11 +406,12 @@ export default function CallLogsScreen() {
     const today = new Date();
     const endStr = formatYMD(today);
     if (datePreset === "all") return { start: "", end: "", label: "" };
+    if (datePreset === "today") return { start: endStr, end: endStr, label: "Today" };
     if (datePreset === "1d") {
       const yesterday = new Date(today);
       yesterday.setDate(yesterday.getDate() - 1);
       const yStr = formatYMD(yesterday);
-      return { start: yStr, end: yStr, label: "Yesterday" };
+      return { start: yStr, end: endStr, label: "Yesterday" };
     }
     if (datePreset === "1w") {
       const start = new Date(today);
@@ -535,6 +539,10 @@ export default function CallLogsScreen() {
           if (item.date) days.push(item.date);
         }
       }
+    } else if (stats?.daily_trend?.length) {
+      for (const item of stats.daily_trend) {
+        if (item.date) days.push(item.date);
+      }
     }
 
     if (days.length === 0) {
@@ -563,29 +571,31 @@ export default function CallLogsScreen() {
     selectedType === "all" &&
     datePreset === "all";
 
+  const useTodayForAll = datePreset === "all" && activeMainTab === "timeline";
+
   const incomingCalls = hasZeroTeamLogs
     ? 0
-    : datePreset === "all"
+    : useTodayForAll
       ? (stats?.today_calls_by_type?.incoming || 0)
       : (stats?.calls_by_type?.incoming ?? 0);
   const outgoingCalls = hasZeroTeamLogs
     ? 0
-    : datePreset === "all"
+    : useTodayForAll
       ? (stats?.today_calls_by_type?.outgoing || 0)
       : (stats?.calls_by_type?.outgoing ?? 0);
   const missedCalls = hasZeroTeamLogs
     ? 0
-    : datePreset === "all"
+    : useTodayForAll
       ? (stats?.today_calls_by_type?.missed || 0)
       : (stats?.calls_by_type?.missed ?? 0);
   const periodTotal = hasZeroTeamLogs
     ? 0
-    : datePreset === "all"
+    : useTodayForAll
       ? (stats?.today_total_calls ?? (incomingCalls + outgoingCalls + missedCalls))
       : (stats?.total_calls ?? (incomingCalls + outgoingCalls + missedCalls));
   const displayDuration = hasZeroTeamLogs
     ? 0
-    : datePreset === "all"
+    : useTodayForAll
       ? (stats?.today_total_duration || 0)
       : (stats?.total_duration ?? 0);
   const totalStatsCalls = periodTotal || 1;
@@ -1535,11 +1545,12 @@ export default function CallLogsScreen() {
             >
               {(
                 [
-                  { id: "all", label: "All Time" },
+                  { id: "today", label: "Today" },
                   { id: "1d", label: "Yesterday" },
                   { id: "1w", label: "Past 1 Week" },
                   { id: "1m", label: "Past 1 Month" },
                   { id: "3m", label: "Past 3 Months" },
+                  { id: "all", label: "All Time" },
                   {
                     id: "custom",
                     label:
@@ -1727,7 +1738,7 @@ export default function CallLogsScreen() {
                       <Text style={[styles.analyticsChartSub, { color: t.textSecondary }]}>
                         {activeDateRange.label
                           ? `${activeDateRange.label} activity trend`
-                          : "Today's activity"}
+                          : "All Time activity trend"}
                       </Text>
                     </View>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
