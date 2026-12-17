@@ -19,9 +19,10 @@ import re
 from collections import Counter
 from datetime import datetime, timedelta
 from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Sum, Max, Q
 from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import generics, status
@@ -636,5 +637,29 @@ class AdminStatsView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+@login_required
+def call_tracking_dashboard_view(request):
+    """Web dashboard for Call Tracking & Analytics (uses session-authenticated REST APIs)."""
+    if not CanAccessCallTracking().has_permission(request, None):
+        raise PermissionDenied("You do not have permission to access Call Tracking.")
+    effective = get_user_effective_permissions(request.user)
+    has_team = bool(
+        is_admin(request.user)
+        or "*" in effective
+        or "all" in effective.get("call_logs.view", set())
+        or get_downline_user_ids(request.user)
+        or get_subordinate_salesperson_ids(request.user)
+    )
+    return render(
+        request,
+        "call_tracking/dashboard.html",
+        {
+            "has_team": has_team,
+            "current_user_id": request.user.id,
+            "current_username": request.user.username,
+        },
+    )
 
 

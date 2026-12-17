@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Call Tracking & Analytics — Oblu Tools</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #192235;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #10b981;
+      --primary-soft: rgba(16, 185, 129, 0.14);
+      --blue: #3b82f6;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .brand a:hover { color: var(--text); border-color: var(--primary); }
+    .brand h1 { font-size: 18px; font-weight: 700; }
+    .container { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
+    .controls {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: flex-end;
+      margin-bottom: 18px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+    select, input[type="text"], input[type="date"] {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 13px;
+      outline: none;
+    }
+    select:focus, input:focus { border-color: var(--primary); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 600; }
+    .kpi .val { font-size: 24px; font-weight: 800; margin-top: 6px; }
+    .kpi.green .val { color: var(--primary); }
+    .kpi.blue .val { color: var(--blue); }
+    .kpi.red .val { color: var(--danger); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; background: var(--surface-2); }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: capitalize;
+    }
+    .badge.incoming { background: var(--primary-soft); color: var(--primary); }
+    .badge.outgoing { background: rgba(59, 130, 246, 0.16); color: #60a5fa; }
+    .badge.missed { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+    audio { height: 32px; max-width: 240px; }
+    .pager {
+      padding: 12px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .pager button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .pager button:disabled { opacity: 0.4; cursor: not-allowed; }
+    @media (max-width: 760px) {
+      .table-wrap { overflow-x: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <a href="/">← Oblu Tools</a>
+      <h1>Call Tracking & Analytics</h1>
+    </div>
+    <div style="font-size: 13px; color: var(--muted);">
+      Signed in as <strong style="color: var(--text);">{{ current_username }}</strong>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="controls">
+      {% if has_team %}
+      <div class="field">
+        <label>Scope</label>
+        <div class="chips" id="scopeChips">
+          <button class="chip active" data-scope="team" onclick="setScope('team')">Team</button>
+          <button class="chip" data-scope="me" onclick="setScope('me')">Me</button>
+        </div>
+      </div>
+      <div class="field" id="employeeField">
+        <label>Employee</label>
+        <select id="employeeSelect" onchange="onFilterChange()">
+          <option value="all">All Team</option>
+        </select>
+      </div>
+      {% endif %}
+
+      <div class="field">
+        <label>Date Range</label>
+        <div class="chips" id="dateChips">
+          <button class="chip active" data-preset="today" onclick="setPreset('today')">Today</button>
+          <button class="chip" data-preset="yesterday" onclick="setPreset('yesterday')">Yesterday</button>
+          <button class="chip" data-preset="1w" onclick="setPreset('1w')">Past 1 Week</button>
+          <button class="chip" data-preset="1m" onclick="setPreset('1m')">Past 1 Month</button>
+          <button class="chip" data-preset="3m" onclick="setPreset('3m')">Past 3 Months</button>
+          <button class="chip" data-preset="custom" onclick="setPreset('custom')">Custom</button>
+        </div>
+      </div>
+
+      <div class="field" id="customFromWrap" style="display: none;">
+        <label>From</label>
+        <input type="date" id="fromDate" />
+      </div>
+      <div class="field" id="customToWrap" style="display: none;">
+        <label>To</label>
+        <input type="date" id="toDate" />
+      </div>
+      <div class="field" id="customApplyWrap" style="display: none;">
+        <button class="btn" onclick="onFilterChange()">Apply</button>
+      </div>
+
+      <div class="field">
+        <label>Call Type</label>
+        <select id="typeSelect" onchange="onFilterChange()">
+          <option value="all">All Types</option>
+          <option value="incoming">Incoming</option>
+          <option value="outgoing">Outgoing</option>
+          <option value="missed">Missed</option>
+        </select>
+      </div>
+
+      <div class="field" style="flex: 1; min-width: 180px;">
+        <label>Search</label>
+        <input type="text" id="searchInput" placeholder="Phone number or name..." oninput="debouncedSearch()" />
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Total Calls</div><div class="val" id="kpiTotal">-</div></div>
+      <div class="kpi green"><div class="lbl">Incoming</div><div class="val" id="kpiIn">-</div></div>
+      <div class="kpi blue"><div class="lbl">Outgoing</div><div class="val" id="kpiOut">-</div></div>
+      <div class="kpi red"><div class="lbl">Missed</div><div class="val" id="kpiMissed">-</div></div>
+      <div class="kpi"><div class="lbl">Talk Time</div><div class="val" id="kpiDuration">-</div></div>
+      <div class="kpi"><div class="lbl">Avg / Call</div><div class="val" id="kpiAvg">-</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <strong style="font-size: 15px;">Call Logs</strong>
+        <span id="logsCountLabel" style="font-size: 12px; color: var(--muted);">Loading...</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Employee</th>
+              <th>Phone Number</th>
+              <th>Type</th>
+              <th>Duration</th>
+              <th>Date & Time</th>
+              <th>Recording</th>
+            </tr>
+          </thead>
+          <tbody id="logsBody">
+            <tr><td colspan="6" style="text-align:center; color: var(--muted); padding: 28px;">Loading call logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button id="prevBtn" onclick="changePage(-1)" disabled>← Previous</button>
+        <span id="pageLabel">Page 1</span>
+        <button id="nextBtn" onclick="changePage(1)" disabled>Next →</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const HAS_TEAM = {{ has_team|yesno:"true,false" }};
+    const CURRENT_USER_ID = "{{ current_user_id }}";
+    let scope = HAS_TEAM ? "team" : "me";
+    let preset = "today";
+    let page = 1;
+    let totalPages = 1;
+    let searchTimer = null;
+
+    function fmtYMD(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function fmtDuration(sec) {
+      sec = Number(sec || 0);
+      if (sec <= 0) return "0s";
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) return `${h}h ${m}m`;
+      if (m > 0) return `${m}m ${s}s`;
+      return `${s}s`;
+    }
+
+    function getDateRange() {
+      const now = new Date();
+      const todayStr = fmtYMD(now);
+      if (preset === "today") return { start: todayStr, end: todayStr };
+      if (preset === "yesterday") {
+        const y = new Date(now);
+        y.setDate(y.getDate() - 1);
+        const s = fmtYMD(y);
+        return { start: s, end: s };
+      }
+      if (preset === "1w") {
+        const d = new Date(now);
+        d.setDate(d.getDate() - 6);
+        return { start: fmtYMD(d), end: todayStr };
+      }
+      if (preset === "1m") {
+        const d = new Date(now);
+        d.setMonth(d.getMonth() - 1);
+        return { start: fmtYMD(d), end: todayStr };
+      }
+      if (preset === "3m") {
+        const d = new Date(now);
+        d.setMonth(d.getMonth() - 3);
+        return { start: fmtYMD(d), end: todayStr };
+      }
+      const f = document.getElementById("fromDate").value || todayStr;
+      const t = document.getElementById("toDate").value || todayStr;
+      return { start: f, end: t };
+    }
+
+    function setScope(next) {
+      scope = next;
+      document.querySelectorAll("#scopeChips .chip").forEach(c => {
+        c.classList.toggle("active", c.dataset.scope === next);
+      });
+      const empField = document.getElementById("employeeField");
+      if (empField) empField.style.display = next === "team" ? "flex" : "none";
+      onFilterChange();
+    }
+
+    function setPreset(next) {
+      preset = next;
+      document.querySelectorAll("#dateChips .chip").forEach(c => {
+        c.classList.toggle("active", c.dataset.preset === next);
+      });
+      const showCustom = next === "custom";
+      document.getElementById("customFromWrap").style.display = showCustom ? "flex" : "none";
+      document.getElementById("customToWrap").style.display = showCustom ? "flex" : "none";
+      document.getElementById("customApplyWrap").style.display = showCustom ? "flex" : "none";
+      if (!showCustom) onFilterChange();
+    }
+
+    function debouncedSearch() {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(onFilterChange, 350);
+    }
+
+    function onFilterChange() {
+      page = 1;
+      loadAll();
+    }
+
+    function changePage(delta) {
+      const next = page + delta;
+      if (next < 1 || next > totalPages) return;
+      page = next;
+      loadLogs();
+    }
+
+    async function loadUsers() {
+      if (!HAS_TEAM) return;
+      try {
+        const res = await fetch("/api/admin/users/?page_size=200", { credentials: "same-origin" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = data.results || data || [];
+        const sel = document.getElementById("employeeSelect");
+        list.forEach(u => {
+          if (String(u.id) === CURRENT_USER_ID) return;
+          const opt = document.createElement("option");
+          opt.value = u.id;
+          opt.textContent = u.username;
+          sel.appendChild(opt);
+        });
+      } catch (e) {}
+    }
+
+    async function loadStats() {
+      const range = getDateRange();
+      const params = new URLSearchParams({ start_date: range.start, end_date: range.end });
+      const empSel = document.getElementById("employeeSelect");
+      let endpoint = "/api/admin/stats/";
+      if (scope === "me") {
+        endpoint = `/api/admin/stats/${CURRENT_USER_ID}/`;
+      } else {
+        params.set("exclude_self", "1");
+        if (empSel && empSel.value !== "all") {
+          endpoint = `/api/admin/stats/${empSel.value}/`;
+        }
+      }
+      const res = await fetch(`${endpoint}?${params.toString()}`, { credentials: "same-origin" });
+      if (!res.ok) return;
+      const d = await res.json();
+      const total = Number(d.total_calls || 0);
+      const dur = Number(d.total_duration || 0);
+      document.getElementById("kpiTotal").textContent = total;
+      document.getElementById("kpiIn").textContent = d.calls_by_type?.incoming || 0;
+      document.getElementById("kpiOut").textContent = d.calls_by_type?.outgoing || 0;
+      document.getElementById("kpiMissed").textContent = d.calls_by_type?.missed || 0;
+      document.getElementById("kpiDuration").textContent = fmtDuration(dur);
+      document.getElementById("kpiAvg").textContent = total > 0 ? fmtDuration(Math.round(dur / total)) : "0s";
+    }
+
+    async function loadLogs() {
+      const range = getDateRange();
+      const params = new URLSearchParams({
+        page: String(page),
+        page_size: "25",
+        start_date: range.start,
+        end_date: range.end,
+      });
+      const empSel = document.getElementById("employeeSelect");
+      if (scope === "me") {
+        params.set("user_id", CURRENT_USER_ID);
+      } else {
+        params.set("exclude_self", "1");
+        if (empSel && empSel.value !== "all") params.set("user_id", empSel.value);
+      }
+      const ctype = document.getElementById("typeSelect").value;
+      if (ctype !== "all") params.set("call_type", ctype);
+      const q = document.getElementById("searchInput").value.trim();
+      if (q) params.set("search", q);
+
+      const res = await fetch(`/api/admin/call-logs/?${params.toString()}`, { credentials: "same-origin" });
+      const body = document.getElementById("logsBody");
+      if (!res.ok) {
+        body.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#f87171;padding:24px;">Failed to load call logs (${res.status}).</td></tr>`;
+        return;
+      }
+      const data = await res.json();
+      const rows = data.results || [];
+      const count = Number(data.count || rows.length);
+      totalPages = Math.max(1, Math.ceil(count / 25));
+      document.getElementById("logsCountLabel").textContent = `${count} calls found`;
+      document.getElementById("pageLabel").textContent = `Page ${page} of ${totalPages}`;
+      document.getElementById("prevBtn").disabled = page <= 1;
+      document.getElementById("nextBtn").disabled = !data.next;
+
+      if (rows.length === 0) {
+        body.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:28px;">No call logs found for this filter.</td></tr>`;
+        return;
+      }
+
+      body.innerHTML = rows.map(r => {
+        const dt = r.timestamp ? new Date(r.timestamp).toLocaleString() : "-";
+        const recHtml = r.audio_url
+          ? `<audio controls preload="none" src="/api/call-logs/${r.id}/audio/"></audio>`
+          : `<span style="color:var(--muted);font-size:12px;">No audio</span>`;
+        return `
+          <tr>
+            <td><strong>${r.username || "-"}</strong></td>
+            <td>${r.phone_number || "-"}</td>
+            <td><span class="badge ${r.call_type}">${r.call_type}</span></td>
+            <td>${fmtDuration(r.duration)}</td>
+            <td>${dt}</td>
+            <td>${recHtml}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function loadAll() {
+      loadStats();
+      loadLogs();
+    }
+
+    (function init() {
+      const today = fmtYMD(new Date());
+      document.getElementById("fromDate").value = today;
+      document.getElementById("toDate").value = today;
+      loadUsers().then(loadAll);
+    })();
+  </script>
+</body>
+</html>

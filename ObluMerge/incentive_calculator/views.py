@@ -1156,16 +1156,32 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
 
         # --- 2. DATE AND CALENDAR SETUP ---
         selected_month_picker = self.request.GET.get("month_picker")
+        start_date_param = (self.request.GET.get("start_date") or "").strip()
+        end_date_param = (self.request.GET.get("end_date") or "").strip()
         today_date = date.today()
 
-        if selected_month_picker:
-            reporting_year, reporting_month = map(int, selected_month_picker.split("-"))
-        else:
-            reporting_year, reporting_month = today_date.year, today_date.month
+        custom_range_ok = False
+        if start_date_param and end_date_param:
+            try:
+                parsed_start = datetime.strptime(start_date_param, "%Y-%m-%d").date()
+                parsed_end = datetime.strptime(end_date_param, "%Y-%m-%d").date()
+                if parsed_start <= parsed_end:
+                    reporting_month_start = parsed_start
+                    reporting_month_end = parsed_end
+                    reporting_year, reporting_month = parsed_start.year, parsed_start.month
+                    custom_range_ok = True
+            except ValueError:
+                pass
 
-        reporting_month_start = date(reporting_year, reporting_month, 1)
-        _, last_day_of_month = monthrange(reporting_year, reporting_month)
-        reporting_month_end = date(reporting_year, reporting_month, last_day_of_month)
+        if not custom_range_ok:
+            if selected_month_picker:
+                reporting_year, reporting_month = map(int, selected_month_picker.split("-"))
+            else:
+                reporting_year, reporting_month = today_date.year, today_date.month
+
+            reporting_month_start = date(reporting_year, reporting_month, 1)
+            _, last_day_of_month = monthrange(reporting_year, reporting_month)
+            reporting_month_end = date(reporting_year, reporting_month, last_day_of_month)
 
         # --- 3. INITIALIZE CONTEXT DEFAULTS ---
         context.update({

@@ -31,6 +31,23 @@ import { useNotifications } from "@/contexts/NotificationContext";
 import { FollowUpNotificationItem } from "@/services/followUpNotificationService";
 import { triggerLightHaptic, triggerSelectionHaptic } from "@/utils/haptics";
 
+const APP_UPDATE_DATE = "2026-12-17";
+
+function formatUpdateDateLabel(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const release = new Date(y, (m || 1) - 1, d || 1);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((today.getTime() - release.getTime()) / 86400000);
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return release.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 const NotificationMascot: React.FC<{ isDark: boolean }> = ({ isDark }) => {
@@ -732,6 +749,68 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.listContent}
           >
+            {activeFilter === "all" && (
+              <View
+                style={[
+                  styles.notifCard,
+                  {
+                    backgroundColor: isDark ? "#121B18" : "#F0FDF9",
+                    borderColor: isDark ? "rgba(16, 185, 129, 0.30)" : "rgba(0, 168, 121, 0.25)",
+                    marginBottom: 4,
+                  },
+                ]}
+              >
+                <View style={styles.notifTopRow}>
+                  <View
+                    style={[
+                      styles.cleanPill,
+                      {
+                        backgroundColor: isDark ? "rgba(16, 185, 129, 0.16)" : "#DDF4EA",
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="sparkles"
+                      size={11}
+                      color={isDark ? "#10B981" : "#00A879"}
+                    />
+                    <Text
+                      style={[
+                        styles.cleanPillText,
+                        { color: isDark ? "#10B981" : "#00A879" },
+                      ]}
+                    >
+                      App Update
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.itemDate,
+                      { color: isDark ? "#94A3B8" : "#5E6964" },
+                    ]}
+                  >
+                    {formatUpdateDateLabel(APP_UPDATE_DATE)}
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    styles.customerTitle,
+                    { color: isDark ? "#F8FAFC" : "#101513" },
+                  ]}
+                >
+                  Call App Optimization & Sync Upgrade
+                </Text>
+                <Text
+                  style={[
+                    styles.messageSnippet,
+                    { color: isDark ? "#CBD5E1" : "#475569", marginBottom: 0 },
+                  ]}
+                >
+                  Hey! We've rolled out a major call-tracking optimization — faster call list loading, smoother pagination for large call histories, and more reliable background recording & sync.
+                </Text>
+              </View>
+            )}
+
             {filteredNotifications.length === 0 ? (
               <View style={styles.emptyState}>
                 <NotificationMascot isDark={isDark} />

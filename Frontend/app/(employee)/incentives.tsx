@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
   Pressable,
@@ -234,9 +235,28 @@ export default function IncentivesScreen() {
   const { t, isDark } = useEmployeeTheme();
   const { colors } = useTheme();
   const { user, permissionProfile } = useAuth();
+  const fmtYMD = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
   const [reportMonth, setReportMonth] = useState(() => new Date());
+  const [rangePreset, setRangePreset] = useState<"this_month" | "last_month" | "this_quarter" | "full_fy" | "custom" | "month">("this_month");
+  const [startDate, setStartDate] = useState(() => {
+    const now = new Date();
+    return fmtYMD(new Date(now.getFullYear(), now.getMonth(), 1));
+  });
+  const [endDate, setEndDate] = useState(() => {
+    const now = new Date();
+    return fmtYMD(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+  });
+  const [draftStart, setDraftStart] = useState(startDate);
+  const [draftEnd, setDraftEnd] = useState(endDate);
+  const [rangeError, setRangeError] = useState("");
+
   const monthKey = `${reportMonth.getFullYear()}-${String(reportMonth.getMonth() + 1).padStart(2, "0")}`;
-  const monthLabel = reportMonth.toLocaleString("default", { month: "long", year: "numeric" });
+  const monthLabel =
+    rangePreset === "this_month" || rangePreset === "last_month" || rangePreset === "month"
+      ? reportMonth.toLocaleString("default", { month: "long", year: "numeric" })
+      : `${startDate} → ${endDate}`;
 
   const [rows, setRows] = useState<IncentiveRow[]>([]);
   const [products, setProducts] = useState<ProductTotal[]>([]);
@@ -271,6 +291,8 @@ export default function IncentivesScreen() {
       const res = await api.get("/customers/workspace/my-incentives/", {
         params: {
           month_picker: monthKey,
+          start_date: startDate,
+          end_date: endDate,
           ...(selectedSalesperson ? { salesperson: selectedSalesperson } : {}),
         },
       });
@@ -299,16 +321,72 @@ export default function IncentivesScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [monthKey, selectedSalesperson]);
+  }, [monthKey, startDate, endDate, selectedSalesperson]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const applyPreset = (preset: "this_month" | "last_month" | "this_quarter" | "full_fy" | "custom") => {
+    triggerSelectionHaptic();
+    setRangeError("");
+    setRangePreset(preset);
+    const now = new Date();
+    if (preset === "this_month") {
+      const s = new Date(now.getFullYear(), now.getMonth(), 1);
+      const e = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      setReportMonth(s);
+      setStartDate(fmtYMD(s));
+      setEndDate(fmtYMD(e));
+    } else if (preset === "last_month") {
+      const s = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const e = new Date(now.getFullYear(), now.getMonth(), 0);
+      setReportMonth(s);
+      setStartDate(fmtYMD(s));
+      setEndDate(fmtYMD(e));
+    } else if (preset === "this_quarter") {
+      const qStartMonth = Math.floor(now.getMonth() / 3) * 3;
+      const s = new Date(now.getFullYear(), qStartMonth, 1);
+      const e = new Date(now.getFullYear(), qStartMonth + 3, 0);
+      setStartDate(fmtYMD(s));
+      setEndDate(fmtYMD(e));
+    } else if (preset === "full_fy") {
+      const fyStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+      const s = new Date(fyStartYear, 3, 1);
+      const e = new Date(fyStartYear + 1, 2, 31);
+      setStartDate(fmtYMD(s));
+      setEndDate(fmtYMD(e));
+    } else if (preset === "custom") {
+      setDraftStart(startDate);
+      setDraftEnd(endDate);
+    }
+  };
+
+  const applyCustomRange = () => {
+    const s = draftStart.trim();
+    const e = draftEnd.trim();
+    const re = /^\d{4}-\d{2}-\d{2}$/;
+    if (!re.test(s) || !re.test(e) || isNaN(Date.parse(s)) || isNaN(Date.parse(e))) {
+      setRangeError("Use valid YYYY-MM-DD dates.");
+      return;
+    }
+    if (s > e) {
+      setRangeError("From date cannot be after To date.");
+      return;
+    }
+    setRangeError("");
+    setStartDate(s);
+    setEndDate(e);
+  };
+
   const changeMonth = (delta: number) => {
+    setRangePreset("month");
+    setRangeError("");
     setReportMonth((prev) => {
-      const next = new Date(prev);
-      next.setMonth(next.getMonth() + delta);
+      const next = new Date(prev.getFullYear(), prev.getMonth() + delta, 1);
+      const end = new Date(next.getFullYear(), next.getMonth() + 1, 0);
+      setStartDate(fmtYMD(next));
+      setEndDate(fmtYMD(end));
       return next;
     });
   };
@@ -390,6 +468,125 @@ export default function IncentivesScreen() {
           <Ionicons name="chevron-forward" size={20} color={foreground} />
         </TouchableOpacity>
       </View>
+
+      {/* Quick Range & Custom Date Filter (matches web ASM Incentive Dashboard) */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+      >
+        {(
+          [
+            { id: "this_month", label: "This Month" },
+            { id: "last_month", label: "Last Month" },
+            { id: "this_quarter", label: "This Quarter" },
+            { id: "full_fy", label: "Full FY" },
+            { id: "custom", label: "Custom" },
+          ] as const
+        ).map((item) => {
+          const active = rangePreset === item.id;
+          return (
+            <TouchableOpacity
+              key={item.id}
+              onPress={() => applyPreset(item.id)}
+              activeOpacity={0.75}
+              style={{
+                paddingHorizontal: 13,
+                paddingVertical: 7,
+                borderRadius: 999,
+                borderWidth: 1,
+                backgroundColor: active ? "#159A7C" : t.surface,
+                borderColor: active ? "#159A7C" : t.border,
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: Typography.semiBold,
+                  fontSize: 12,
+                  color: active ? "#FFFFFF" : muted,
+                }}
+              >
+                {item.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      {rangePreset === "custom" && (
+        <View style={[{ padding: 12, borderRadius: 14, borderWidth: 1, gap: 10 }, card]}>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={{ fontFamily: Typography.medium, fontSize: 11, color: muted }}>
+                FROM (YYYY-MM-DD)
+              </Text>
+              <TextInput
+                value={draftStart}
+                onChangeText={setDraftStart}
+                placeholder="2026-12-01"
+                placeholderTextColor={muted}
+                style={{
+                  height: 38,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: t.border,
+                  backgroundColor: isDark ? "#0A100E" : "#F9FAFB",
+                  color: foreground,
+                  paddingHorizontal: 10,
+                  fontFamily: Typography.medium,
+                  fontSize: 13,
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={{ fontFamily: Typography.medium, fontSize: 11, color: muted }}>
+                TO (YYYY-MM-DD)
+              </Text>
+              <TextInput
+                value={draftEnd}
+                onChangeText={setDraftEnd}
+                placeholder="2026-12-31"
+                placeholderTextColor={muted}
+                style={{
+                  height: 38,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: t.border,
+                  backgroundColor: isDark ? "#0A100E" : "#F9FAFB",
+                  color: foreground,
+                  paddingHorizontal: 10,
+                  fontFamily: Typography.medium,
+                  fontSize: 13,
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+          </View>
+          {!!rangeError && (
+            <Text style={{ fontFamily: Typography.medium, fontSize: 12, color: "#EF4444" }}>
+              {rangeError}
+            </Text>
+          )}
+          <TouchableOpacity
+            onPress={applyCustomRange}
+            activeOpacity={0.8}
+            style={{
+              height: 40,
+              borderRadius: 10,
+              backgroundColor: "#159A7C",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ fontFamily: Typography.bold, fontSize: 13, color: "#FFFFFF" }}>
+              Generate Report
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {error ? (
         <TouchableOpacity onPress={() => { setLoading(true); void load(); }} style={[styles.notice, { backgroundColor: isDark ? "#33251A" : "#FFF4E5" }]}>

@@ -192,6 +192,8 @@ export default function CustomerToolScreen() {
   const [customerSalesperson, setCustomerSalesperson] = useState("All Salespeople");
 
   const [serverSalespeople, setServerSalespeople] = useState<string[]>([]);
+  const [selectedMonthlySp, setSelectedMonthlySp] = useState<string>("");
+  const [monthlySpOpen, setMonthlySpOpen] = useState(false);
   const [customerStatus, setCustomerStatus] = useState("All Statuses");
   const [customerBalance, setCustomerBalance] = useState("All Balances");
   const [filterMenu, setFilterMenu] = useState<CustomerFilterMenu>(null);
@@ -313,7 +315,10 @@ export default function CustomerToolScreen() {
         result = await api.get(`/customers/workspace/${tool}/`, { params });
       } else {
         const reportParams = tool === "monthly-sales"
-          ? { month: monthKey }
+          ? {
+            month: monthKey,
+            ...(selectedMonthlySp ? { salesperson: selectedMonthlySp } : {}),
+          }
           : tool === "voucher-approvals"
             ? { month: voucherMonthFilterEnabled ? monthKey : "all" }
             : isMonthlyReport
@@ -459,7 +464,7 @@ export default function CustomerToolScreen() {
       setLoadingMore(false);
       setRefreshing(false);
     }
-  }, [canOpen, customerSalesperson, csMissingCat, csScore, debouncedCustomerSearch, isMonthlyReport, monthKey, selectedRsm, selectedIncentiveSp, tool, voucherMonthFilterEnabled]);
+  }, [canOpen, customerSalesperson, csMissingCat, csScore, debouncedCustomerSearch, isMonthlyReport, monthKey, selectedRsm, selectedIncentiveSp, selectedMonthlySp, tool, voucherMonthFilterEnabled]);
 
   useEffect(() => {
     crossSellingRequestSequence.current += 1;
@@ -3944,6 +3949,67 @@ export default function CustomerToolScreen() {
                 <Text style={styles.resetFilters}>Reset filters</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        )}
+
+        {/* ── TOOL: MONTHLY SALES SALESPERSON FILTER ── */}
+        {tool === "monthly-sales" && availableSalespersons.length > 0 && (
+          <View style={[card, { borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 4 }]}>
+            <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: muted, marginBottom: 6, letterSpacing: 0.5 }}>
+              SELECT SALESPERSON
+            </Text>
+            <TouchableOpacity
+              onPress={() => setMonthlySpOpen(!monthlySpOpen)}
+              style={{
+                minHeight: 40,
+                borderWidth: 1,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                borderColor: t.border,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                backgroundColor: isDark ? "#0A100E" : "#F9FAFB",
+              }}
+            >
+              <Text style={{ fontFamily: Typography.medium, fontSize: 13, color: foreground }}>
+                {selectedMonthlySp
+                  ? availableSalespersons.find((s) => String(s.id) === selectedMonthlySp)?.name || "All Salespersons"
+                  : "All Salespersons"}
+              </Text>
+              <Ionicons name={monthlySpOpen ? "chevron-up" : "chevron-down"} size={16} color={muted} />
+            </TouchableOpacity>
+            {monthlySpOpen && (
+              <View style={{ marginTop: 6, borderWidth: 1, borderColor: t.border, borderRadius: 10, overflow: "hidden" }}>
+                <ScrollView nestedScrollEnabled style={{ maxHeight: 200 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSelectedMonthlySp("");
+                      setMonthlySpOpen(false);
+                    }}
+                    style={{ paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.border }}
+                  >
+                    <Text style={{ fontFamily: !selectedMonthlySp ? Typography.bold : Typography.regular, fontSize: 13, color: foreground }}>
+                      All Salespersons
+                    </Text>
+                  </TouchableOpacity>
+                  {availableSalespersons.map((sp) => (
+                    <TouchableOpacity
+                      key={sp.id}
+                      onPress={() => {
+                        setSelectedMonthlySp(String(sp.id));
+                        setMonthlySpOpen(false);
+                      }}
+                      style={{ paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.border }}
+                    >
+                      <Text style={{ fontFamily: selectedMonthlySp === String(sp.id) ? Typography.bold : Typography.regular, fontSize: 13, color: foreground }}>
+                        {sp.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
           </View>
         )}
 

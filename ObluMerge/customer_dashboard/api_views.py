@@ -1424,11 +1424,23 @@ class CustomerWorkspaceToolsView(APIView):
             except (ValueError, TypeError):
                 return Response({"error": "month must use YYYY-MM format"}, status=400)
             permitted_statuses = _payment_scope(request.user, "customer.view", "customer.view_all", "payment.view")
-            status_qs = permitted_statuses.filter(
+            base_qs = permitted_statuses.filter(
                 voucher_type__iexact="TAX INVOICE", voucher_date__range=(start, end)
-            ).select_related("customer", "voucher").order_by("voucher_date", "customer__name")
-            selected_salesperson = request.query_params.get("salesperson")
-            if selected_salesperson:
+            ).select_related("customer", "voucher", "sold_by").order_by("voucher_date", "customer__name")
+            sp_rows = (
+                permitted_statuses.filter(sold_by__isnull=False)
+                .values("sold_by_id", "sold_by__name")
+                .distinct()
+                .order_by("sold_by__name")
+            )
+            salespersons = [
+                {"id": row["sold_by_id"], "name": row["sold_by__name"]}
+                for row in sp_rows
+                if row.get("sold_by_id") and row.get("sold_by__name")
+            ]
+            selected_salesperson = (request.query_params.get("salesperson") or "").strip()
+            status_qs = base_qs
+            if selected_salesperson and selected_salesperson.lower() != "all":
                 status_qs = status_qs.filter(sold_by_id=selected_salesperson)
 
             from tally_voucher.models import VoucherStockItem
@@ -1458,7 +1470,12 @@ class CustomerWorkspaceToolsView(APIView):
                     "amount": str(line.amount or 0),
                     "status": "paid" if vs.is_fully_paid or (vs.unpaid_amount or 0) == 0 else "pending",
                 })
-            return Response({"rows": rows, "total": str(total), "month": start.strftime("%Y-%m")})
+            return Response({
+                "rows": rows,
+                "total": str(total),
+                "month": start.strftime("%Y-%m"),
+                "salespersons": salespersons,
+            })
 
         if tool == "cross-selling":
             if not _has_customer_permission(request.user, "customer.view"):
@@ -1623,7 +1640,15 @@ class CustomerWorkspaceToolsView(APIView):
                 from incentive_calculator.views import ASMIncentiveCalculatorPaidOnlyView
 
                 requested_sp = request.query_params.get("salesperson")
-                context = website_context(ASMIncentiveCalculatorPaidOnlyView, **({"salesperson": requested_sp} if requested_sp else {}))
+                start_date = (request.query_params.get("start_date") or "").strip()
+                end_date = (request.query_params.get("end_date") or "").strip()
+                extra_query = {}
+                if requested_sp:
+                    extra_query["salesperson"] = requested_sp
+                if start_date and end_date:
+                    extra_query["start_date"] = start_date
+                    extra_query["end_date"] = end_date
+                context = website_context(ASMIncentiveCalculatorPaidOnlyView, **extra_query)
                 rows = [{
                     "id": f"{row.get('voucher_id')}-{index}",
                     "date": row["date"].isoformat() if hasattr(row.get("date"), "isoformat") else str(row.get("date", "")),
