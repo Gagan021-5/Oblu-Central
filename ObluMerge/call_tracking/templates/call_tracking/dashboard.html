@@ -3,26 +3,47 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Call Tracking & Analytics — Oblu Tools</title>
+  <title>Calls & Tracking — Oblu Tools</title>
   <style>
     :root {
-      --bg: #0b0f17;
-      --surface: #121826;
-      --surface-2: #192235;
-      --border: rgba(255, 255, 255, 0.08);
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --primary: #10b981;
-      --primary-soft: rgba(16, 185, 129, 0.14);
-      --blue: #3b82f6;
+      --bg: #f4f7f5;
+      --surface: #ffffff;
+      --surface-2: #eef5f1;
+      --border: #dce6e1;
+      --text: #101513;
+      --muted: #5e6b65;
+      --primary: #00a879;
+      --primary-hover: #008f67;
+      --primary-soft: #dff5ec;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
       --danger: #ef4444;
+      --danger-soft: #fef2f2;
+      --shadow: 0 4px 14px rgba(16, 21, 19, 0.05);
+    }
+    html[data-theme="dark"] {
+      --bg: #0b1210;
+      --surface: #111b18;
+      --surface-2: #172621;
+      --border: #233830;
+      --text: #f2f8f5;
+      --muted: #8fa69d;
+      --primary: #10b981;
+      --primary-hover: #059669;
+      --primary-soft: rgba(16, 185, 129, 0.14);
+      --blue: #60a5fa;
+      --blue-soft: rgba(59, 130, 246, 0.14);
+      --danger: #f87171;
+      --danger-soft: rgba(239, 68, 68, 0.14);
+      --shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       min-height: 100vh;
+      transition: background .2s ease, color .2s ease;
     }
     header {
       background: var(--surface);
@@ -33,39 +54,106 @@
       justify-content: space-between;
       gap: 16px;
       flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 20;
     }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .brand a {
-      color: var(--muted);
+    .back-btn {
+      color: var(--text);
+      background: var(--surface-2);
       text-decoration: none;
       font-size: 13px;
-      padding: 6px 12px;
+      font-weight: 600;
+      padding: 7px 13px;
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 10px;
+      transition: all .15s ease;
     }
-    .brand a:hover { color: var(--text); border-color: var(--primary); }
-    .brand h1 { font-size: 18px; font-weight: 700; }
-    .container { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
-    .controls {
+    .back-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .eyebrow {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.9px;
+      text-transform: uppercase;
+      color: var(--primary);
+    }
+    .brand h1 { font-size: 18px; font-weight: 800; letter-spacing: -0.3px; }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    .theme-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-btn:hover { border-color: var(--primary); }
+    .user-pill {
+      background: var(--primary-soft);
+      color: var(--primary);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .container { max-width: 1340px; margin: 0 auto; padding: 20px 24px 56px; }
+
+    /* Segmented Tabs (Call Timeline vs Analytics & Reports) */
+    .seg-bar {
+      display: inline-flex;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 14px;
+      padding: 4px;
+      gap: 4px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 9px 18px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all .15s ease;
+    }
+    .seg-btn.active { background: var(--primary); color: #fff; }
+
+    /* Controls Card */
+    .controls {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
       padding: 16px;
       display: flex;
       flex-wrap: wrap;
       gap: 12px;
       align-items: flex-end;
-      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
     }
     .field { display: flex; flex-direction: column; gap: 5px; }
-    .field label { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+    .field label {
+      font-size: 10.5px;
+      color: var(--muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
     select, input[type="text"], input[type="date"] {
       background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 11px;
+      border-radius: 10px;
+      padding: 8px 12px;
       font-size: 13px;
+      font-weight: 500;
       outline: none;
     }
     select:focus, input:focus { border-color: var(--primary); }
@@ -75,43 +163,59 @@
       color: var(--muted);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 7px 13px;
+      padding: 7px 14px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      transition: all .15s ease;
     }
+    .chip:hover { border-color: var(--primary); color: var(--text); }
     .chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .btn {
       background: var(--primary);
       color: #fff;
       border: none;
-      border-radius: 8px;
+      border-radius: 10px;
       padding: 9px 16px;
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
     }
+    .btn:hover { background: var(--primary-hover); }
+
+    /* KPI Grid */
     .kpis {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
       gap: 12px;
       margin-bottom: 18px;
     }
     .kpi {
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px 16px;
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 15px 16px;
+      box-shadow: var(--shadow);
+      cursor: pointer;
+      transition: transform .12s ease, border-color .15s ease, background .15s ease;
     }
-    .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 600; }
-    .kpi .val { font-size: 24px; font-weight: 800; margin-top: 6px; }
+    .kpi:hover { transform: translateY(-1px); border-color: var(--primary); }
+    .kpi.selected-total { border-color: var(--primary); background: var(--primary-soft); }
+    .kpi.selected-incoming { border-color: var(--primary); background: var(--primary-soft); }
+    .kpi.selected-outgoing { border-color: var(--blue); background: var(--blue-soft); }
+    .kpi.selected-missed { border-color: var(--danger); background: var(--danger-soft); }
+    .kpi .lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; }
+    .kpi .val { font-size: 25px; font-weight: 800; margin-top: 6px; letter-spacing: -0.4px; }
     .kpi.green .val { color: var(--primary); }
     .kpi.blue .val { color: var(--blue); }
     .kpi.red .val { color: var(--danger); }
+
+    /* Cards & Table */
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 14px;
+      border-radius: 18px;
+      box-shadow: var(--shadow);
       overflow: hidden;
     }
     .card-head {
@@ -123,24 +227,46 @@
       flex-wrap: wrap;
       gap: 8px;
     }
+    .card-title { font-size: 15px; font-weight: 800; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; background: var(--surface-2); }
-    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid var(--border); }
+    th {
+      font-size: 10.5px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      background: var(--surface-2);
+      font-weight: 700;
+    }
+    tr:hover td { background: var(--surface-2); }
+    .emp-cell { display: flex; align-items: center; gap: 9px; }
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
     .badge {
       display: inline-block;
-      padding: 3px 9px;
+      padding: 4px 10px;
       border-radius: 999px;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 700;
       text-transform: capitalize;
     }
     .badge.incoming { background: var(--primary-soft); color: var(--primary); }
-    .badge.outgoing { background: rgba(59, 130, 246, 0.16); color: #60a5fa; }
-    .badge.missed { background: rgba(239, 68, 68, 0.16); color: #f87171; }
-    audio { height: 32px; max-width: 240px; }
+    .badge.outgoing { background: var(--blue-soft); color: var(--blue); }
+    .badge.missed { background: var(--danger-soft); color: var(--danger); }
+    audio { height: 32px; max-width: 240px; border-radius: 999px; }
     .pager {
-      padding: 12px 18px;
+      padding: 13px 18px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -151,12 +277,48 @@
       background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 6px 14px;
-      border-radius: 8px;
+      padding: 7px 14px;
+      border-radius: 10px;
+      font-weight: 600;
       cursor: pointer;
     }
+    .pager button:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
     .pager button:disabled { opacity: 0.4; cursor: not-allowed; }
-    @media (max-width: 760px) {
+
+    /* Analytics Grid */
+    .analytics-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 16px;
+    }
+    .chart-box { padding: 18px; }
+    .chart-meta {
+      display: flex;
+      gap: 18px;
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .chart-meta strong { color: var(--text); }
+    .breakdown-item { margin-bottom: 14px; }
+    .breakdown-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    .bar-track { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; }
+    .top-num-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .top-num-row:last-child { border-bottom: none; }
+
+    @media (max-width: 900px) {
+      .analytics-grid { grid-template-columns: 1fr; }
       .table-wrap { overflow-x: auto; }
     }
   </style>
@@ -164,15 +326,24 @@
 <body>
   <header>
     <div class="brand">
-      <a href="/">← Oblu Tools</a>
-      <h1>Call Tracking & Analytics</h1>
+      <a class="back-btn" href="/">← Oblu Tools</a>
+      <div>
+        <div class="eyebrow">OBLU TELEPHONY SUITE</div>
+        <h1>Calls & Tracking</h1>
+      </div>
     </div>
-    <div style="font-size: 13px; color: var(--muted);">
-      Signed in as <strong style="color: var(--text);">{{ current_username }}</strong>
+    <div class="header-right">
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()">🌙 Dark</button>
+      <span class="user-pill">{{ current_username }}</span>
     </div>
   </header>
 
   <div class="container">
+    <div class="seg-bar">
+      <button class="seg-btn active" data-tab="timeline" onclick="switchTab('timeline')">Call Timeline</button>
+      <button class="seg-btn" data-tab="analytics" onclick="switchTab('analytics')">Analytics & Reports</button>
+    </div>
+
     <div class="controls">
       {% if has_team %}
       <div class="field">
@@ -214,34 +385,37 @@
         <button class="btn" onclick="onFilterChange()">Apply</button>
       </div>
 
-      <div class="field">
-        <label>Call Type</label>
-        <select id="typeSelect" onchange="onFilterChange()">
-          <option value="all">All Types</option>
-          <option value="incoming">Incoming</option>
-          <option value="outgoing">Outgoing</option>
-          <option value="missed">Missed</option>
-        </select>
-      </div>
-
-      <div class="field" style="flex: 1; min-width: 180px;">
+      <div class="field" style="flex: 1; min-width: 190px;">
         <label>Search</label>
-        <input type="text" id="searchInput" placeholder="Phone number or name..." oninput="debouncedSearch()" />
+        <input type="text" id="searchInput" placeholder="Search phone number or employee..." oninput="debouncedSearch()" />
       </div>
     </div>
 
     <div class="kpis">
-      <div class="kpi"><div class="lbl">Total Calls</div><div class="val" id="kpiTotal">-</div></div>
-      <div class="kpi green"><div class="lbl">Incoming</div><div class="val" id="kpiIn">-</div></div>
-      <div class="kpi blue"><div class="lbl">Outgoing</div><div class="val" id="kpiOut">-</div></div>
-      <div class="kpi red"><div class="lbl">Missed</div><div class="val" id="kpiMissed">-</div></div>
-      <div class="kpi"><div class="lbl">Talk Time</div><div class="val" id="kpiDuration">-</div></div>
-      <div class="kpi"><div class="lbl">Avg / Call</div><div class="val" id="kpiAvg">-</div></div>
+      <div class="kpi selected-total" id="cardTotal" onclick="setCallType('all')">
+        <div class="lbl">Total Calls</div><div class="val" id="kpiTotal">-</div>
+      </div>
+      <div class="kpi green" id="cardIn" onclick="setCallType('incoming')">
+        <div class="lbl">Incoming</div><div class="val" id="kpiIn">-</div>
+      </div>
+      <div class="kpi blue" id="cardOut" onclick="setCallType('outgoing')">
+        <div class="lbl">Outgoing</div><div class="val" id="kpiOut">-</div>
+      </div>
+      <div class="kpi red" id="cardMissed" onclick="setCallType('missed')">
+        <div class="lbl">Missed</div><div class="val" id="kpiMissed">-</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Talk Time</div><div class="val" id="kpiDuration">-</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Avg / Call</div><div class="val" id="kpiAvg">-</div>
+      </div>
     </div>
 
-    <div class="card">
+    <!-- VIEW 1: CALL TIMELINE -->
+    <div id="viewTimeline" class="card">
       <div class="card-head">
-        <strong style="font-size: 15px;">Call Logs</strong>
+        <strong class="card-title">Call Timeline</strong>
         <span id="logsCountLabel" style="font-size: 12px; color: var(--muted);">Loading...</span>
       </div>
       <div class="table-wrap">
@@ -267,16 +441,64 @@
         <button id="nextBtn" onclick="changePage(1)" disabled>Next →</button>
       </div>
     </div>
+
+    <!-- VIEW 2: ANALYTICS & REPORTS -->
+    <div id="viewAnalytics" style="display: none;">
+      <div class="analytics-grid">
+        <div class="card">
+          <div class="card-head">
+            <strong class="card-title">Daily Call Volume</strong>
+            <span id="chartRangePill" class="user-pill">Today</span>
+          </div>
+          <div class="chart-box">
+            <div id="chartSvgWrap" style="width: 100%; overflow-x: auto;"></div>
+            <div class="chart-meta">
+              <span>Peak: <strong id="chartPeak">-</strong></span>
+              <span>Daily Avg: <strong id="chartAvg">-</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 16px;">
+          <div class="card">
+            <div class="card-head">
+              <strong class="card-title">Call Breakdown</strong>
+              <span id="connectRatePill" class="user-pill">0% Connected</span>
+            </div>
+            <div class="chart-box" id="breakdownBox"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <strong class="card-title">Top Contacted Numbers</strong>
+            </div>
+            <div class="chart-box" id="topNumbersBox" style="padding-top: 8px; padding-bottom: 8px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
     const HAS_TEAM = {{ has_team|yesno:"true,false" }};
     const CURRENT_USER_ID = "{{ current_user_id }}";
+    let activeTab = "timeline";
     let scope = HAS_TEAM ? "team" : "me";
     let preset = "today";
+    let callType = "all";
     let page = 1;
     let totalPages = 1;
     let searchTimer = null;
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      localStorage.setItem("oblu_calls_theme", theme);
+      document.getElementById("themeBtn").textContent = theme === "dark" ? "☀️ Light" : "🌙 Dark";
+    }
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute("data-theme") || "light";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    }
 
     function fmtYMD(d) {
       const y = d.getFullYear();
@@ -296,41 +518,46 @@
       return `${s}s`;
     }
 
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      document.getElementById("viewTimeline").style.display = tab === "timeline" ? "block" : "none";
+      document.getElementById("viewAnalytics").style.display = tab === "analytics" ? "block" : "none";
+    }
+
     function getDateRange() {
       const now = new Date();
       const todayStr = fmtYMD(now);
-      if (preset === "today") return { start: todayStr, end: todayStr };
+      if (preset === "today") return { start: todayStr, end: todayStr, label: "Today" };
       if (preset === "yesterday") {
         const y = new Date(now);
         y.setDate(y.getDate() - 1);
         const s = fmtYMD(y);
-        return { start: s, end: s };
+        return { start: s, end: s, label: "Yesterday" };
       }
       if (preset === "1w") {
         const d = new Date(now);
         d.setDate(d.getDate() - 6);
-        return { start: fmtYMD(d), end: todayStr };
+        return { start: fmtYMD(d), end: todayStr, label: "Past 1 Week" };
       }
       if (preset === "1m") {
         const d = new Date(now);
         d.setMonth(d.getMonth() - 1);
-        return { start: fmtYMD(d), end: todayStr };
+        return { start: fmtYMD(d), end: todayStr, label: "Past 1 Month" };
       }
       if (preset === "3m") {
         const d = new Date(now);
         d.setMonth(d.getMonth() - 3);
-        return { start: fmtYMD(d), end: todayStr };
+        return { start: fmtYMD(d), end: todayStr, label: "Past 3 Months" };
       }
       const f = document.getElementById("fromDate").value || todayStr;
       const t = document.getElementById("toDate").value || todayStr;
-      return { start: f, end: t };
+      return { start: f, end: t, label: f === t ? f : `${f} → ${t}` };
     }
 
     function setScope(next) {
       scope = next;
-      document.querySelectorAll("#scopeChips .chip").forEach(c => {
-        c.classList.toggle("active", c.dataset.scope === next);
-      });
+      document.querySelectorAll("#scopeChips .chip").forEach(c => c.classList.toggle("active", c.dataset.scope === next));
       const empField = document.getElementById("employeeField");
       if (empField) empField.style.display = next === "team" ? "flex" : "none";
       onFilterChange();
@@ -338,14 +565,22 @@
 
     function setPreset(next) {
       preset = next;
-      document.querySelectorAll("#dateChips .chip").forEach(c => {
-        c.classList.toggle("active", c.dataset.preset === next);
-      });
+      document.querySelectorAll("#dateChips .chip").forEach(c => c.classList.toggle("active", c.dataset.preset === next));
       const showCustom = next === "custom";
       document.getElementById("customFromWrap").style.display = showCustom ? "flex" : "none";
       document.getElementById("customToWrap").style.display = showCustom ? "flex" : "none";
       document.getElementById("customApplyWrap").style.display = showCustom ? "flex" : "none";
       if (!showCustom) onFilterChange();
+    }
+
+    function setCallType(next) {
+      callType = (next !== "all" && callType === next) ? "all" : next;
+      document.getElementById("cardTotal").classList.toggle("selected-total", callType === "all");
+      document.getElementById("cardIn").classList.toggle("selected-incoming", callType === "incoming");
+      document.getElementById("cardOut").classList.toggle("selected-outgoing", callType === "outgoing");
+      document.getElementById("cardMissed").classList.toggle("selected-missed", callType === "missed");
+      page = 1;
+      loadLogs();
     }
 
     function debouncedSearch() {
@@ -383,6 +618,98 @@
       } catch (e) {}
     }
 
+    function renderAnalytics(d, range) {
+      document.getElementById("chartRangePill").textContent = range.label;
+      const total = Number(d.total_calls || 0);
+      const inc = Number(d.calls_by_type?.incoming || 0);
+      const out = Number(d.calls_by_type?.outgoing || 0);
+      const mis = Number(d.calls_by_type?.missed || 0);
+      const connPct = total > 0 ? Math.round(((inc + out) / total) * 100) : 0;
+      document.getElementById("connectRatePill").textContent = `${connPct}% Connected`;
+
+      const pct = n => (total > 0 ? Math.round((n / total) * 100) : 0);
+      document.getElementById("breakdownBox").innerHTML = [
+        { label: "Incoming", count: inc, p: pct(inc), color: "var(--primary)" },
+        { label: "Outgoing", count: out, p: pct(out), color: "var(--blue)" },
+        { label: "Missed", count: mis, p: pct(mis), color: "var(--danger)" },
+      ].map(b => `
+        <div class="breakdown-item">
+          <div class="breakdown-top">
+            <span>${b.label} <span style="color:var(--muted);font-weight:500;">(${b.p}%)</span></span>
+            <span>${b.count} calls</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${b.p}%;background:${b.color};"></div></div>
+        </div>
+      `).join("");
+
+      const topNums = d.top_numbers || [];
+      document.getElementById("topNumbersBox").innerHTML = topNums.length
+        ? topNums.map(t => `<div class="top-num-row"><span>${t.phone_number}</span><strong>${t.count} calls</strong></div>`).join("")
+        : `<div style="padding:14px 0;color:var(--muted);font-size:13px;">No calls in this range.</div>`;
+
+      const trendMap = {};
+      (d.daily_trend || []).forEach(item => { trendMap[item.date] = item.calls || 0; });
+      const startDt = new Date(`${range.start}T00:00:00`);
+      const endDt = new Date(`${range.end}T00:00:00`);
+      const diff = Math.round((endDt - startDt) / 86400000);
+      const pts = [];
+      if (!isNaN(diff) && diff >= 0 && diff <= 95) {
+        for (let i = 0; i <= diff; i++) {
+          const dt = new Date(startDt);
+          dt.setDate(dt.getDate() + i);
+          const k = fmtYMD(dt);
+          pts.push({ label: `${dt.getMonth() + 1}/${dt.getDate()}`, val: trendMap[k] || 0 });
+        }
+      } else {
+        (d.daily_trend || []).forEach(item => {
+          const p = (item.date || "").split("-");
+          pts.push({ label: p.length === 3 ? `${+p[1]}/${+p[2]}` : item.date, val: item.calls || 0 });
+        });
+      }
+      if (pts.length === 0) pts.push({ label: range.label, val: 0 });
+
+      const vals = pts.map(p => p.val);
+      const maxVal = Math.max(...vals, 1);
+      const sum = vals.reduce((a, b) => a + b, 0);
+      const peakIdx = vals.indexOf(Math.max(...vals));
+      document.getElementById("chartPeak").textContent = `${Math.max(...vals)} (${pts[peakIdx]?.label || "-"})`;
+      document.getElementById("chartAvg").textContent = (sum / pts.length).toFixed(1);
+
+      const W = Math.max(620, pts.length * 36);
+      const H = 210;
+      const padL = 36, padR = 18, padT = 18, padB = 30;
+      const cw = W - padL - padR, ch = H - padT - padB;
+      const coords = pts.map((p, i) => {
+        const x = pts.length === 1 ? padL + cw / 2 : padL + (i / (pts.length - 1)) * cw;
+        const y = padT + ch - (p.val / maxVal) * ch;
+        return { x, y, ...p };
+      });
+      const poly = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+      const area = `${coords[0].x.toFixed(1)},${padT + ch} ${poly} ${coords[coords.length - 1].x.toFixed(1)},${padT + ch}`;
+      const step = pts.length > 14 ? Math.ceil(pts.length / 10) : 1;
+
+      document.getElementById("chartSvgWrap").innerHTML = `
+        <svg width="100%" viewBox="0 0 ${W} ${H}" style="min-width:${Math.min(W, 620)}px;display:block;">
+          <defs>
+            <linearGradient id="obluArea" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#00a879" stop-opacity="0.32" />
+              <stop offset="100%" stop-color="#00a879" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          <line x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" stroke="var(--border)" />
+          <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="4 4" />
+          <text x="4" y="${padT + 4}" fill="var(--muted)" font-size="10">${maxVal}</text>
+          <text x="4" y="${padT + ch}" fill="var(--muted)" font-size="10">0</text>
+          <polygon points="${area}" fill="url(#obluArea)" />
+          <polyline fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${poly}" />
+          ${coords.map((c, idx) => `
+            <circle cx="${c.x}" cy="${c.y}" r="3.5" fill="var(--primary)"><title>${c.label}: ${c.val} calls</title></circle>
+            ${(idx % step === 0 || idx === coords.length - 1) ? `<text x="${c.x}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="10">${c.label}</text>` : ""}
+          `).join("")}
+        </svg>
+      `;
+    }
+
     async function loadStats() {
       const range = getDateRange();
       const params = new URLSearchParams({ start_date: range.start, end_date: range.end });
@@ -407,6 +734,7 @@
       document.getElementById("kpiMissed").textContent = d.calls_by_type?.missed || 0;
       document.getElementById("kpiDuration").textContent = fmtDuration(dur);
       document.getElementById("kpiAvg").textContent = total > 0 ? fmtDuration(Math.round(dur / total)) : "0s";
+      renderAnalytics(d, range);
     }
 
     async function loadLogs() {
@@ -424,15 +752,14 @@
         params.set("exclude_self", "1");
         if (empSel && empSel.value !== "all") params.set("user_id", empSel.value);
       }
-      const ctype = document.getElementById("typeSelect").value;
-      if (ctype !== "all") params.set("call_type", ctype);
+      if (callType !== "all") params.set("call_type", callType);
       const q = document.getElementById("searchInput").value.trim();
       if (q) params.set("search", q);
 
       const res = await fetch(`/api/admin/call-logs/?${params.toString()}`, { credentials: "same-origin" });
       const body = document.getElementById("logsBody");
       if (!res.ok) {
-        body.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#f87171;padding:24px;">Failed to load call logs (${res.status}).</td></tr>`;
+        body.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--danger);padding:24px;">Failed to load call logs (${res.status}).</td></tr>`;
         return;
       }
       const data = await res.json();
@@ -450,13 +777,15 @@
       }
 
       body.innerHTML = rows.map(r => {
+        const name = r.username || "-";
+        const initials = name.slice(0, 2).toUpperCase();
         const dt = r.timestamp ? new Date(r.timestamp).toLocaleString() : "-";
         const recHtml = r.audio_url
           ? `<audio controls preload="none" src="/api/call-logs/${r.id}/audio/"></audio>`
           : `<span style="color:var(--muted);font-size:12px;">No audio</span>`;
         return `
           <tr>
-            <td><strong>${r.username || "-"}</strong></td>
+            <td><div class="emp-cell"><span class="avatar">${initials}</span><strong>${name}</strong></div></td>
             <td>${r.phone_number || "-"}</td>
             <td><span class="badge ${r.call_type}">${r.call_type}</span></td>
             <td>${fmtDuration(r.duration)}</td>
@@ -473,6 +802,7 @@
     }
 
     (function init() {
+      applyTheme(localStorage.getItem("oblu_calls_theme") || "light");
       const today = fmtYMD(new Date());
       document.getElementById("fromDate").value = today;
       document.getElementById("toDate").value = today;
