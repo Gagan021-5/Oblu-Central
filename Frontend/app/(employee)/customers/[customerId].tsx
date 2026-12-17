@@ -392,16 +392,44 @@ export default function CustomerDetailScreen() {
                     { color: t.textSecondary },
                   ]}
                 >
-                  {customer.phone} • {customer.city}
+                  {customer.phone}
+                  {([customer.district, customer.state].filter(Boolean).join(", ") || customer.city)
+                    ? ` • ${[customer.district, customer.state].filter(Boolean).join(", ") || customer.city}`
+                    : ""}
                 </Text>
-                <Text
-                  style={[
-                    styles.detailItem,
-                    { color: t.textSecondary },
-                  ]}
-                >
-                  {customer.email}
-                </Text>
+                {customer.address ? (
+                  <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4, marginTop: 2 }}>
+                    <Ionicons
+                      name="location-outline"
+                      size={13}
+                      color={isDark ? "#35D6A0" : "#00A879"}
+                      style={{ marginTop: 2 }}
+                    />
+                    <Text
+                      style={[
+                        styles.detailItem,
+                        { color: t.textSecondary, flex: 1, lineHeight: 17 },
+                      ]}
+                    >
+                      {(() => {
+                        const cleanPin = String(customer.pincode || "").replace(/\.0+$/, "").trim();
+                        return cleanPin && !customer.address.includes(cleanPin)
+                          ? `${customer.address} - ${cleanPin}`
+                          : customer.address;
+                      })()}
+                    </Text>
+                  </View>
+                ) : null}
+                {customer.email ? (
+                  <Text
+                    style={[
+                      styles.detailItem,
+                      { color: t.textSecondary },
+                    ]}
+                  >
+                    {customer.email}
+                  </Text>
+                ) : null}
               </View>
             </View>
           </View>
@@ -720,6 +748,40 @@ export default function CustomerDetailScreen() {
                   ]}
                 >
                   {customer.nextFollowUp}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.paramItem,
+                  {
+                    backgroundColor: isDark ? "#121E19" : "#F8FAF9",
+                    borderColor: isDark ? "#1D2F28" : "#E8EFEB",
+                  },
+                ]}
+              >
+                <Text style={[styles.paramLabel, { color: isDark ? "#65756F" : "#87928D" }]}>
+                  Last Purchase
+                </Text>
+                <Text style={[styles.paramValue, { color: t.text }]}>
+                  {customer.lastOrderDate || customer.purchases?.[0]?.entries?.[0]?.date || "—"}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.paramItem,
+                  {
+                    backgroundColor: isDark ? "#121E19" : "#F8FAF9",
+                    borderColor: isDark ? "#1D2F28" : "#E8EFEB",
+                  },
+                ]}
+              >
+                <Text style={[styles.paramLabel, { color: isDark ? "#65756F" : "#87928D" }]}>
+                  Last Product
+                </Text>
+                <Text style={[styles.paramValue, { color: t.text }]} numberOfLines={2}>
+                  {customer.purchases?.[0]?.product || "—"}
                 </Text>
               </View>
             </View>

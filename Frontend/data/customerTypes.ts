@@ -51,6 +51,9 @@ export interface Customer {
   city: string;
   state?: string;
   district?: string;
+  address?: string;
+  pincode?: string;
+  lastOrderDate?: string;
   latitude?: number | null;
   longitude?: number | null;
   assignedSalesperson: string;

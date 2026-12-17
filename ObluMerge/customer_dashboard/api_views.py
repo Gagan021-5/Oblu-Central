@@ -1068,6 +1068,7 @@ class CustomerExportPdfView(APIView):
                 "Email",
                 "Phone",
                 "District / State",
+                "Address",
                 "Salesperson",
                 "Status",
                 "Outstanding (INR)",
@@ -1084,6 +1085,12 @@ class CustomerExportPdfView(APIView):
                 district_part = (cust.district or "").strip()
                 state_part = (cust.state or "").strip()
                 location = ", ".join(p for p in (district_part, state_part) if p) or "-"
+                raw_addr = (cust.address or "").strip()
+                clean_pin = re.sub(r"\.0+$", "", str(cust.pincode or "").strip())
+                if raw_addr and clean_pin and clean_pin not in raw_addr:
+                    full_address = f"{raw_addr} - {clean_pin}"
+                else:
+                    full_address = raw_addr or "-"
 
                 if getattr(cust, "has_overdue", False):
                     status_label = "Overdue"
@@ -1104,6 +1111,7 @@ class CustomerExportPdfView(APIView):
                     Paragraph(escape(cust.email or "-"), cell_style),
                     Paragraph(escape(str(cust.phone or "-")), cell_style),
                     Paragraph(escape(location), cell_style),
+                    Paragraph(escape(full_address), cell_style),
                     Paragraph(escape(sp_name), cell_style),
                     Paragraph(escape(status_label), cell_style),
                     Paragraph(f"{outstanding:,.2f}", cell_right_style),
@@ -1111,7 +1119,7 @@ class CustomerExportPdfView(APIView):
                     Paragraph(escape(last_contact), cell_style),
                 ])
 
-            col_widths = [28, 140, 88, 76, 96, 82, 56, 78, 42, 106]
+            col_widths = [24, 114, 72, 68, 78, 144, 68, 48, 66, 36, 74]
             table = Table(table_data, colWidths=col_widths, repeatRows=1)
             table.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#00A879")),

@@ -789,7 +789,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                     { color: isDark ? "#F8FAFC" : "#101513" },
                   ]}
                 >
-                  Call Pagination, Caller Names & App Upgrades
+                  What's New in Oblu Central
                 </Text>
                 <Text
                   style={[
@@ -797,7 +797,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                     { color: isDark ? "#CBD5E1" : "#475569", marginBottom: 0 },
                   ]}
                 >
-                  We've rolled out call-log pagination for faster loading of large histories, smart Customer & Team caller name display, Excel/PDF export in Payment Follow-ups, built-in calendar & time pickers, and minor UI refinements.
+                  • Call logs now show Customer & Team names instead of numbers, with faster page-by-page loading.{"\n"}• Customer profiles now display full addresses and last purchase details.{"\n"}• Export Payment Follow-ups to Excel/PDF, and pick follow-up dates & times with the new built-in calendar.
                 </Text>
               </View>
             ) : filteredNotifications.length === 0 ? (
