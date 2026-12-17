@@ -1146,6 +1146,37 @@ class CustomerExportPdfView(APIView):
 CustomerExportExcelView = CustomerExportPdfView
 
 
+class PaymentFollowupExportView(APIView):
+    """
+    GET /api/customers/workspace/payment-followups/export/?type=excel|pdf&salesperson=&q=&status_filter=&token=
+    JWT-authenticated wrapper around web export_payment_followup for mobile Excel & PDF downloads.
+    """
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        user = request.user
+        if not user.is_authenticated:
+            token = request.query_params.get("token")
+            if token:
+                try:
+                    from rest_framework_simplejwt.tokens import AccessToken
+                    from django.contrib.auth import get_user_model
+                    data = AccessToken(token)
+                    user = get_user_model().objects.get(id=data["user_id"])
+                    request.user = user
+                    request._request.user = user
+                except Exception:
+                    pass
+
+        if not user.is_authenticated or not (
+            user.is_superuser or user.is_staff or is_admin(user) or can(user, "payment.view")
+        ):
+            return HttpResponseForbidden("You do not have permission to export payment follow-ups.")
+
+        from .views import export_payment_followup
+        return export_payment_followup(request._request)
+
+
 class CustomerWorkspaceToolsView(APIView):
     """Small mobile endpoints for the customer workspace tools.
 

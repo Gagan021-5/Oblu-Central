@@ -603,7 +603,7 @@
     async function loadUsers() {
       if (!HAS_TEAM) return;
       try {
-        const res = await fetch("/api/admin/users/?page_size=200", { credentials: "same-origin" });
+        const res = await fetch("/api/admin/users/?page_size=200&linked_only=1", { credentials: "same-origin" });
         if (!res.ok) return;
         const data = await res.json();
         const list = data.results || data || [];
@@ -644,7 +644,7 @@
 
       const topNums = d.top_numbers || [];
       document.getElementById("topNumbersBox").innerHTML = topNums.length
-        ? topNums.map(t => `<div class="top-num-row"><span>${t.phone_number}</span><strong>${t.count} calls</strong></div>`).join("")
+        ? topNums.map(t => `<div class="top-num-row"><span>${renderContactLabel(t)}</span><strong>${t.count} calls</strong></div>`).join("")
         : `<div style="padding:14px 0;color:var(--muted);font-size:13px;">No calls in this range.</div>`;
 
       const trendMap = {};
@@ -776,6 +776,21 @@
         return;
       }
 
+      function escapeHtml(str) {
+        return String(str || "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
+      }
+
+      function renderContactLabel(item) {
+        const phone = escapeHtml(item.phone_number || "-");
+        if (item.contact_type === "customer" && item.contact_name) {
+          return `<span title="${phone}" style="color:#059669;font-weight:700;">${escapeHtml(item.contact_name)}</span>`;
+        }
+        if (item.contact_type === "employee" && item.contact_name) {
+          return `<span title="${phone}" style="color:#4f46e5;font-weight:700;">${escapeHtml(item.contact_name)}</span>`;
+        }
+        return phone;
+      }
+
       body.innerHTML = rows.map(r => {
         const name = r.username || "-";
         const initials = name.slice(0, 2).toUpperCase();
@@ -785,8 +800,8 @@
           : `<span style="color:var(--muted);font-size:12px;">No audio</span>`;
         return `
           <tr>
-            <td><div class="emp-cell"><span class="avatar">${initials}</span><strong>${name}</strong></div></td>
-            <td>${r.phone_number || "-"}</td>
+            <td><div class="emp-cell"><span class="avatar">${initials}</span><strong>${escapeHtml(name)}</strong></div></td>
+            <td>${renderContactLabel(r)}</td>
             <td><span class="badge ${r.call_type}">${r.call_type}</span></td>
             <td>${fmtDuration(r.duration)}</td>
             <td>${dt}</td>

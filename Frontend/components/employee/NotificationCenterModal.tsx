@@ -789,7 +789,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                     { color: isDark ? "#F8FAFC" : "#101513" },
                   ]}
                 >
-                  Call App Optimization & Sync Upgrade
+                  Call Pagination, Caller Names & App Upgrades
                 </Text>
                 <Text
                   style={[
@@ -797,7 +797,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                     { color: isDark ? "#CBD5E1" : "#475569", marginBottom: 0 },
                   ]}
                 >
-                  Hey! We've rolled out a major call-tracking optimization — faster call list loading, smoother pagination for large call histories, and more reliable background recording & sync.
+                  We've rolled out call-log pagination for faster loading of large histories, smart Customer & Team caller name display, Excel/PDF export in Payment Follow-ups, built-in calendar & time pickers, and minor UI refinements.
                 </Text>
               </View>
             ) : filteredNotifications.length === 0 ? (

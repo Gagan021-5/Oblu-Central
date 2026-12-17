@@ -18,6 +18,7 @@ from .api_views import (
     CustomerWorkspaceToolsView,
     CustomerFilterOptionsView,
     CustomerExportPdfView,
+    PaymentFollowupExportView,
 )
 
 urlpatterns = [
@@ -27,6 +28,7 @@ urlpatterns = [
     path("map/", CustomerMapPointsView.as_view(), name="employee-customer-map-points"),
     path("charts/", CustomerChartsView.as_view(), name="employee-customer-charts"),
     path("state-districts/", CustomerStateDistrictsView.as_view(), name="employee-customer-state-districts"),
+    path("workspace/payment-followups/export/", PaymentFollowupExportView.as_view(), name="employee-payment-followup-export"),
     path("workspace/<str:tool>/", CustomerWorkspaceToolsView.as_view(), name="employee-customer-workspace-tool"),
     path("<int:pk>/", CustomerDetailView.as_view(), name="employee-customer-detail"),
     path("<int:pk>/edit/", CustomerMobileEditView.as_view(), name="employee-customer-edit"),

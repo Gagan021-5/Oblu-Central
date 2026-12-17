@@ -2,6 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   RefreshControl,
   ScrollView,
@@ -24,7 +25,7 @@ import { MetricCard } from "@/components/employee/MetricCard";
 import { SkeletonCardList } from "@/components/ui/SkeletonCard";
 import { CustomerNavDrawer } from "@/components/CustomerNavDrawer";
 import { SubAppHomeButton } from "@/components/navigation/SubAppHomeButton";
-import { assignUnassignedCustomerApi, fetchCustomerFilterOptionsApi } from "@/services/customerService";
+import { assignUnassignedCustomerApi, fetchCustomerFilterOptionsApi, getPaymentFollowupExportUrl } from "@/services/customerService";
 import { isSalespersonActive } from "@/constants/salespeople";
 
 type ToolRow = Record<string, any>;
@@ -4132,6 +4133,72 @@ export default function CustomerToolScreen() {
               <Text style={[styles.detail, { color: muted }]}>{visibleRows.length} vouchers pending</Text>
               <TouchableOpacity onPress={() => { setCustomerSearch(""); setCustomerSalesperson("All Salespeople"); setPaymentStatusFilter("All Payments"); setFilterMenu(null); }}>
                 <Text style={styles.resetFilters}>Reset filters</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+              <TouchableOpacity
+                onPress={async () => {
+                  try {
+                    const url = await getPaymentFollowupExportUrl({
+                      type: "excel",
+                      salesperson: customerSalesperson,
+                      q: customerSearch,
+                      status_filter: paymentStatusFilter,
+                    });
+                    await Linking.openURL(url);
+                  } catch {
+                    Alert.alert("Export Error", "Could not start Excel download.");
+                  }
+                }}
+                activeOpacity={0.8}
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  backgroundColor: "#047857",
+                }}
+              >
+                <Ionicons name="document-text-outline" size={15} color="#FFFFFF" />
+                <Text style={{ color: "#FFFFFF", fontSize: 12, fontFamily: Typography.bold }}>
+                  DOWNLOAD EXCEL
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={async () => {
+                  try {
+                    const url = await getPaymentFollowupExportUrl({
+                      type: "pdf",
+                      salesperson: customerSalesperson,
+                      q: customerSearch,
+                      status_filter: paymentStatusFilter,
+                    });
+                    await Linking.openURL(url);
+                  } catch {
+                    Alert.alert("Export Error", "Could not start PDF download.");
+                  }
+                }}
+                activeOpacity={0.8}
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  backgroundColor: "#DC2626",
+                }}
+              >
+                <Ionicons name="download-outline" size={15} color="#FFFFFF" />
+                <Text style={{ color: "#FFFFFF", fontSize: 12, fontFamily: Typography.bold }}>
+                  DOWNLOAD PDF
+                </Text>
               </TouchableOpacity>
             </View>
           </View>

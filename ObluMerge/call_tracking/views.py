@@ -44,6 +44,9 @@ from .serializers import (
     UserSerializer,
     AdminProfileUpdateSerializer,
     get_role,
+    build_contact_lookup,
+    resolve_contact,
+    _extract_phone_keys,
 )
 
 User = get_user_model()
@@ -452,6 +455,10 @@ class AdminUserListView(generics.ListAPIView):
         qs = _get_visible_call_users(self.request.user)
         if self.request.query_params.get("exclude_self") in ("1", "true"):
             qs = qs.exclude(id=self.request.user.id)
+        if self.request.query_params.get("linked_only") in ("1", "true"):
+            qs = qs.filter(
+                Q(call_tracking_profile__consent_given=True) | Q(call_logs__isnull=False)
+            ).distinct()
         return (
             qs
             .annotate(
@@ -496,7 +503,7 @@ class AdminCallLogView(generics.ListAPIView):
             visible_users = visible_users.exclude(id=self.request.user.id)
         queryset = CallLog.objects.filter(
             user__in=visible_users
-        ).select_related("user")
+        ).select_related("user", "customer")
 
         user_id = self.request.query_params.get("user_id")
         if user_id:
@@ -505,15 +512,35 @@ class AdminCallLogView(generics.ListAPIView):
         search = self.request.query_params.get("search") or self.request.query_params.get("q")
         if search:
             search = search.strip()
-            queryset = queryset.filter(
+            from customer_dashboard.models import Customer
+            from hrms.models import Asset, Employee
+
+            matched_norms = set()
+            for phone in Customer.objects.filter(name__icontains=search).exclude(phone="").values_list("phone", flat=True):
+                exact_keys, _ = _extract_phone_keys(phone)
+                matched_norms.update(exact_keys)
+            for phone in Employee.objects.filter(
+                Q(first_name__icontains=search) | Q(last_name__icontains=search)
+            ).exclude(phone="").values_list("phone", flat=True):
+                exact_keys, _ = _extract_phone_keys(phone)
+                matched_norms.update(exact_keys)
+            for phone in Asset.objects.filter(
+                Q(employee__first_name__icontains=search) | Q(employee__last_name__icontains=search)
+            ).exclude(phone_number__isnull=True).exclude(phone_number="").values_list("phone_number", flat=True):
+                exact_keys, _ = _extract_phone_keys(phone)
+                matched_norms.update(exact_keys)
+
+            search_q = (
                 Q(phone_number__icontains=search)
                 | Q(normalized_phone__icontains=search)
                 | Q(user__username__icontains=search)
                 | Q(user__first_name__icontains=search)
                 | Q(user__last_name__icontains=search)
                 | Q(customer__name__icontains=search)
-                | Q(customer__company_name__icontains=search)
             )
+            if matched_norms:
+                search_q |= Q(normalized_phone__in=matched_norms)
+            queryset = queryset.filter(search_q)
 
         call_type = self.request.query_params.get("call_type")
         if call_type in ["incoming", "outgoing", "missed"]:
@@ -596,12 +623,22 @@ class AdminStatsView(APIView):
         today_total_duration = today_logs.aggregate(total=Sum("duration"))["total"] or 0
 
         # Top 5 contacted numbers (computed in SQL instead of loading all rows into Python)
-        top_numbers = [
-            {"phone_number": row["phone_number"], "count": row["count"]}
-            for row in logs.values("phone_number")
+        contact_lookup = build_contact_lookup()
+        top_numbers = []
+        for row in (
+            logs.values("phone_number")
             .annotate(count=Count("id"))
             .order_by("-count")[:5]
-        ]
+        ):
+            ctype, cname = resolve_contact(row["phone_number"], lookup=contact_lookup)
+            top_numbers.append(
+                {
+                    "phone_number": row["phone_number"],
+                    "count": row["count"],
+                    "contact_name": cname,
+                    "contact_type": ctype,
+                }
+            )
 
         # Real-time daily trend directly from CallLog table
         daily_query = (

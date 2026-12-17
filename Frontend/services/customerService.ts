@@ -310,6 +310,28 @@ export async function getCustomerExportUrl(params: {
   return `${API_BASE_URL}/customers/export/?${query.toString()}`;
 }
 
+export async function getPaymentFollowupExportUrl(params: {
+  type: "excel" | "pdf";
+  salesperson?: string;
+  q?: string;
+  status_filter?: string;
+}): Promise<string> {
+  const token = await getAccessToken();
+  const query = new URLSearchParams();
+  if (token) query.set("token", token);
+  query.set("type", params.type);
+  if (params.salesperson && params.salesperson !== "All Salespeople") {
+    query.set("salesperson", params.salesperson);
+  }
+  if (params.q && params.q.trim()) {
+    query.set("q", params.q.trim());
+  }
+  if (params.status_filter && params.status_filter !== "All Payments") {
+    if (params.status_filter === "Overdue Only") query.set("status_filter", "overdue");
+  }
+  return `${API_BASE_URL}/customers/workspace/payment-followups/export/?${query.toString()}`;
+}
+
 export interface CustomerChartsData {
   totalCustomers: number;
   salespersonsCount?: number;

@@ -57,7 +57,19 @@ interface CallLogItem {
   synced_at: string;
   audio_url?: string | null;
   recording_filename?: string;
+  contact_name?: string | null;
+  contact_type?: "customer" | "employee" | null;
 }
+
+const getContactColor = (
+  contactType: "customer" | "employee" | null | undefined,
+  isDark: boolean,
+  fallback: string
+) => {
+  if (contactType === "customer") return isDark ? "#34D399" : "#059669";
+  if (contactType === "employee") return isDark ? "#818CF8" : "#4F46E5";
+  return fallback;
+};
 
 type FilterType = "all" | "incoming" | "outgoing" | "missed";
 type DatePresetType = "all" | "today" | "1d" | "1w" | "1m" | "3m" | "custom";
@@ -497,7 +509,7 @@ export default function CallLogsScreen() {
       const [statsRes, membersRes] = await Promise.allSettled([
         api.get(endpoint, { params: statsParams }),
         api.get("/admin/users/", {
-          params: isTeamOnlyScope ? { exclude_self: "1" } : undefined,
+          params: isTeamOnlyScope ? { exclude_self: "1", linked_only: "1" } : { linked_only: "1" },
         }),
       ]);
       if (statsRes.status === "fulfilled") {
@@ -1339,15 +1351,27 @@ export default function CallLogsScreen() {
                           </Text>
                           <View style={styles.callPhoneRow}>
                             <Ionicons
-                              name="call-outline"
-                              size={12}
-                              color={t.textSecondary}
+                              name={
+                                log.contact_type === "customer"
+                                  ? "person-circle-outline"
+                                  : log.contact_type === "employee"
+                                  ? "people-outline"
+                                  : "call-outline"
+                              }
+                              size={13}
+                              color={getContactColor(log.contact_type, isDark, t.textSecondary)}
                             />
                             <Text
-                              style={[styles.callMeta, { color: t.textSecondary }]}
+                              style={[
+                                styles.callMeta,
+                                {
+                                  color: getContactColor(log.contact_type, isDark, t.textSecondary),
+                                  fontFamily: log.contact_name ? Typography.semiBold : Typography.regular,
+                                },
+                              ]}
                               numberOfLines={1}
                             >
-                              {log.phone_number}
+                              {log.contact_name || log.phone_number}
                             </Text>
                           </View>
                         </View>
@@ -2051,10 +2075,14 @@ export default function CallLogsScreen() {
                           <Text
                             style={[
                               styles.topPhone,
-                              { color: t.text, fontVariant: ["tabular-nums"] },
+                              {
+                                color: getContactColor(item.contact_type, isDark, t.text),
+                                fontVariant: ["tabular-nums"],
+                              },
                             ]}
+                            numberOfLines={1}
                           >
-                            {item.phone_number}
+                            {item.contact_name || item.phone_number}
                           </Text>
                         </View>
                         <StatusPill
@@ -2141,7 +2169,7 @@ export default function CallLogsScreen() {
                 </Text>
                 <Text style={[styles.recordCompanySub, { color: t.textSecondary }]}>
                   {selectedCall
-                    ? `${selectedCall.call_type.charAt(0).toUpperCase() + selectedCall.call_type.slice(1)} · ${selectedCall.phone_number} · ${formatDuration(selectedCall.duration)}`
+                    ? `${selectedCall.call_type.charAt(0).toUpperCase() + selectedCall.call_type.slice(1)} · ${selectedCall.contact_name || selectedCall.phone_number} · ${formatDuration(selectedCall.duration)}`
                     : ""}
                 </Text>
               </View>
@@ -2234,6 +2262,17 @@ export default function CallLogsScreen() {
                 </Text>
                 {[
                   { label: "Employee", value: selectedCall?.username || "-" },
+                  ...(selectedCall?.contact_name
+                    ? [
+                        {
+                          label:
+                            selectedCall.contact_type === "customer"
+                              ? "Customer"
+                              : "Team Member",
+                          value: selectedCall.contact_name,
+                        },
+                      ]
+                    : []),
                   { label: "Phone Number", value: selectedCall?.phone_number || "-" },
                   {
                     label: "Call Type",

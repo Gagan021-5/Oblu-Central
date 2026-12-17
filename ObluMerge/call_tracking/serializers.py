@@ -2,11 +2,115 @@
 Serializers for the Call Tracer API.
 """
 
+import re
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
-from .models import CallLog, CallTrackingProfile
+from .models import CallLog, CallTrackingProfile, normalize_phone
 
 User = get_user_model()
+
+
+def _extract_phone_keys(raw_phone: str):
+    """Return normalized E.164 key(s) and 10-digit fallback key(s) for a phone string."""
+    if not raw_phone:
+        return [], []
+    exact_keys = []
+    tail_keys = []
+    for part in re.split(r"[,/;]+", str(raw_phone)):
+        part = part.strip()
+        if not part:
+            continue
+        norm = normalize_phone(part)
+        if norm:
+            exact_keys.append(norm)
+        digits = re.sub(r"\D", "", part)
+        if len(digits) >= 10:
+            tail_keys.append(digits[-10:])
+    return exact_keys, tail_keys
+
+
+def build_contact_lookup():
+    """
+    Build normalized phone -> name maps for Customers and Employees (including assigned SIM/Asset numbers).
+    """
+    from customer_dashboard.models import Customer
+    from hrms.models import Asset, Employee
+
+    customer_exact = {}
+    customer_tail = {}
+    for name, phone in Customer.objects.exclude(phone="").values_list("name", "phone"):
+        clean_name = (name or "").strip()
+        if not clean_name:
+            continue
+        exact_keys, tail_keys = _extract_phone_keys(phone)
+        for k in exact_keys:
+            customer_exact.setdefault(k, clean_name)
+        for k in tail_keys:
+            customer_tail.setdefault(k, clean_name)
+
+    employee_exact = {}
+    employee_tail = {}
+    for first_name, last_name, phone in Employee.objects.exclude(phone="").values_list(
+        "first_name", "last_name", "phone"
+    ):
+        full_name = f"{first_name or ''} {last_name or ''}".strip()
+        if not full_name:
+            continue
+        exact_keys, tail_keys = _extract_phone_keys(phone)
+        for k in exact_keys:
+            employee_exact.setdefault(k, full_name)
+        for k in tail_keys:
+            employee_tail.setdefault(k, full_name)
+
+    for first_name, last_name, phone_number in (
+        Asset.objects.filter(employee__isnull=False)
+        .exclude(phone_number__isnull=True)
+        .exclude(phone_number="")
+        .values_list("employee__first_name", "employee__last_name", "phone_number")
+    ):
+        full_name = f"{first_name or ''} {last_name or ''}".strip()
+        if not full_name:
+            continue
+        exact_keys, tail_keys = _extract_phone_keys(phone_number)
+        for k in exact_keys:
+            employee_exact.setdefault(k, full_name)
+        for k in tail_keys:
+            employee_tail.setdefault(k, full_name)
+
+    return {
+        "customer_exact": customer_exact,
+        "customer_tail": customer_tail,
+        "employee_exact": employee_exact,
+        "employee_tail": employee_tail,
+    }
+
+
+def resolve_contact(phone_number: str, normalized_phone: str = "", lookup=None, customer_obj=None):
+    """
+    Resolve a call's phone number to (contact_type, contact_name).
+    Priority: Customer -> Employee -> (None, None).
+    """
+    if customer_obj is not None and getattr(customer_obj, "name", None):
+        return "customer", customer_obj.name.strip()
+
+    if lookup is None:
+        lookup = build_contact_lookup()
+
+    norm = (normalized_phone or "").strip() or (normalize_phone(phone_number) if phone_number else "")
+    digits = re.sub(r"\D", "", norm or phone_number or "")
+    tail = digits[-10:] if len(digits) >= 10 else ""
+
+    if norm and norm in lookup["customer_exact"]:
+        return "customer", lookup["customer_exact"][norm]
+    if tail and tail in lookup["customer_tail"]:
+        return "customer", lookup["customer_tail"][tail]
+
+    if norm and norm in lookup["employee_exact"]:
+        return "employee", lookup["employee_exact"][norm]
+    if tail and tail in lookup["employee_tail"]:
+        return "employee", lookup["employee_tail"][tail]
+
+    return None, None
 
 
 def get_role(user):
@@ -124,6 +228,8 @@ class CallLogSerializer(serializers.ModelSerializer):
 
     username = serializers.CharField(source="user.username", read_only=True)
     audio_url = serializers.SerializerMethodField()
+    contact_name = serializers.SerializerMethodField()
+    contact_type = serializers.SerializerMethodField()
 
     class Meta:
         model = CallLog
@@ -138,8 +244,38 @@ class CallLogSerializer(serializers.ModelSerializer):
             "synced_at",
             "audio_url",
             "recording_filename",
+            "contact_name",
+            "contact_type",
         ]
-        read_only_fields = ["id", "synced_at"]
+        read_only_fields = ["id", "synced_at", "contact_name", "contact_type"]
+
+    def _resolve_contact_for(self, obj):
+        cache = getattr(self, "_resolved_cache", None)
+        if cache is None:
+            cache = {}
+            self._resolved_cache = cache
+        if obj.pk in cache:
+            return cache[obj.pk]
+
+        lookup = getattr(self, "_contact_lookup", None)
+        if lookup is None:
+            lookup = self.context.get("contact_lookup") or build_contact_lookup()
+            self._contact_lookup = lookup
+
+        resolved = resolve_contact(
+            obj.phone_number,
+            obj.normalized_phone,
+            lookup=lookup,
+            customer_obj=getattr(obj, "customer", None),
+        )
+        cache[obj.pk] = resolved
+        return resolved
+
+    def get_contact_name(self, obj):
+        return self._resolve_contact_for(obj)[1]
+
+    def get_contact_type(self, obj):
+        return self._resolve_contact_for(obj)[0]
 
     def get_audio_url(self, obj):
         if not obj.audio_file:
