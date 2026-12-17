@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -233,6 +233,10 @@ export default function CustomerToolScreen() {
   const [selectedSalespersonId, setSelectedSalespersonId] = useState<number | null>(null);
   const [assignSubmitting, setAssignSubmitting] = useState(false);
   const [salespersonSearch, setSalespersonSearch] = useState("");
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(() => new Date().getFullYear());
+  const [monthlySpSearch, setMonthlySpSearch] = useState("");
+  const [hideSuggestions, setHideSuggestions] = useState(false);
 
   // Customer Unit state & modals
   const [allUnits, setAllUnits] = useState<Array<{ id: number; name: string; salesperson?: string }>>([]);
@@ -552,9 +556,62 @@ export default function CustomerToolScreen() {
     return ["All Salespeople", ...Array.from(set).sort((a, b) => a.localeCompare(b))];
   }, [rows, serverSalespeople]);
 
+  const deferredSearch = useDeferredValue(customerSearch);
+
+  // Pre-index unique suggestion candidates once per dataset load for instant O(n) keystroke lookup
+  const indexedSuggestionPool = useMemo(() => {
+    const seen = new Set<string>();
+    const pool: Array<{ label: string; lower: string }> = [];
+    const add = (val: unknown) => {
+      const s = String(val || "").trim();
+      if (!s) return;
+      const lower = s.toLowerCase();
+      if (seen.has(lower)) return;
+      seen.add(lower);
+      pool.push({ label: s, lower });
+    };
+    for (const r of rows) {
+      if (tool === "team-customers") {
+        add(r.name);
+        if (Array.isArray(r.members)) {
+          for (const m of r.members) add(m.name);
+        }
+      } else if (tool === "monthly-sales") {
+        add(r.customer);
+        add(r.product);
+      } else if (tool === "payment-followups") {
+        add(r.customer);
+        add(r.invoice || r.voucher);
+      } else if (tool === "unassigned") {
+        add(r.name);
+      } else if (tool === "voucher-approvals") {
+        add(r.customer);
+      }
+    }
+    return pool;
+  }, [rows, tool]);
+
+  // Rank prefix matches before substring matches so top suggestions appear immediately
+  const searchSuggestions = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q || hideSuggestions) return [];
+    const prefix: string[] = [];
+    const contains: string[] = [];
+    for (const item of indexedSuggestionPool) {
+      if (item.lower === q) continue;
+      if (item.lower.startsWith(q)) {
+        prefix.push(item.label);
+        if (prefix.length >= 6) break;
+      } else if (contains.length < 6 && item.lower.includes(q)) {
+        contains.push(item.label);
+      }
+    }
+    return [...prefix, ...contains].slice(0, 6);
+  }, [customerSearch, hideSuggestions, indexedSuggestionPool]);
+
   // Dynamic filter for team customers & other tools
   const visibleRows = useMemo(() => {
-    const search = customerSearch.trim().toLowerCase();
+    const search = deferredSearch.trim().toLowerCase();
 
     if (tool === "team-customers") {
       const units = new Map<string, ToolRow[]>();
@@ -672,7 +729,7 @@ export default function CustomerToolScreen() {
   }, [
     tool,
     rows,
-    customerSearch,
+    deferredSearch,
     customerSalesperson,
     customerStatus,
     customerBalance,
@@ -680,6 +737,15 @@ export default function CustomerToolScreen() {
     csMissingCat,
     paymentStatusFilter,
   ]);
+
+  const monthlyFilteredTotal = useMemo(() => {
+    if (tool !== "monthly-sales") return 0;
+    return visibleRows.reduce((acc, row) => {
+      const raw = row.amount ?? row.total ?? row.value ?? 0;
+      const num = typeof raw === "number" ? raw : Number(String(raw).replace(/[^0-9.-]/g, "")) || 0;
+      return acc + num;
+    }, 0);
+  }, [tool, visibleRows]);
 
   // Recalculate customer overview strictly from serverStats or visibleRows
   const customerOverview = useMemo(() => {
@@ -3508,6 +3574,7 @@ export default function CustomerToolScreen() {
 
         {/* Monthly Date Navigator for Monthly Sales, Incentives & Voucher Approvals */}
         {(isMonthlyReport || tool === "voucher-approvals") && (
+          <>
           <View style={[styles.monthNav, card]}>
             <TouchableOpacity
               onPress={() => {
@@ -3525,9 +3592,12 @@ export default function CustomerToolScreen() {
               onPress={() => {
                 if (tool === "voucher-approvals") {
                   setVoucherMonthFilterEnabled((prev) => !prev);
+                } else {
+                  setPickerYear(reportMonth.getFullYear());
+                  setMonthPickerOpen((prev) => !prev);
                 }
               }}
-              activeOpacity={tool === "voucher-approvals" ? 0.7 : 1}
+              activeOpacity={0.7}
               style={styles.monthCenter}
             >
               <Ionicons name="calendar-outline" size={16} color="#159A7C" />
@@ -3536,6 +3606,9 @@ export default function CustomerToolScreen() {
                   ? "All Months (Tap to filter)"
                   : monthLabel}
               </Text>
+              {isMonthlyReport && (
+                <Ionicons name={monthPickerOpen ? "chevron-up" : "chevron-down"} size={14} color={muted} />
+              )}
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => {
@@ -3550,6 +3623,68 @@ export default function CustomerToolScreen() {
               <Ionicons name="chevron-forward" size={20} color={foreground} />
             </TouchableOpacity>
           </View>
+
+          {isMonthlyReport && monthPickerOpen && (
+            <View style={[card, { borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 4 }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+                <TouchableOpacity onPress={() => setPickerYear((y) => y - 1)} style={{ padding: 6 }}>
+                  <Ionicons name="chevron-back" size={18} color={foreground} />
+                </TouchableOpacity>
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  {[pickerYear - 1, pickerYear, pickerYear + 1].map((yr) => {
+                    const active = yr === pickerYear;
+                    return (
+                      <TouchableOpacity
+                        key={yr}
+                        onPress={() => setPickerYear(yr)}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 5,
+                          borderRadius: 999,
+                          backgroundColor: active ? "#159A7C" : isDark ? "#0E1714" : "#F3F6F4",
+                        }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontFamily: Typography.bold, color: active ? "#FFFFFF" : foreground }}>
+                          {yr}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <TouchableOpacity onPress={() => setPickerYear((y) => y + 1)} style={{ padding: 6 }}>
+                  <Ionicons name="chevron-forward" size={18} color={foreground} />
+                </TouchableOpacity>
+              </View>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((mName, mIdx) => {
+                  const isCurrent = reportMonth.getFullYear() === pickerYear && reportMonth.getMonth() === mIdx;
+                  return (
+                    <TouchableOpacity
+                      key={mName}
+                      onPress={() => {
+                        setReportMonth(new Date(pickerYear, mIdx, 1));
+                        setMonthPickerOpen(false);
+                      }}
+                      style={{
+                        width: "23.5%",
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: isCurrent ? "#159A7C" : t.border,
+                        backgroundColor: isCurrent ? (isDark ? "rgba(21,154,124,0.18)" : "#E2F7F1") : isDark ? "#0E1714" : "#F9FBFA",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Text style={{ fontSize: 12.5, fontFamily: isCurrent ? Typography.bold : Typography.medium, color: isCurrent ? "#159A7C" : foreground }}>
+                        {mName}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+          </>
         )}
 
         {/* ── TOOL: TEAM CUSTOMERS OVERVIEW & FILTERS ── */}
@@ -3610,17 +3745,39 @@ export default function CustomerToolScreen() {
                 <Ionicons name="search-outline" size={17} color="#159A7C" />
                 <TextInput
                   value={customerSearch}
-                  onChangeText={setCustomerSearch}
+                  onChangeText={(txt) => {
+                    setHideSuggestions(false);
+                    setCustomerSearch(txt);
+                  }}
                   placeholder="Search by name, city, or phone…"
                   placeholderTextColor={muted}
                   style={[styles.customerSearchInput, { color: foreground }]}
                 />
                 {customerSearch ? (
-                  <TouchableOpacity onPress={() => setCustomerSearch("")} hitSlop={8}>
+                  <TouchableOpacity onPress={() => { setCustomerSearch(""); setHideSuggestions(false); }} hitSlop={8}>
                     <Ionicons name="close-circle" size={17} color={muted} />
                   </TouchableOpacity>
                 ) : null}
               </View>
+              {searchSuggestions.length > 0 && (
+                <View style={{ marginTop: 6, borderWidth: 1, borderColor: card.borderColor, borderRadius: 10, overflow: "hidden" }}>
+                  {searchSuggestions.map((sug) => (
+                    <TouchableOpacity
+                      key={sug}
+                      onPress={() => {
+                        setCustomerSearch(sug);
+                        setHideSuggestions(true);
+                      }}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: card.borderColor }}
+                    >
+                      <Ionicons name="search" size={13} color="#159A7C" />
+                      <Text style={{ fontSize: 12.5, fontFamily: Typography.medium, color: foreground }} numberOfLines={1}>
+                        {sug}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
 
               <View style={styles.filterResults}>
                 <Text style={[styles.detail, { color: muted }]}>
@@ -3898,17 +4055,39 @@ export default function CustomerToolScreen() {
               <Ionicons name="search-outline" size={17} color="#159A7C" />
               <TextInput
                 value={customerSearch}
-                onChangeText={setCustomerSearch}
+                onChangeText={(txt) => {
+                  setHideSuggestions(false);
+                  setCustomerSearch(txt);
+                }}
                 placeholder="Search invoice number or customer…"
                 placeholderTextColor={muted}
                 style={[styles.customerSearchInput, { color: foreground }]}
               />
               {customerSearch ? (
-                <TouchableOpacity onPress={() => setCustomerSearch("")} hitSlop={8}>
+                <TouchableOpacity onPress={() => { setCustomerSearch(""); setHideSuggestions(false); }} hitSlop={8}>
                   <Ionicons name="close-circle" size={17} color={muted} />
                 </TouchableOpacity>
               ) : null}
             </View>
+            {searchSuggestions.length > 0 && (
+              <View style={{ marginTop: 6, marginBottom: 4, borderWidth: 1, borderColor: card.borderColor, borderRadius: 10, overflow: "hidden" }}>
+                {searchSuggestions.map((sug) => (
+                  <TouchableOpacity
+                    key={sug}
+                    onPress={() => {
+                      setCustomerSearch(sug);
+                      setHideSuggestions(true);
+                    }}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: card.borderColor }}
+                  >
+                    <Ionicons name="search" size={13} color="#159A7C" />
+                    <Text style={{ fontSize: 12.5, fontFamily: Typography.medium, color: foreground }} numberOfLines={1}>
+                      {sug}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
 
             <View style={styles.filterRow}>
               <View style={styles.filterColumn}>
@@ -3964,64 +4143,131 @@ export default function CustomerToolScreen() {
           </View>
         )}
 
-        {/* ── TOOL: MONTHLY SALES SALESPERSON FILTER ── */}
-        {tool === "monthly-sales" && availableSalespersons.length > 1 && (
-          <View style={[card, { borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 4 }]}>
-            <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: muted, marginBottom: 6, letterSpacing: 0.5 }}>
-              SELECT SALESPERSON
-            </Text>
-            <TouchableOpacity
-              onPress={() => setMonthlySpOpen(!monthlySpOpen)}
-              style={{
-                minHeight: 40,
-                borderWidth: 1,
-                borderRadius: 10,
-                paddingHorizontal: 12,
-                borderColor: t.border,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                backgroundColor: isDark ? "#0A100E" : "#F9FAFB",
-              }}
-            >
-              <Text style={{ fontFamily: Typography.medium, fontSize: 13, color: foreground }}>
-                {selectedMonthlySp
-                  ? availableSalespersons.find((s) => String(s.id) === selectedMonthlySp)?.name || "All Salespersons"
-                  : "All Salespersons"}
+        {/* ── TOOL: MONTHLY SALES FILTERS (SALESPERSON + CUSTOMER SEARCH) ── */}
+        {tool === "monthly-sales" && (
+          <View style={[card, { borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 4, gap: 10 }]}>
+            {availableSalespersons.length > 1 && (
+              <View>
+                <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: muted, marginBottom: 6, letterSpacing: 0.5 }}>
+                  SELECT SALESPERSON
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setMonthlySpOpen(!monthlySpOpen)}
+                  style={{
+                    minHeight: 40,
+                    borderWidth: 1,
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    borderColor: t.border,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    backgroundColor: isDark ? "#0A100E" : "#F9FAFB",
+                  }}
+                >
+                  <Text style={{ fontFamily: Typography.medium, fontSize: 13, color: foreground }}>
+                    {selectedMonthlySp
+                      ? availableSalespersons.find((s) => String(s.id) === selectedMonthlySp)?.name || "All Salespersons"
+                      : "All Salespersons"}
+                  </Text>
+                  <Ionicons name={monthlySpOpen ? "chevron-up" : "chevron-down"} size={16} color={muted} />
+                </TouchableOpacity>
+                {monthlySpOpen && (
+                  <View style={{ marginTop: 6, borderWidth: 1, borderColor: t.border, borderRadius: 10, overflow: "hidden" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1, borderColor: t.border, backgroundColor: isDark ? "#0E1714" : "#F7F9FC" }}>
+                      <Ionicons name="search-outline" size={14} color="#159A7C" />
+                      <TextInput
+                        value={monthlySpSearch}
+                        onChangeText={setMonthlySpSearch}
+                        placeholder="Type salesperson name…"
+                        placeholderTextColor={muted}
+                        style={{ flex: 1, fontSize: 12.5, fontFamily: Typography.regular, color: foreground, paddingVertical: 2 }}
+                      />
+                      {monthlySpSearch ? (
+                        <TouchableOpacity onPress={() => setMonthlySpSearch("")}>
+                          <Ionicons name="close-circle" size={14} color={muted} />
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                    <ScrollView nestedScrollEnabled style={{ maxHeight: 200 }}>
+                      {!monthlySpSearch.trim() && (
+                        <TouchableOpacity
+                          onPress={() => {
+                            setSelectedMonthlySp("");
+                            setMonthlySpOpen(false);
+                          }}
+                          style={{ paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.border }}
+                        >
+                          <Text style={{ fontFamily: !selectedMonthlySp ? Typography.bold : Typography.regular, fontSize: 13, color: foreground }}>
+                            All Salespersons
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                      {availableSalespersons
+                        .filter((sp) => !monthlySpSearch.trim() || sp.name.toLowerCase().includes(monthlySpSearch.trim().toLowerCase()))
+                        .map((sp) => (
+                          <TouchableOpacity
+                            key={sp.id}
+                            onPress={() => {
+                              setSelectedMonthlySp(String(sp.id));
+                              setMonthlySpSearch("");
+                              setMonthlySpOpen(false);
+                            }}
+                            style={{ paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.border }}
+                          >
+                            <Text style={{ fontFamily: selectedMonthlySp === String(sp.id) ? Typography.bold : Typography.regular, fontSize: 13, color: foreground }}>
+                              {sp.name}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                    </ScrollView>
+                  </View>
+                )}
+              </View>
+            )}
+
+            <View>
+              <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: muted, marginBottom: 6, letterSpacing: 0.5 }}>
+                SEARCH CUSTOMER / PRODUCT / VOUCHER
               </Text>
-              <Ionicons name={monthlySpOpen ? "chevron-up" : "chevron-down"} size={16} color={muted} />
-            </TouchableOpacity>
-            {monthlySpOpen && (
-              <View style={{ marginTop: 6, borderWidth: 1, borderColor: t.border, borderRadius: 10, overflow: "hidden" }}>
-                <ScrollView nestedScrollEnabled style={{ maxHeight: 200 }}>
-                  <TouchableOpacity
-                    onPress={() => {
-                      setSelectedMonthlySp("");
-                      setMonthlySpOpen(false);
-                    }}
-                    style={{ paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.border }}
-                  >
-                    <Text style={{ fontFamily: !selectedMonthlySp ? Typography.bold : Typography.regular, fontSize: 13, color: foreground }}>
-                      All Salespersons
-                    </Text>
+              <View style={[styles.customerSearch, { backgroundColor: isDark ? "#0A100E" : "#F9FAFB", borderColor: t.border }]}>
+                <Ionicons name="search-outline" size={17} color="#159A7C" />
+                <TextInput
+                  value={customerSearch}
+                  onChangeText={(txt) => {
+                    setHideSuggestions(false);
+                    setCustomerSearch(txt);
+                  }}
+                  placeholder="Type customer name, product, or voucher…"
+                  placeholderTextColor={muted}
+                  style={[styles.customerSearchInput, { color: foreground }]}
+                />
+                {customerSearch ? (
+                  <TouchableOpacity onPress={() => { setCustomerSearch(""); setHideSuggestions(false); }} hitSlop={8}>
+                    <Ionicons name="close-circle" size={17} color={muted} />
                   </TouchableOpacity>
-                  {availableSalespersons.map((sp) => (
+                ) : null}
+              </View>
+              {searchSuggestions.length > 0 && (
+                <View style={{ marginTop: 6, borderWidth: 1, borderColor: t.border, borderRadius: 10, overflow: "hidden" }}>
+                  {searchSuggestions.map((sug) => (
                     <TouchableOpacity
-                      key={sp.id}
+                      key={sug}
                       onPress={() => {
-                        setSelectedMonthlySp(String(sp.id));
-                        setMonthlySpOpen(false);
+                        setCustomerSearch(sug);
+                        setHideSuggestions(true);
                       }}
-                      style={{ paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.border }}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.border }}
                     >
-                      <Text style={{ fontFamily: selectedMonthlySp === String(sp.id) ? Typography.bold : Typography.regular, fontSize: 13, color: foreground }}>
-                        {sp.name}
+                      <Ionicons name="search" size={13} color="#159A7C" />
+                      <Text style={{ fontSize: 12.5, fontFamily: Typography.medium, color: foreground }} numberOfLines={1}>
+                        {sug}
                       </Text>
                     </TouchableOpacity>
                   ))}
-                </ScrollView>
-              </View>
-            )}
+                </View>
+              )}
+            </View>
           </View>
         )}
 
@@ -4030,7 +4276,11 @@ export default function CustomerToolScreen() {
           <View style={[styles.banner, { backgroundColor: "#0E9E83", marginBottom: 2 }]}>
             <Ionicons name="receipt-outline" size={24} color="white" />
             <View style={{ flex: 1 }}>
-              <Text style={styles.bannerTitle}>{summary}</Text>
+              <Text style={styles.bannerTitle}>
+                {customerSearch.trim()
+                  ? `Total sales: ₹${Math.round(monthlyFilteredTotal).toLocaleString("en-IN")}`
+                  : summary}
+              </Text>
               <Text style={styles.bannerSub}>{visibleRows.length} processed sales lines in {monthLabel}</Text>
             </View>
           </View>

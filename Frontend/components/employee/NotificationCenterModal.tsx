@@ -231,7 +231,7 @@ export interface NotificationCenterModalProps {
   onClose: () => void;
 }
 
-type FilterTab = "all" | "unread" | "followups" | "tickets";
+type FilterTab = "all" | "unread" | "followups" | "tickets" | "updates";
 
 interface NotificationCardItemProps {
   item: FollowUpNotificationItem;
@@ -328,16 +328,6 @@ const NotificationCardItem: React.FC<NotificationCardItemProps> = ({
           },
         ]}
       >
-        {/* Subtle Left Accent Bar for Unread */}
-        {isUnread && (
-          <View
-            style={[
-              styles.leftAccentBar,
-              { backgroundColor: accentColor },
-            ]}
-          />
-        )}
-
         {/* Top Row: Clean Category Pill + Time + Delete */}
         <View style={styles.notifTopRow}>
           <View style={styles.pillContainer}>
@@ -687,6 +677,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   { key: "unread", label: `Unread (${unreadCount})` },
                   { key: "followups", label: `Follow-ups (${followUpCount})` },
                   { key: "tickets", label: `Tickets (${ticketCount})` },
+                  { key: "updates", label: "Updates (1)" },
                 ] as const
               ).map((tab) => {
                 const isSelected = activeFilter === tab.key;
@@ -749,7 +740,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.listContent}
           >
-            {activeFilter === "all" && (
+            {activeFilter === "updates" ? (
               <View
                 style={[
                   styles.notifCard,
@@ -809,9 +800,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   Hey! We've rolled out a major call-tracking optimization — faster call list loading, smoother pagination for large call histories, and more reliable background recording & sync.
                 </Text>
               </View>
-            )}
-
-            {filteredNotifications.length === 0 ? (
+            ) : filteredNotifications.length === 0 ? (
               <View style={styles.emptyState}>
                 <NotificationMascot isDark={isDark} />
                 <Text

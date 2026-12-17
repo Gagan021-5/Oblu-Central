@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,8 @@ import {
   StyleSheet,
   Linking,
   Alert,
+  Modal,
+  TouchableWithoutFeedback,
 } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -128,27 +130,65 @@ export default function CustomerDetailScreen() {
     }
   };
 
+  const [expectedDateModal, setExpectedDateModal] = useState<{
+    visible: boolean;
+    paymentId: string;
+    invoiceNum: string;
+  }>({ visible: false, paymentId: "", invoiceNum: "" });
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [selectedExpectedYMD, setSelectedExpectedYMD] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 3);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  });
+  const [savingExpectedDate, setSavingExpectedDate] = useState(false);
+
+  const toLocalYMD = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+
+  const todayMidnight = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
+
+  const expectedCalendarCells = useMemo(() => {
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ day: number | null; ymd: string; disabled: boolean }> = [];
+    for (let i = 0; i < firstDay; i++) {
+      cells.push({ day: null, ymd: `empty-${i}`, disabled: true });
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const cellDate = new Date(year, month, day);
+      cells.push({
+        day,
+        ymd: toLocalYMD(cellDate),
+        disabled: cellDate < todayMidnight,
+      });
+    }
+    return cells;
+  }, [calendarMonth, todayMidnight]);
+
   const handleUpdateExpectedDate = (paymentId: string, invoiceNum: string) => {
     if (!customer) return;
-    Alert.alert(
-      "Set Expected Payment Date",
-      `Invoice #${invoiceNum}: Select or schedule expected clearance:`,
-      [
-        {
-          text: "In 3 Days",
-          onPress: () => { const d = new Date(Date.now() + 3 * 86400000).toISOString().split("T")[0]; void saveExpectedDate(paymentId, d); },
-        },
-        {
-          text: "In 1 Week",
-          onPress: () => { const d = new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0]; void saveExpectedDate(paymentId, d); },
-        },
-        {
-          text: "In 2 Weeks",
-          onPress: () => { const d = new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0]; void saveExpectedDate(paymentId, d); },
-        },
-        { text: "Cancel", style: "cancel" },
-      ]
-    );
+    const d = new Date();
+    d.setDate(d.getDate() + 3);
+    setSelectedExpectedYMD(toLocalYMD(d));
+    setCalendarMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+    setExpectedDateModal({ visible: true, paymentId: String(paymentId), invoiceNum });
   };
 
   useEffect(() => {
@@ -902,7 +942,7 @@ export default function CustomerDetailScreen() {
                   >
                     {/* Header Row: Invoice & Status Pill / Ticket Pill */}
                     <View style={styles.paymentCardHeader}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 120 }}>
                         <Ionicons
                           name="receipt-outline"
                           size={18}
@@ -911,14 +951,15 @@ export default function CustomerDetailScreen() {
                         <Text
                           style={[
                             styles.invoiceNum,
-                            { color: t.text },
+                            { color: t.text, flexShrink: 1 },
                           ]}
+                          numberOfLines={1}
                         >
                           {p.invoiceNumber}
                         </Text>
                       </View>
 
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                         {isTicketRaised && (
                           <View style={styles.ticketBadgeRaised}>
                             <Ionicons name="alert-circle" size={11} color="#FF4D4F" />
@@ -1113,6 +1154,228 @@ export default function CustomerDetailScreen() {
         visible={drawerVisible}
         onClose={() => setDrawerVisible(false)}
       />
+
+      <Modal
+        visible={expectedDateModal.visible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setExpectedDateModal((prev) => ({ ...prev, visible: false }))}
+      >
+        <TouchableWithoutFeedback
+          onPress={() => setExpectedDateModal((prev) => ({ ...prev, visible: false }))}
+        >
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: isDark ? "rgba(0,0,0,0.7)" : "rgba(16,21,19,0.5)",
+              justifyContent: "center",
+              paddingHorizontal: 18,
+            }}
+          >
+            <TouchableWithoutFeedback>
+              <View
+                style={{
+                  borderRadius: 20,
+                  borderWidth: 1,
+                  padding: 18,
+                  backgroundColor: isDark ? "#0E1714" : "#FFFFFF",
+                  borderColor: isDark ? "#294039" : "#D8E0DC",
+                }}
+              >
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                  <Text style={{ fontSize: 16, fontFamily: Typography.bold, color: t.text }}>
+                    Set Expected Payment Date
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setExpectedDateModal((prev) => ({ ...prev, visible: false }))}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="close" size={20} color={t.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+                <Text style={{ fontSize: 12, fontFamily: Typography.medium, color: t.textSecondary, marginBottom: 12 }}>
+                  Invoice #{expectedDateModal.invoiceNum}
+                </Text>
+
+                {/* Quick Presets */}
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                  {[
+                    { label: "In 3 Days", days: 3 },
+                    { label: "In 1 Week", days: 7 },
+                    { label: "In 2 Weeks", days: 14 },
+                  ].map((opt) => {
+                    const d = new Date();
+                    d.setDate(d.getDate() + opt.days);
+                    const ymd = toLocalYMD(d);
+                    const active = selectedExpectedYMD === ymd;
+                    return (
+                      <TouchableOpacity
+                        key={opt.label}
+                        onPress={() => {
+                          setSelectedExpectedYMD(ymd);
+                          setCalendarMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+                        }}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: active ? t.primary : isDark ? "#294039" : "#D8E0DC",
+                          backgroundColor: active
+                            ? isDark
+                              ? "rgba(53,214,160,0.16)"
+                              : "#DDF4EA"
+                            : isDark
+                            ? "#121F1B"
+                            : "#F7F9F8",
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontFamily: Typography.semiBold, color: active ? t.primary : t.textSecondary }}>
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Built-in Calendar */}
+                <View
+                  style={{
+                    padding: 12,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    backgroundColor: isDark ? "#121F1B" : "#F7F9F8",
+                    borderColor: isDark ? "#294039" : "#D8E0DC",
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+                    <TouchableOpacity
+                      onPress={() => setCalendarMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}
+                      style={{ padding: 6 }}
+                    >
+                      <Ionicons name="chevron-back" size={18} color={t.text} />
+                    </TouchableOpacity>
+                    <Text style={{ fontSize: 13.5, fontFamily: Typography.bold, color: t.text }}>
+                      {calendarMonth.toLocaleString("en-US", { month: "long", year: "numeric" })}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => setCalendarMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))}
+                      style={{ padding: 6 }}
+                    >
+                      <Ionicons name="chevron-forward" size={18} color={t.text} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={{ flexDirection: "row", marginBottom: 6 }}>
+                    {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((wd) => (
+                      <Text
+                        key={wd}
+                        style={{
+                          width: "14.28%",
+                          textAlign: "center",
+                          fontSize: 11,
+                          fontFamily: Typography.semiBold,
+                          color: t.textSecondary,
+                        }}
+                      >
+                        {wd}
+                      </Text>
+                    ))}
+                  </View>
+
+                  <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                    {expectedCalendarCells.map((cell) => {
+                      if (cell.day === null) {
+                        return <View key={cell.ymd} style={{ width: "14.28%", height: 34 }} />;
+                      }
+                      const isDaySelected = selectedExpectedYMD === cell.ymd;
+                      const isToday = toLocalYMD(todayMidnight) === cell.ymd;
+                      return (
+                        <TouchableOpacity
+                          key={cell.ymd}
+                          disabled={cell.disabled}
+                          onPress={() => setSelectedExpectedYMD(cell.ymd)}
+                          style={{ width: "14.28%", height: 34, alignItems: "center", justifyContent: "center" }}
+                        >
+                          <View
+                            style={{
+                              width: 30,
+                              height: 30,
+                              borderRadius: 15,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              backgroundColor: isDaySelected
+                                ? t.primary
+                                : isToday
+                                ? isDark
+                                  ? "rgba(53,214,160,0.14)"
+                                  : "#E6F6F0"
+                                : "transparent",
+                              opacity: cell.disabled ? 0.3 : 1,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 12.5,
+                                fontFamily: isDaySelected ? Typography.bold : Typography.medium,
+                                color: isDaySelected ? (isDark ? "#080C0B" : "#FFFFFF") : t.text,
+                              }}
+                            >
+                              {cell.day}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+                  <TouchableOpacity
+                    onPress={() => setExpectedDateModal((prev) => ({ ...prev, visible: false }))}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 11,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: t.border,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontFamily: Typography.semiBold, color: t.textSecondary }}>
+                      Cancel
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={savingExpectedDate}
+                    onPress={async () => {
+                      setSavingExpectedDate(true);
+                      try {
+                        await saveExpectedDate(expectedDateModal.paymentId, selectedExpectedYMD);
+                        setExpectedDateModal((prev) => ({ ...prev, visible: false }));
+                      } finally {
+                        setSavingExpectedDate(false);
+                      }
+                    }}
+                    style={{
+                      flex: 1.4,
+                      paddingVertical: 11,
+                      borderRadius: 12,
+                      backgroundColor: t.primary,
+                      alignItems: "center",
+                      opacity: savingExpectedDate ? 0.6 : 1,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontFamily: Typography.bold, color: isDark ? "#080C0B" : "#FFFFFF" }}>
+                      {savingExpectedDate ? "Saving..." : `Save (${selectedExpectedYMD})`}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
     </View>
   );
 }
@@ -1382,8 +1645,10 @@ const styles = StyleSheet.create({
   },
   paymentCardHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
     marginBottom: 10,
   },
   ticketBadgeRaised: {
