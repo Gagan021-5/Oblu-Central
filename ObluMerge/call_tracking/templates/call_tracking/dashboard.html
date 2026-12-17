@@ -700,7 +700,7 @@
   </div>
 
   <script>
-    const HAS_TEAM = {{ has_team| yesno: "true,false" }};
+    const HAS_TEAM = {{ has_team|yesno:"true,false" }};
     const CURRENT_USER_ID = "{{ current_user_id }}";
     let activeTab = "timeline";
     let scope = HAS_TEAM ? "team" : "me";
