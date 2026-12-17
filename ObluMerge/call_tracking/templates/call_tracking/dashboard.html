@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -21,6 +22,7 @@
       --danger-soft: #fef2f2;
       --shadow: 0 4px 14px rgba(16, 21, 19, 0.05);
     }
+
     html[data-theme="dark"] {
       --bg: #0b1210;
       --surface: #111b18;
@@ -37,7 +39,13 @@
       --danger-soft: rgba(239, 68, 68, 0.14);
       --shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
     body {
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
@@ -45,6 +53,7 @@
       min-height: 100vh;
       transition: background .2s ease, color .2s ease;
     }
+
     header {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
@@ -58,7 +67,13 @@
       top: 0;
       z-index: 20;
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
     .back-btn {
       color: var(--text);
       background: var(--surface-2);
@@ -70,7 +85,12 @@
       border-radius: 10px;
       transition: all .15s ease;
     }
-    .back-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+    .back-btn:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
     .eyebrow {
       font-size: 10px;
       font-weight: 800;
@@ -78,8 +98,19 @@
       text-transform: uppercase;
       color: var(--primary);
     }
-    .brand h1 { font-size: 18px; font-weight: 800; letter-spacing: -0.3px; }
-    .header-right { display: flex; align-items: center; gap: 10px; }
+
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
     .theme-btn {
       background: var(--surface-2);
       color: var(--text);
@@ -90,7 +121,11 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .theme-btn:hover { border-color: var(--primary); }
+
+    .theme-btn:hover {
+      border-color: var(--primary);
+    }
+
     .user-pill {
       background: var(--primary-soft);
       color: var(--primary);
@@ -99,7 +134,12 @@
       font-size: 12px;
       font-weight: 700;
     }
-    .container { max-width: 1340px; margin: 0 auto; padding: 20px 24px 56px; }
+
+    .container {
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: 20px 24px 56px;
+    }
 
     /* Segmented Tabs (Call Timeline vs Analytics & Reports) */
     .seg-bar {
@@ -112,6 +152,7 @@
       box-shadow: var(--shadow);
       margin-bottom: 16px;
     }
+
     .seg-btn {
       border: none;
       background: transparent;
@@ -123,7 +164,11 @@
       cursor: pointer;
       transition: all .15s ease;
     }
-    .seg-btn.active { background: var(--primary); color: #fff; }
+
+    .seg-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
 
     /* Controls Card */
     .controls {
@@ -138,7 +183,13 @@
       box-shadow: var(--shadow);
       margin-bottom: 16px;
     }
-    .field { display: flex; flex-direction: column; gap: 5px; }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
     .field label {
       font-size: 10.5px;
       color: var(--muted);
@@ -146,7 +197,10 @@
       text-transform: uppercase;
       letter-spacing: 0.6px;
     }
-    select, input[type="text"], input[type="date"] {
+
+    select,
+    input[type="text"],
+    input[type="date"] {
       background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
@@ -156,8 +210,18 @@
       font-weight: 500;
       outline: none;
     }
-    select:focus, input:focus { border-color: var(--primary); }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    select:focus,
+    input:focus {
+      border-color: var(--primary);
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
     .chip {
       background: var(--surface-2);
       color: var(--muted);
@@ -169,8 +233,18 @@
       cursor: pointer;
       transition: all .15s ease;
     }
-    .chip:hover { border-color: var(--primary); color: var(--text); }
-    .chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    .chip:hover {
+      border-color: var(--primary);
+      color: var(--text);
+    }
+
+    .chip.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
     .btn {
       background: var(--primary);
       color: #fff;
@@ -181,7 +255,10 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .btn:hover { background: var(--primary-hover); }
+
+    .btn:hover {
+      background: var(--primary-hover);
+    }
 
     /* KPI Grid */
     .kpis {
@@ -190,6 +267,7 @@
       gap: 12px;
       margin-bottom: 18px;
     }
+
     .kpi {
       background: var(--surface);
       border: 1.5px solid var(--border);
@@ -199,16 +277,58 @@
       cursor: pointer;
       transition: transform .12s ease, border-color .15s ease, background .15s ease;
     }
-    .kpi:hover { transform: translateY(-1px); border-color: var(--primary); }
-    .kpi.selected-total { border-color: var(--primary); background: var(--primary-soft); }
-    .kpi.selected-incoming { border-color: var(--primary); background: var(--primary-soft); }
-    .kpi.selected-outgoing { border-color: var(--blue); background: var(--blue-soft); }
-    .kpi.selected-missed { border-color: var(--danger); background: var(--danger-soft); }
-    .kpi .lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; }
-    .kpi .val { font-size: 25px; font-weight: 800; margin-top: 6px; letter-spacing: -0.4px; }
-    .kpi.green .val { color: var(--primary); }
-    .kpi.blue .val { color: var(--blue); }
-    .kpi.red .val { color: var(--danger); }
+
+    .kpi:hover {
+      transform: translateY(-1px);
+      border-color: var(--primary);
+    }
+
+    .kpi.selected-total {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .kpi.selected-incoming {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .kpi.selected-outgoing {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    .kpi.selected-missed {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .kpi .lbl {
+      font-size: 10.5px;
+      color: var(--muted);
+      text-transform: uppercase;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    .kpi .val {
+      font-size: 25px;
+      font-weight: 800;
+      margin-top: 6px;
+      letter-spacing: -0.4px;
+    }
+
+    .kpi.green .val {
+      color: var(--primary);
+    }
+
+    .kpi.blue .val {
+      color: var(--blue);
+    }
+
+    .kpi.red .val {
+      color: var(--danger);
+    }
 
     /* Cards & Table */
     .card {
@@ -218,6 +338,7 @@
       box-shadow: var(--shadow);
       overflow: hidden;
     }
+
     .card-head {
       padding: 14px 18px;
       border-bottom: 1px solid var(--border);
@@ -227,9 +348,25 @@
       flex-wrap: wrap;
       gap: 8px;
     }
-    .card-title { font-size: 15px; font-weight: 800; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid var(--border); }
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th,
+    td {
+      padding: 12px 15px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
     th {
       font-size: 10.5px;
       color: var(--muted);
@@ -238,8 +375,17 @@
       background: var(--surface-2);
       font-weight: 700;
     }
-    tr:hover td { background: var(--surface-2); }
-    .emp-cell { display: flex; align-items: center; gap: 9px; }
+
+    tr:hover td {
+      background: var(--surface-2);
+    }
+
+    .emp-cell {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
     .avatar {
       width: 30px;
       height: 30px;
@@ -253,6 +399,7 @@
       font-weight: 800;
       flex-shrink: 0;
     }
+
     .badge {
       display: inline-block;
       padding: 4px 10px;
@@ -261,10 +408,28 @@
       font-weight: 700;
       text-transform: capitalize;
     }
-    .badge.incoming { background: var(--primary-soft); color: var(--primary); }
-    .badge.outgoing { background: var(--blue-soft); color: var(--blue); }
-    .badge.missed { background: var(--danger-soft); color: var(--danger); }
-    audio { height: 32px; max-width: 240px; border-radius: 999px; }
+
+    .badge.incoming {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    .badge.outgoing {
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+
+    .badge.missed {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    audio {
+      height: 32px;
+      max-width: 240px;
+      border-radius: 999px;
+    }
+
     .pager {
       padding: 13px 18px;
       display: flex;
@@ -273,6 +438,7 @@
       font-size: 13px;
       color: var(--muted);
     }
+
     .pager button {
       background: var(--surface-2);
       color: var(--text);
@@ -282,8 +448,16 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .pager button:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
-    .pager button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .pager button:hover:not(:disabled) {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .pager button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
 
     /* Analytics Grid */
     .analytics-grid {
@@ -291,7 +465,11 @@
       grid-template-columns: 2fr 1fr;
       gap: 16px;
     }
-    .chart-box { padding: 18px; }
+
+    .chart-box {
+      padding: 18px;
+    }
+
     .chart-meta {
       display: flex;
       gap: 18px;
@@ -302,11 +480,35 @@
       font-size: 12.5px;
       color: var(--muted);
     }
-    .chart-meta strong { color: var(--text); }
-    .breakdown-item { margin-bottom: 14px; }
-    .breakdown-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-    .bar-track { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-    .bar-fill { height: 100%; border-radius: 999px; }
+
+    .chart-meta strong {
+      color: var(--text);
+    }
+
+    .breakdown-item {
+      margin-bottom: 14px;
+    }
+
+    .breakdown-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .bar-track {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+
     .top-num-row {
       display: flex;
       justify-content: space-between;
@@ -315,14 +517,23 @@
       border-bottom: 1px solid var(--border);
       font-size: 13px;
     }
-    .top-num-row:last-child { border-bottom: none; }
+
+    .top-num-row:last-child {
+      border-bottom: none;
+    }
 
     @media (max-width: 900px) {
-      .analytics-grid { grid-template-columns: 1fr; }
-      .table-wrap { overflow-x: auto; }
+      .analytics-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .table-wrap {
+        overflow-x: auto;
+      }
     }
   </style>
 </head>
+
 <body>
   <header>
     <div class="brand">
@@ -387,28 +598,35 @@
 
       <div class="field" style="flex: 1; min-width: 190px;">
         <label>Search</label>
-        <input type="text" id="searchInput" placeholder="Search phone number or employee..." oninput="debouncedSearch()" />
+        <input type="text" id="searchInput" placeholder="Search phone number or employee..."
+          oninput="debouncedSearch()" />
       </div>
     </div>
 
     <div class="kpis">
       <div class="kpi selected-total" id="cardTotal" onclick="setCallType('all')">
-        <div class="lbl">Total Calls</div><div class="val" id="kpiTotal">-</div>
+        <div class="lbl">Total Calls</div>
+        <div class="val" id="kpiTotal">-</div>
       </div>
       <div class="kpi green" id="cardIn" onclick="setCallType('incoming')">
-        <div class="lbl">Incoming</div><div class="val" id="kpiIn">-</div>
+        <div class="lbl">Incoming</div>
+        <div class="val" id="kpiIn">-</div>
       </div>
       <div class="kpi blue" id="cardOut" onclick="setCallType('outgoing')">
-        <div class="lbl">Outgoing</div><div class="val" id="kpiOut">-</div>
+        <div class="lbl">Outgoing</div>
+        <div class="val" id="kpiOut">-</div>
       </div>
       <div class="kpi red" id="cardMissed" onclick="setCallType('missed')">
-        <div class="lbl">Missed</div><div class="val" id="kpiMissed">-</div>
+        <div class="lbl">Missed</div>
+        <div class="val" id="kpiMissed">-</div>
       </div>
       <div class="kpi">
-        <div class="lbl">Talk Time</div><div class="val" id="kpiDuration">-</div>
+        <div class="lbl">Talk Time</div>
+        <div class="val" id="kpiDuration">-</div>
       </div>
       <div class="kpi">
-        <div class="lbl">Avg / Call</div><div class="val" id="kpiAvg">-</div>
+        <div class="lbl">Avg / Call</div>
+        <div class="val" id="kpiAvg">-</div>
       </div>
     </div>
 
@@ -431,7 +649,9 @@
             </tr>
           </thead>
           <tbody id="logsBody">
-            <tr><td colspan="6" style="text-align:center; color: var(--muted); padding: 28px;">Loading call logs...</td></tr>
+            <tr>
+              <td colspan="6" style="text-align:center; color: var(--muted); padding: 28px;">Loading call logs...</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -480,7 +700,7 @@
   </div>
 
   <script>
-    const HAS_TEAM = {{ has_team|yesno:"true,false" }};
+    const HAS_TEAM = {{ has_team| yesno: "true,false" }};
     const CURRENT_USER_ID = "{{ current_user_id }}";
     let activeTab = "timeline";
     let scope = HAS_TEAM ? "team" : "me";
@@ -615,7 +835,22 @@
           opt.textContent = u.username;
           sel.appendChild(opt);
         });
-      } catch (e) {}
+      } catch (e) { }
+    }
+
+    function escapeHtml(str) {
+      return String(str || "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
+    }
+
+    function renderContactLabel(item) {
+      const phone = escapeHtml(item.phone_number || "-");
+      if (item.contact_type === "customer" && item.contact_name) {
+        return `<span title="${phone}" style="color:#059669;font-weight:700;">${escapeHtml(item.contact_name)}</span>`;
+      }
+      if (item.contact_type === "employee" && item.contact_name) {
+        return `<span title="${phone}" style="color:#4f46e5;font-weight:700;">${escapeHtml(item.contact_name)}</span>`;
+      }
+      return phone;
     }
 
     function renderAnalytics(d, range) {
@@ -776,21 +1011,6 @@
         return;
       }
 
-      function escapeHtml(str) {
-        return String(str || "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
-      }
-
-      function renderContactLabel(item) {
-        const phone = escapeHtml(item.phone_number || "-");
-        if (item.contact_type === "customer" && item.contact_name) {
-          return `<span title="${phone}" style="color:#059669;font-weight:700;">${escapeHtml(item.contact_name)}</span>`;
-        }
-        if (item.contact_type === "employee" && item.contact_name) {
-          return `<span title="${phone}" style="color:#4f46e5;font-weight:700;">${escapeHtml(item.contact_name)}</span>`;
-        }
-        return phone;
-      }
-
       body.innerHTML = rows.map(r => {
         const name = r.username || "-";
         const initials = name.slice(0, 2).toUpperCase();
@@ -825,4 +1045,5 @@
     })();
   </script>
 </body>
+
 </html>
