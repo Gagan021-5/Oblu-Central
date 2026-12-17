@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Modal,
   View,
@@ -31,40 +31,18 @@ const COMMON_PURPOSES = [
 ];
 
 const PRESET_DATES = ["Today", "Tomorrow", "In 3 Days", "Next Monday", "Custom Date"];
-const PRESET_TIMES = ["10:30 AM", "02:00 PM", "04:30 PM", "06:00 PM"];
+const PRESET_TIMES = ["10:30 AM", "02:00 PM", "04:30 PM", "Custom Time"];
+const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 
 const toLocalYMD = (d: Date) => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
-};
-
-const parseCustomDateToYMD = (raw: string): string | null => {
-  const s = raw.trim();
-  if (!s) return null;
-  let y = 0;
-  let m = 0;
-  let d = 0;
-  const ymd = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (ymd) {
-    y = parseInt(ymd[1], 10);
-    m = parseInt(ymd[2], 10);
-    d = parseInt(ymd[3], 10);
-  } else if (dmy) {
-    d = parseInt(dmy[1], 10);
-    m = parseInt(dmy[2], 10);
-    y = parseInt(dmy[3], 10);
-  } else {
-    return null;
-  }
-  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-  const dt = new Date(y, m - 1, d);
-  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
-    return null;
-  }
-  return toLocalYMD(dt);
 };
 
 const resolvePresetToYMD = (preset: string): string => {
@@ -88,36 +66,64 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
   targetName,
 }) => {
   const { colors, isDark } = useTheme();
+  const todayMidnight = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
 
   const [purpose, setPurpose] = useState(COMMON_PURPOSES[0]);
   const [date, setDate] = useState(PRESET_DATES[1]);
-  const [customDate, setCustomDate] = useState("");
-  const [dateError, setDateError] = useState("");
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [selectedCalendarYMD, setSelectedCalendarYMD] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return toLocalYMD(d);
+  });
+
   const [time, setTime] = useState(PRESET_TIMES[0]);
+  const [customHour, setCustomHour] = useState(11);
+  const [customMinute, setCustomMinute] = useState(0);
+  const [customPeriod, setCustomPeriod] = useState<"AM" | "PM">("AM");
   const [notes, setNotes] = useState("");
 
-  const handleSave = () => {
-    let resolvedDate = "";
-    if (date === "Custom Date") {
-      const parsed = parseCustomDateToYMD(customDate);
-      if (!parsed) {
-        setDateError("Enter a valid date (YYYY-MM-DD or DD/MM/YYYY)");
-        return;
-      }
-      resolvedDate = parsed;
-    } else {
-      resolvedDate = resolvePresetToYMD(date);
+  const calendarCells = useMemo(() => {
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ day: number | null; ymd: string; disabled: boolean }> = [];
+    for (let i = 0; i < firstDay; i++) {
+      cells.push({ day: null, ymd: `empty-${i}`, disabled: true });
     }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const cellDate = new Date(year, month, day);
+      cells.push({
+        day,
+        ymd: toLocalYMD(cellDate),
+        disabled: cellDate < todayMidnight,
+      });
+    }
+    return cells;
+  }, [calendarMonth, todayMidnight]);
 
-    setDateError("");
+  const formattedCustomTime = `${String(customHour).padStart(2, "0")}:${String(customMinute).padStart(2, "0")} ${customPeriod}`;
+
+  const handleSave = () => {
+    const resolvedDate =
+      date === "Custom Date" ? selectedCalendarYMD : resolvePresetToYMD(date);
+    const resolvedTime = time === "Custom Time" ? formattedCustomTime : time;
+
     onSchedule({
       purpose,
       date: resolvedDate,
-      time,
+      time: resolvedTime,
       notes: notes.trim() || "Follow up on scheduled agenda.",
     });
     setNotes("");
-    setCustomDate("");
     onClose();
   };
 
@@ -278,7 +284,6 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
                           ]}
                           onPress={() => {
                             setDate(item);
-                            setDateError("");
                           }}
                         >
                           <Text
@@ -301,36 +306,136 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
                   </View>
 
                   {date === "Custom Date" && (
-                    <View style={{ marginTop: 8 }}>
-                      <TextInput
-                        style={[
-                          styles.textArea,
-                          {
-                            minHeight: 44,
-                            paddingVertical: 10,
-                            backgroundColor: isDark ? "#121F1B" : "#F7F9F8",
-                            borderColor: dateError
-                              ? "#EF4444"
-                              : isDark
-                              ? "#294039"
-                              : "#D8E0DC",
-                            color: isDark ? "#F1F7F4" : "#101513",
-                          },
-                        ]}
-                        placeholder="YYYY-MM-DD or DD/MM/YYYY (e.g. 2027-01-17)"
-                        placeholderTextColor={isDark ? "#65756F" : "#87928D"}
-                        value={customDate}
-                        onChangeText={(txt) => {
-                          setCustomDate(txt);
-                          if (dateError) setDateError("");
+                    <View
+                      style={{
+                        marginTop: 10,
+                        padding: 12,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        backgroundColor: isDark ? "#121F1B" : "#F7F9F8",
+                        borderColor: isDark ? "#294039" : "#D8E0DC",
+                      }}
+                    >
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginBottom: 10,
                         }}
-                        keyboardType="numbers-and-punctuation"
-                      />
-                      {!!dateError && (
-                        <Text style={{ color: "#EF4444", fontSize: 11, marginTop: 4, fontFamily: Typography.medium }}>
-                          {dateError}
+                      >
+                        <TouchableOpacity
+                          onPress={() =>
+                            setCalendarMonth(
+                              (m) => new Date(m.getFullYear(), m.getMonth() - 1, 1)
+                            )
+                          }
+                          style={{ padding: 6 }}
+                        >
+                          <Ionicons
+                            name="chevron-back"
+                            size={18}
+                            color={isDark ? "#F1F7F4" : "#101513"}
+                          />
+                        </TouchableOpacity>
+                        <Text
+                          style={{
+                            fontSize: 13.5,
+                            fontFamily: Typography.bold,
+                            color: isDark ? "#F1F7F4" : "#101513",
+                          }}
+                        >
+                          {MONTH_NAMES[calendarMonth.getMonth()]} {calendarMonth.getFullYear()}
                         </Text>
-                      )}
+                        <TouchableOpacity
+                          onPress={() =>
+                            setCalendarMonth(
+                              (m) => new Date(m.getFullYear(), m.getMonth() + 1, 1)
+                            )
+                          }
+                          style={{ padding: 6 }}
+                        >
+                          <Ionicons
+                            name="chevron-forward"
+                            size={18}
+                            color={isDark ? "#F1F7F4" : "#101513"}
+                          />
+                        </TouchableOpacity>
+                      </View>
+
+                      <View style={{ flexDirection: "row", marginBottom: 6 }}>
+                        {WEEKDAYS.map((wd) => (
+                          <Text
+                            key={wd}
+                            style={{
+                              width: "14.28%",
+                              textAlign: "center",
+                              fontSize: 11,
+                              fontFamily: Typography.semiBold,
+                              color: isDark ? "#8FA09A" : "#5E6964",
+                            }}
+                          >
+                            {wd}
+                          </Text>
+                        ))}
+                      </View>
+
+                      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                        {calendarCells.map((cell) => {
+                          if (cell.day === null) {
+                            return <View key={cell.ymd} style={{ width: "14.28%", height: 34 }} />;
+                          }
+                          const isDaySelected = selectedCalendarYMD === cell.ymd;
+                          const isToday = toLocalYMD(todayMidnight) === cell.ymd;
+                          return (
+                            <TouchableOpacity
+                              key={cell.ymd}
+                              disabled={cell.disabled}
+                              onPress={() => setSelectedCalendarYMD(cell.ymd)}
+                              style={{
+                                width: "14.28%",
+                                height: 34,
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              <View
+                                style={{
+                                  width: 30,
+                                  height: 30,
+                                  borderRadius: 15,
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  backgroundColor: isDaySelected
+                                    ? colors.primary
+                                    : isToday
+                                    ? isDark
+                                      ? "rgba(53,214,160,0.14)"
+                                      : "#E6F6F0"
+                                    : "transparent",
+                                  opacity: cell.disabled ? 0.3 : 1,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 12.5,
+                                    fontFamily: isDaySelected ? Typography.bold : Typography.medium,
+                                    color: isDaySelected
+                                      ? isDark
+                                        ? "#080C0B"
+                                        : "#FFFFFF"
+                                      : isDark
+                                      ? "#F1F7F4"
+                                      : "#101513",
+                                  }}
+                                >
+                                  {cell.day}
+                                </Text>
+                              </View>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
                     </View>
                   )}
 
@@ -387,6 +492,206 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
                     })}
                   </View>
 
+                  {time === "Custom Time" && (
+                    <View
+                      style={{
+                        marginTop: 10,
+                        padding: 12,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        backgroundColor: isDark ? "#121F1B" : "#F7F9F8",
+                        borderColor: isDark ? "#294039" : "#D8E0DC",
+                      }}
+                    >
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 10,
+                        }}
+                      >
+                        {/* Hour Stepper */}
+                        <View style={{ alignItems: "center" }}>
+                          <TouchableOpacity
+                            onPress={() => setCustomHour((h) => (h >= 12 ? 1 : h + 1))}
+                            style={{ padding: 6 }}
+                          >
+                            <Ionicons name="chevron-up" size={18} color={colors.primary} />
+                          </TouchableOpacity>
+                          <View
+                            style={{
+                              minWidth: 52,
+                              paddingVertical: 6,
+                              borderRadius: 10,
+                              borderWidth: 1,
+                              borderColor: isDark ? "#294039" : "#D8E0DC",
+                              backgroundColor: isDark ? "#0E1714" : "#FFFFFF",
+                              alignItems: "center",
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 18,
+                                fontFamily: Typography.bold,
+                                color: isDark ? "#F1F7F4" : "#101513",
+                              }}
+                            >
+                              {String(customHour).padStart(2, "0")}
+                            </Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={() => setCustomHour((h) => (h <= 1 ? 12 : h - 1))}
+                            style={{ padding: 6 }}
+                          >
+                            <Ionicons name="chevron-down" size={18} color={colors.primary} />
+                          </TouchableOpacity>
+                        </View>
+
+                        <Text
+                          style={{
+                            fontSize: 20,
+                            fontFamily: Typography.bold,
+                            color: isDark ? "#8FA09A" : "#5E6964",
+                          }}
+                        >
+                          :
+                        </Text>
+
+                        {/* Minute Stepper */}
+                        <View style={{ alignItems: "center" }}>
+                          <TouchableOpacity
+                            onPress={() => setCustomMinute((m) => (m + 1) % 60)}
+                            style={{ padding: 6 }}
+                          >
+                            <Ionicons name="chevron-up" size={18} color={colors.primary} />
+                          </TouchableOpacity>
+                          <View
+                            style={{
+                              minWidth: 52,
+                              paddingVertical: 6,
+                              borderRadius: 10,
+                              borderWidth: 1,
+                              borderColor: isDark ? "#294039" : "#D8E0DC",
+                              backgroundColor: isDark ? "#0E1714" : "#FFFFFF",
+                              alignItems: "center",
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 18,
+                                fontFamily: Typography.bold,
+                                color: isDark ? "#F1F7F4" : "#101513",
+                              }}
+                            >
+                              {String(customMinute).padStart(2, "0")}
+                            </Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={() => setCustomMinute((m) => (m - 1 + 60) % 60)}
+                            style={{ padding: 6 }}
+                          >
+                            <Ionicons name="chevron-down" size={18} color={colors.primary} />
+                          </TouchableOpacity>
+                        </View>
+
+                        {/* AM / PM Toggle */}
+                        <View style={{ gap: 6, marginLeft: 4 }}>
+                          {(["AM", "PM"] as const).map((p) => {
+                            const active = customPeriod === p;
+                            return (
+                              <TouchableOpacity
+                                key={p}
+                                onPress={() => setCustomPeriod(p)}
+                                style={{
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 6,
+                                  borderRadius: 8,
+                                  borderWidth: 1,
+                                  borderColor: active
+                                    ? colors.primary
+                                    : isDark
+                                    ? "#294039"
+                                    : "#D8E0DC",
+                                  backgroundColor: active
+                                    ? colors.primary
+                                    : isDark
+                                    ? "#0E1714"
+                                    : "#FFFFFF",
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    fontFamily: Typography.bold,
+                                    color: active
+                                      ? isDark
+                                        ? "#080C0B"
+                                        : "#FFFFFF"
+                                      : isDark
+                                      ? "#8FA09A"
+                                      : "#5E6964",
+                                  }}
+                                >
+                                  {p}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "center",
+                          gap: 8,
+                          marginTop: 8,
+                        }}
+                      >
+                        {[0, 15, 30, 45].map((minVal) => {
+                          const active = customMinute === minVal;
+                          return (
+                            <TouchableOpacity
+                              key={minVal}
+                              onPress={() => setCustomMinute(minVal)}
+                              style={{
+                                paddingHorizontal: 10,
+                                paddingVertical: 4,
+                                borderRadius: 999,
+                                borderWidth: 1,
+                                borderColor: active
+                                  ? colors.primary
+                                  : isDark
+                                  ? "#294039"
+                                  : "#D8E0DC",
+                                backgroundColor: active
+                                  ? isDark
+                                    ? "rgba(53,214,160,0.16)"
+                                    : "#DDF4EA"
+                                  : "transparent",
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  fontFamily: Typography.semiBold,
+                                  color: active
+                                    ? colors.primary
+                                    : isDark
+                                    ? "#8FA09A"
+                                    : "#5E6964",
+                                }}
+                              >
+                                :{String(minVal).padStart(2, "0")}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )}
+
                   {/* Agenda Notes */}
                   <Text
                     style={[
@@ -414,45 +719,11 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
                     textAlignVertical="top"
                   />
 
-                  {/* 1-Day Prior Notification Assurance Capsule */}
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                      backgroundColor: isDark ? "rgba(53, 214, 160, 0.1)" : "#EAF7F1",
-                      borderColor: isDark ? "rgba(53, 214, 160, 0.25)" : "rgba(0, 168, 121, 0.25)",
-                      borderWidth: 1,
-                      borderRadius: 12,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      marginTop: 14,
-                      marginBottom: 16,
-                    }}
-                  >
-                    <Ionicons
-                      name="notifications-circle"
-                      size={20}
-                      color={isDark ? "#35D6A0" : "#00A879"}
-                    />
-                    <Text
-                      style={{
-                        flex: 1,
-                        fontSize: 11,
-                        fontFamily: Typography.medium,
-                        color: isDark ? "#A4EED4" : "#007A58",
-                        lineHeight: 15,
-                      }}
-                    >
-                      Real-time outer mobile notification (heads-up style) & in-app reminder active 1 day prior.
-                    </Text>
-                  </View>
-
                   {/* Schedule Button */}
                   <TouchableOpacity
                     style={[
                       styles.scheduleButton,
-                      { backgroundColor: colors.primary },
+                      { backgroundColor: colors.primary, marginTop: 18 },
                     ]}
                     onPress={handleSave}
                     activeOpacity={0.8}
