@@ -127,11 +127,19 @@ function parseFollowUpDateTime(dateStr: string, timeStr: string): Date {
     const distance = (1 + 7 - day) % 7 || 7;
     target.setDate(target.getDate() + distance);
   } else {
-    const parsed = new Date(dateStr);
-    if (!isNaN(parsed.getTime())) {
-      target.setFullYear(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+    const ymd = dateStr.trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    const dmy = dateStr.trim().match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (ymd) {
+      target.setFullYear(parseInt(ymd[1], 10), parseInt(ymd[2], 10) - 1, parseInt(ymd[3], 10));
+    } else if (dmy) {
+      target.setFullYear(parseInt(dmy[3], 10), parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10));
     } else {
-      target.setDate(target.getDate() + 1);
+      const parsed = new Date(dateStr);
+      if (!isNaN(parsed.getTime())) {
+        target.setFullYear(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+      } else {
+        target.setDate(target.getDate() + 1);
+      }
     }
   }
 
@@ -307,17 +315,23 @@ export async function scheduleFollowUpNotifications(params: {
   // Compute 1 day before: meetingDate - 24 hours
   const oneDayBeforeDate = new Date(meetingDate.getTime() - 24 * 60 * 60 * 1000);
 
+  const cleanNote =
+    notes && notes.trim() && notes.trim() !== "Follow up on scheduled agenda."
+      ? notes.trim()
+      : "";
+  const noteSuffix = cleanNote ? ` • Note: ${cleanNote}` : "";
+
   // In-app notification item (1 Day Reminder)
   const reminderNotification: FollowUpNotificationItem = {
     id: `notif-${Date.now()}-reminder`,
     title: `⏰ Follow-up Tomorrow: ${customerName}`,
-    body: `${purpose} at ${followUpTime}. ${notes ? `Note: ${notes}` : ""}`,
+    body: `${purpose} at ${followUpTime}.${cleanNote ? ` Note: ${cleanNote}` : ""}`,
     customerName,
     customerId,
     followUpDate,
     followUpTime,
     purpose,
-    notes,
+    notes: cleanNote || notes,
     createdAt: new Date().toISOString(),
     read: false,
     type: "1_day_reminder",
@@ -331,8 +345,8 @@ export async function scheduleFollowUpNotifications(params: {
         await Notifications.scheduleNotificationAsync({
           content: {
             title: `⏰ Follow-up Tomorrow: ${customerName}`,
-            body: `You have a scheduled follow-up tomorrow at ${followUpTime} for "${purpose}".`,
-            data: { customerId, customerName, followUpDate, followUpTime, purpose },
+            body: `Tomorrow at ${followUpTime} with ${customerName} — ${purpose}${noteSuffix}`,
+            data: { customerId, customerName, followUpDate, followUpTime, purpose, notes: cleanNote },
             sound: true,
             color: "#00A879",
           },
@@ -345,8 +359,8 @@ export async function scheduleFollowUpNotifications(params: {
         await Notifications.scheduleNotificationAsync({
           content: {
             title: `⏰ Follow-up Tomorrow: ${customerName}`,
-            body: `Reminder: You have a scheduled follow-up at ${followUpTime} with ${customerName} for "${purpose}".`,
-            data: { customerId, customerName, followUpDate, followUpTime, purpose },
+            body: `Reminder: ${followUpTime} with ${customerName} — ${purpose}${noteSuffix}`,
+            data: { customerId, customerName, followUpDate, followUpTime, purpose, notes: cleanNote },
             sound: true,
             color: "#00A879",
           },

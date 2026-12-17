@@ -6,7 +6,6 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { FontSizes, Radius, Typography } from "@/constants/theme";
 
 export type CustomerPaymentFilter = "all" | "paid" | "pending" | "overdue" | "no_payment";
-export type CustomerBalanceFilter = "all" | "outstanding";
 export type CustomerSortOption = "default" | "name_asc" | "name_desc" | "outstanding_high" | "outstanding_low";
 export type CustomerActivityFilter = "all" | "followup_due" | "payment_pending" | "recently_contacted";
 
@@ -16,7 +15,6 @@ interface CustomerFilterSheetProps {
   activityFilter?: CustomerActivityFilter;
   onActivityFilterChange?: (value: CustomerActivityFilter) => void;
   paymentFilter: CustomerPaymentFilter;
-  balanceFilter: CustomerBalanceFilter;
   sortOption: CustomerSortOption;
   salespersonFilter?: string | number;
   onSalespersonFilterChange?: (value: string | number) => void;
@@ -25,7 +23,6 @@ interface CustomerFilterSheetProps {
   salespersonOptions?: Array<{ id: number; name: string }>;
   stateOptions?: string[];
   onPaymentFilterChange: (value: CustomerPaymentFilter) => void;
-  onBalanceFilterChange: (value: CustomerBalanceFilter) => void;
   onSortOptionChange: (value: CustomerSortOption) => void;
   onClose: () => void;
   onReset: () => void;
@@ -52,7 +49,6 @@ export function CustomerFilterSheet({
   activityFilter = "all",
   onActivityFilterChange,
   paymentFilter,
-  balanceFilter,
   sortOption,
   salespersonFilter = "all",
   onSalespersonFilterChange,
@@ -61,7 +57,6 @@ export function CustomerFilterSheet({
   salespersonOptions = [],
   stateOptions = [],
   onPaymentFilterChange,
-  onBalanceFilterChange,
   onSortOptionChange,
   onClose,
   onReset,
@@ -163,12 +158,6 @@ export function CustomerFilterSheet({
               {PAYMENT_OPTIONS.map((option) =>
                 renderChoice(paymentFilter === option.value, option.label, () => onPaymentFilterChange(option.value))
               )}
-            </View>
-
-            <Text style={[styles.sectionLabel, styles.sortLabel, { color: colors.textSecondary }]}>OUTSTANDING BALANCE</Text>
-            <View style={styles.optionsGroup}>
-              {renderChoice(balanceFilter === "all", "Any balance", () => onBalanceFilterChange("all"))}
-              {renderChoice(balanceFilter === "outstanding", "Has outstanding balance", () => onBalanceFilterChange("outstanding"))}
             </View>
 
             {onSalespersonFilterChange ? (

@@ -30,8 +30,56 @@ const COMMON_PURPOSES = [
   "Proposal Discussion",
 ];
 
-const PRESET_DATES = ["Today", "Tomorrow", "In 3 Days", "Next Monday"];
+const PRESET_DATES = ["Today", "Tomorrow", "In 3 Days", "Next Monday", "Custom Date"];
 const PRESET_TIMES = ["10:30 AM", "02:00 PM", "04:30 PM", "06:00 PM"];
+
+const toLocalYMD = (d: Date) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+};
+
+const parseCustomDateToYMD = (raw: string): string | null => {
+  const s = raw.trim();
+  if (!s) return null;
+  let y = 0;
+  let m = 0;
+  let d = 0;
+  const ymd = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (ymd) {
+    y = parseInt(ymd[1], 10);
+    m = parseInt(ymd[2], 10);
+    d = parseInt(ymd[3], 10);
+  } else if (dmy) {
+    d = parseInt(dmy[1], 10);
+    m = parseInt(dmy[2], 10);
+    y = parseInt(dmy[3], 10);
+  } else {
+    return null;
+  }
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    return null;
+  }
+  return toLocalYMD(dt);
+};
+
+const resolvePresetToYMD = (preset: string): string => {
+  const target = new Date();
+  if (preset === "Tomorrow") {
+    target.setDate(target.getDate() + 1);
+  } else if (preset === "In 3 Days") {
+    target.setDate(target.getDate() + 3);
+  } else if (preset === "Next Monday") {
+    const day = target.getDay();
+    const distance = (1 + 7 - day) % 7 || 7;
+    target.setDate(target.getDate() + distance);
+  }
+  return toLocalYMD(target);
+};
 
 export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
   visible,
@@ -43,17 +91,33 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
 
   const [purpose, setPurpose] = useState(COMMON_PURPOSES[0]);
   const [date, setDate] = useState(PRESET_DATES[1]);
+  const [customDate, setCustomDate] = useState("");
+  const [dateError, setDateError] = useState("");
   const [time, setTime] = useState(PRESET_TIMES[0]);
   const [notes, setNotes] = useState("");
 
   const handleSave = () => {
+    let resolvedDate = "";
+    if (date === "Custom Date") {
+      const parsed = parseCustomDateToYMD(customDate);
+      if (!parsed) {
+        setDateError("Enter a valid date (YYYY-MM-DD or DD/MM/YYYY)");
+        return;
+      }
+      resolvedDate = parsed;
+    } else {
+      resolvedDate = resolvePresetToYMD(date);
+    }
+
+    setDateError("");
     onSchedule({
       purpose,
-      date,
+      date: resolvedDate,
       time,
       notes: notes.trim() || "Follow up on scheduled agenda.",
     });
     setNotes("");
+    setCustomDate("");
     onClose();
   };
 
@@ -212,7 +276,10 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
                                 : "#D8E0DC",
                             },
                           ]}
-                          onPress={() => setDate(item)}
+                          onPress={() => {
+                            setDate(item);
+                            setDateError("");
+                          }}
                         >
                           <Text
                             style={[
@@ -232,6 +299,40 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
                       );
                     })}
                   </View>
+
+                  {date === "Custom Date" && (
+                    <View style={{ marginTop: 8 }}>
+                      <TextInput
+                        style={[
+                          styles.textArea,
+                          {
+                            minHeight: 44,
+                            paddingVertical: 10,
+                            backgroundColor: isDark ? "#121F1B" : "#F7F9F8",
+                            borderColor: dateError
+                              ? "#EF4444"
+                              : isDark
+                              ? "#294039"
+                              : "#D8E0DC",
+                            color: isDark ? "#F1F7F4" : "#101513",
+                          },
+                        ]}
+                        placeholder="YYYY-MM-DD or DD/MM/YYYY (e.g. 2027-01-17)"
+                        placeholderTextColor={isDark ? "#65756F" : "#87928D"}
+                        value={customDate}
+                        onChangeText={(txt) => {
+                          setCustomDate(txt);
+                          if (dateError) setDateError("");
+                        }}
+                        keyboardType="numbers-and-punctuation"
+                      />
+                      {!!dateError && (
+                        <Text style={{ color: "#EF4444", fontSize: 11, marginTop: 4, fontFamily: Typography.medium }}>
+                          {dateError}
+                        </Text>
+                      )}
+                    </View>
+                  )}
 
                   {/* Time Chips */}
                   <Text

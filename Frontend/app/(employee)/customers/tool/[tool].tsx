@@ -299,6 +299,9 @@ export default function CustomerToolScreen() {
         if (customerSalesperson !== "All Salespeople") {
           params.salesperson = customerSalesperson;
         }
+        if (debouncedCustomerSearch.trim()) {
+          params.search = debouncedCustomerSearch.trim();
+        }
         result = await api.get("/customers/workspace/team-customers/", { params });
         if (!result?.data || (Array.isArray(result.data) && result.data.length === 0)) {
           result = await api.get("/customers/", { params: { page: pageToLoad, page_size: 50, ...params } });
@@ -500,7 +503,7 @@ export default function CustomerToolScreen() {
   }, [tool, availableSalespersons.length]);
 
   useEffect(() => {
-    if (tool !== "cross-selling") return;
+    if (tool !== "cross-selling" && tool !== "team-customers") return;
     if (customerSearch === debouncedCustomerSearch) return;
     const timer = setTimeout(() => setDebouncedCustomerSearch(customerSearch), 300);
     return () => clearTimeout(timer);
@@ -547,10 +550,15 @@ export default function CustomerToolScreen() {
         const id = row.unitId == null ? "" : String(row.unitId);
         if (id) units.set(id, [...(units.get(id) || []), row]);
       }
+      const matchesRowFields = (r: any) =>
+        [r.name, r.unitName, r.city, r.state, r.phone, r.assignedSalesperson]
+          .some((val) => String(val || "").toLowerCase().includes(search));
       const matchesSearch = (row: ToolRow) =>
         !search ||
-        [row.name, row.unitName, row.city, row.state, row.phone, row.assignedSalesperson]
-          .some((val) => String(val || "").toLowerCase().includes(search));
+        matchesRowFields(row) ||
+        (Boolean(row.is_unit) &&
+          Array.isArray(row.members) &&
+          row.members.some((m: any) => matchesRowFields(m)));
 
       const keep = new Set<ToolRow>();
       for (const members of units.values()) {

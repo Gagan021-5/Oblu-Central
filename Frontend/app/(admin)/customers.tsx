@@ -40,7 +40,7 @@ import {
   updateCustomerEditableFieldsApi,
 } from "@/services/customerService";
 import { CustomerNavDrawer } from "@/components/CustomerNavDrawer";
-import { CustomerBalanceFilter, CustomerFilterSheet, CustomerPaymentFilter, CustomerSortOption } from "@/components/ui/CustomerFilterSheet";
+import { CustomerFilterSheet, CustomerPaymentFilter, CustomerSortOption } from "@/components/ui/CustomerFilterSheet";
 import { SubAppHomeButton } from "@/components/navigation/SubAppHomeButton";
 
 function getOutstandingAmount(value: string): number {
@@ -77,7 +77,6 @@ export default function CustomersScreen() {
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [filterVisible, setFilterVisible] = useState(false);
   const [paymentFilter, setPaymentFilter] = useState<CustomerPaymentFilter>("all");
-  const [balanceFilter, setBalanceFilter] = useState<CustomerBalanceFilter>("all");
   const [sortOption, setSortOption] = useState<CustomerSortOption>("default");
   const [salespersonFilter, setSalespersonFilter] = useState<string | number>("all");
   const [stateFilter, setStateFilter] = useState<string>("all");
@@ -116,7 +115,6 @@ export default function CustomersScreen() {
       const result = await fetchCustomerPageFromApi({
         search: debouncedSearch,
         payment_status: paymentFilter,
-        has_outstanding: balanceFilter === "outstanding",
         ordering: sortOption,
         salesperson: salespersonFilter,
         state: stateFilter,
@@ -124,7 +122,7 @@ export default function CustomersScreen() {
         page_size: 25,
       });
       let customerList = result?.customers || [];
-      if (customerList.length === 0 && !debouncedSearch && page === 1 && paymentFilter === "all" && balanceFilter === "all" && salespersonFilter === "all" && stateFilter === "all") {
+      if (customerList.length === 0 && !debouncedSearch && page === 1 && paymentFilter === "all" && salespersonFilter === "all" && stateFilter === "all") {
         try {
           const fallback = await fetchCustomersFromApi({ page: 1, page_size: 25 });
           if (fallback.length > 0) customerList = fallback;
@@ -147,7 +145,7 @@ export default function CustomersScreen() {
       if (page > 1) setLoadingMore(false);
       setRefreshing(false);
     }
-  }, [debouncedSearch, paymentFilter, balanceFilter, sortOption, salespersonFilter, stateFilter]);
+  }, [debouncedSearch, paymentFilter, sortOption, salespersonFilter, stateFilter]);
 
   useEffect(() => {
     void (async () => {
@@ -168,7 +166,6 @@ export default function CustomersScreen() {
         salesperson: salespersonFilter,
         search: debouncedSearch,
         payment_status: paymentFilter,
-        has_outstanding: balanceFilter === "outstanding",
         ordering: sortOption,
       });
       await Linking.openURL(url);
@@ -209,9 +206,6 @@ export default function CustomersScreen() {
     if (paymentFilter !== "all") {
       list = list.filter((customer) => customer?.paymentStatus === paymentFilter);
     }
-    if (balanceFilter === "outstanding") {
-      list = list.filter((customer) => getOutstandingAmount(customer?.outstandingPayment) > 0);
-    }
 
     if (sortOption === "name_asc") {
       list.sort((a, b) => (a?.name || "").localeCompare(b?.name || ""));
@@ -223,7 +217,7 @@ export default function CustomersScreen() {
       list.sort((a, b) => getOutstandingAmount(a?.outstandingPayment) - getOutstandingAmount(b?.outstandingPayment));
     }
     return list;
-  }, [customers, search, paymentFilter, balanceFilter, sortOption]);
+  }, [customers, search, paymentFilter, sortOption]);
 
   const selectedSalespersonName = useMemo(() => {
     if (salespersonFilter === "all") return "";
@@ -231,11 +225,10 @@ export default function CustomersScreen() {
     return found ? found.name : String(salespersonFilter);
   }, [salespersonFilter, filterOptions.salespersons]);
 
-  const filtersActive = paymentFilter !== "all" || balanceFilter !== "all" || sortOption !== "default" || salespersonFilter !== "all" || stateFilter !== "all";
+  const filtersActive = paymentFilter !== "all" || sortOption !== "default" || salespersonFilter !== "all" || stateFilter !== "all";
 
   const resetDirectoryFilters = () => {
     setPaymentFilter("all");
-    setBalanceFilter("all");
     setSortOption("default");
     setSalespersonFilter("all");
     setStateFilter("all");
@@ -937,7 +930,6 @@ export default function CustomersScreen() {
       <CustomerFilterSheet
         visible={filterVisible}
         paymentFilter={paymentFilter}
-        balanceFilter={balanceFilter}
         sortOption={sortOption}
         salespersonFilter={salespersonFilter}
         onSalespersonFilterChange={setSalespersonFilter}
@@ -946,7 +938,6 @@ export default function CustomersScreen() {
         salespersonOptions={filterOptions.salespersons}
         stateOptions={filterOptions.states}
         onPaymentFilterChange={setPaymentFilter}
-        onBalanceFilterChange={setBalanceFilter}
         onSortOptionChange={setSortOption}
         onClose={() => setFilterVisible(false)}
         onReset={resetDirectoryFilters}

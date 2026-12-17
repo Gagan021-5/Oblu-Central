@@ -35,7 +35,6 @@ import {
 import { CustomerNavDrawer } from "@/components/CustomerNavDrawer";
 import { SubAppHomeButton } from "@/components/navigation/SubAppHomeButton";
 import {
-  CustomerBalanceFilter,
   CustomerFilterSheet,
   CustomerPaymentFilter,
   CustomerSortOption,
@@ -128,7 +127,6 @@ export default function CustomerDashboardScreen() {
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [filterVisible, setFilterVisible] = useState(false);
   const [paymentFilter, setPaymentFilter] = useState<CustomerPaymentFilter>("all");
-  const [balanceFilter, setBalanceFilter] = useState<CustomerBalanceFilter>("all");
   const [sortOption, setSortOption] = useState<CustomerSortOption>("default");
   const [salespersonFilter, setSalespersonFilter] = useState<string | number>("all");
   const [stateFilter, setStateFilter] = useState<string>("all");
@@ -169,7 +167,6 @@ export default function CustomerDashboardScreen() {
         salesperson: salespersonFilter,
         search: debouncedSearch,
         payment_status: paymentFilter,
-        has_outstanding: balanceFilter === "outstanding",
         ordering: sortOption,
       });
       await Linking.openURL(url);
@@ -204,7 +201,6 @@ export default function CustomerDashboardScreen() {
         search?: string;
         filter?: FilterTab;
         payment_status?: CustomerPaymentFilter;
-        balance?: CustomerBalanceFilter;
         sort?: CustomerSortOption;
         salesperson?: string | number;
         state?: string;
@@ -213,7 +209,6 @@ export default function CustomerDashboardScreen() {
       const activeSearch = overrides?.search !== undefined ? overrides.search : debouncedSearch;
       const currentActiveFilter = overrides?.filter !== undefined ? overrides.filter : activeFilter;
       const currentPaymentFilter = overrides?.payment_status !== undefined ? overrides.payment_status : paymentFilter;
-      const currentBalanceFilter = overrides?.balance !== undefined ? overrides.balance : balanceFilter;
       const currentSort = overrides?.sort !== undefined ? overrides.sort : sortOption;
       const currentSalesperson = overrides?.salesperson !== undefined ? overrides.salesperson : salespersonFilter;
       const currentState = overrides?.state !== undefined ? overrides.state : stateFilter;
@@ -231,7 +226,6 @@ export default function CustomerDashboardScreen() {
           search: activeSearch || undefined,
           filter: currentActiveFilter !== "all" ? currentActiveFilter : undefined,
           payment_status: currentPaymentFilter !== "all" ? currentPaymentFilter : undefined,
-          has_outstanding: currentBalanceFilter === "outstanding",
           ordering: currentSort !== "default" ? currentSort : undefined,
           salesperson: currentSalesperson !== "all" ? currentSalesperson : undefined,
           state: currentState !== "all" ? currentState : undefined,
@@ -250,8 +244,7 @@ export default function CustomerDashboardScreen() {
           !activeSearch &&
           page === 1 &&
           currentActiveFilter === "all" &&
-          currentPaymentFilter === "all" &&
-          currentBalanceFilter === "all"
+          currentPaymentFilter === "all"
         ) {
           try {
             const fallbackCustomers = await fetchCustomersFromApi({
@@ -287,7 +280,7 @@ export default function CustomerDashboardScreen() {
         }
       }
     },
-    [debouncedSearch, activeFilter, paymentFilter, balanceFilter, sortOption, salespersonFilter, stateFilter]
+    [debouncedSearch, activeFilter, paymentFilter, sortOption, salespersonFilter, stateFilter]
   );
 
   useEffect(() => {
@@ -316,7 +309,6 @@ export default function CustomerDashboardScreen() {
   const filtersActive =
     activeFilter !== "all" ||
     paymentFilter !== "all" ||
-    balanceFilter !== "all" ||
     sortOption !== "default" ||
     salespersonFilter !== "all" ||
     stateFilter !== "all";
@@ -325,7 +317,6 @@ export default function CustomerDashboardScreen() {
     router.setParams({ filter: undefined });
     setActiveFilter("all");
     setPaymentFilter("all");
-    setBalanceFilter("all");
     setSortOption("default");
     setSalespersonFilter("all");
     setStateFilter("all");
@@ -336,7 +327,6 @@ export default function CustomerDashboardScreen() {
       search: "",
       filter: "all",
       payment_status: "all",
-      balance: "all",
       sort: "default",
       salesperson: "all",
       state: "all",
@@ -779,7 +769,6 @@ export default function CustomerDashboardScreen() {
         activityFilter={activeFilter}
         onActivityFilterChange={setActiveFilter}
         paymentFilter={paymentFilter}
-        balanceFilter={balanceFilter}
         sortOption={sortOption}
         salespersonFilter={salespersonFilter}
         onSalespersonFilterChange={setSalespersonFilter}
@@ -788,7 +777,6 @@ export default function CustomerDashboardScreen() {
         salespersonOptions={filterOptions.salespersons}
         stateOptions={filterOptions.states}
         onPaymentFilterChange={setPaymentFilter}
-        onBalanceFilterChange={setBalanceFilter}
         onSortOptionChange={setSortOption}
         onClose={() => setFilterVisible(false)}
         onReset={resetDirectoryFilters}

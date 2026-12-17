@@ -1204,7 +1204,8 @@ class CustomerWorkspaceToolsView(APIView):
                     Q(name__icontains=q_search) |
                     Q(phone__icontains=q_search) |
                     Q(district__icontains=q_search) |
-                    Q(state__icontains=q_search)
+                    Q(state__icontains=q_search) |
+                    Q(unit_membership__unit__name__icontains=q_search)
                 )
 
             # Query all matching customers in target_scope with complete metrics
