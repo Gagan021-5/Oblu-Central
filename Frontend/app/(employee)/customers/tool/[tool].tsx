@@ -302,6 +302,16 @@ export default function CustomerToolScreen() {
         if (debouncedCustomerSearch.trim()) {
           params.search = debouncedCustomerSearch.trim();
         }
+        if (customerStatus === "Active") {
+          params.status = "active";
+        } else if (customerStatus === "Inactive") {
+          params.status = "inactive";
+        }
+        if (customerBalance === "With Dues") {
+          params.balance = "with_dues";
+        } else if (customerBalance === "Settled Balances") {
+          params.balance = "no_dues";
+        }
         result = await api.get("/customers/workspace/team-customers/", { params });
         if (!result?.data || (Array.isArray(result.data) && result.data.length === 0)) {
           result = await api.get("/customers/", { params: { page: pageToLoad, page_size: 50, ...params } });
@@ -356,11 +366,13 @@ export default function CustomerToolScreen() {
       }
 
       if (tool === "team-customers" && data) {
-        setCurrentPage(Number(data.page || pageToLoad));
-        setTotalPages(Number(data.total_pages || 1));
-        setHasNextPage(Boolean(data.has_next));
-        setHasPrevPage(Boolean(data.has_prev || pageToLoad > 1));
-        setTotalAccountCount(Number(data.total_count || rawRows.length));
+        const pageNum = Number(data.page || pageToLoad);
+        const pagesCount = Number(data.total_pages || 1);
+        setCurrentPage(pageNum);
+        setTotalPages(pagesCount);
+        setHasNextPage(Boolean(data.has_next ?? pageNum < pagesCount));
+        setHasPrevPage(Boolean(data.has_prev ?? pageNum > 1));
+        setTotalAccountCount(Number(data.total_count ?? data.total_display ?? rawRows.length));
         if (data.stats) {
           setServerStats(data.stats);
         }
@@ -467,7 +479,7 @@ export default function CustomerToolScreen() {
       setLoadingMore(false);
       setRefreshing(false);
     }
-  }, [canOpen, customerSalesperson, csMissingCat, csScore, debouncedCustomerSearch, isMonthlyReport, monthKey, selectedRsm, selectedIncentiveSp, selectedMonthlySp, tool, voucherMonthFilterEnabled]);
+  }, [canOpen, customerBalance, customerSalesperson, customerStatus, csMissingCat, csScore, debouncedCustomerSearch, isMonthlyReport, monthKey, selectedRsm, selectedIncentiveSp, selectedMonthlySp, tool, voucherMonthFilterEnabled]);
 
   useEffect(() => {
     crossSellingRequestSequence.current += 1;
@@ -673,19 +685,17 @@ export default function CustomerToolScreen() {
   const customerOverview = useMemo(() => {
     if (tool !== "team-customers") return [];
 
-    const hasLocalFilters = Boolean(
-      customerSearch.trim() ||
-      customerStatus !== "All Statuses" ||
-      customerBalance !== "All Balances"
-    );
-
-    if (serverStats && !hasLocalFilters) {
+    if (serverStats && !customerSearch.trim()) {
+      const totalAcc = Number(serverStats.total_accounts || 0);
+      const dueAcc = Number(serverStats.due_accounts || 0);
+      const noDueAcc = Number(serverStats.no_due_accounts ?? Math.max(0, totalAcc - dueAcc));
       return [
-        { label: "TOTAL ACCOUNTS", value: Number(serverStats.total_accounts || 0).toLocaleString("en-IN"), color: foreground, icon: "people-outline" as const },
-        { label: "ACTIVE CLIENTS", value: Number(serverStats.active_clients || 0).toLocaleString("en-IN"), color: "#159A7C", icon: "checkmark-circle-outline" as const },
-        { label: "INACTIVE / DORMANT", value: Number(serverStats.inactive_dormant || 0).toLocaleString("en-IN"), color: "#DF5262", icon: "alert-circle-outline" as const },
-        { label: "DUE ACCOUNTS", value: Number(serverStats.due_accounts || 0).toLocaleString("en-IN"), color: "#D97706", icon: "time-outline" as const },
-        { label: "TOTAL EXPOSURE", value: `₹${Number(serverStats.total_exposure || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`, color: "#159A7C", icon: "cash-outline" as const },
+        { label: "TOTAL ACCOUNTS", value: totalAcc.toLocaleString("en-IN"), color: foreground, icon: "people-outline" as const, filterKey: "all" as const, isActive: customerStatus === "All Statuses" && customerBalance === "All Balances" },
+        { label: "ACTIVE CLIENTS", value: Number(serverStats.active_clients || 0).toLocaleString("en-IN"), color: "#159A7C", icon: "checkmark-circle-outline" as const, filterKey: "active" as const, isActive: customerStatus === "Active" },
+        { label: "INACTIVE / DORMANT", value: Number(serverStats.inactive_dormant || 0).toLocaleString("en-IN"), color: "#DF5262", icon: "alert-circle-outline" as const, filterKey: "inactive" as const, isActive: customerStatus === "Inactive" },
+        { label: "DUE ACCOUNTS", value: dueAcc.toLocaleString("en-IN"), color: "#D97706", icon: "time-outline" as const, filterKey: "due" as const, isActive: customerBalance === "With Dues" },
+        { label: "TOTAL EXPOSURE", value: `₹${Number(serverStats.total_exposure || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`, color: "#159A7C", icon: "cash-outline" as const, filterKey: null, isActive: false },
+        { label: "NO DUE", value: noDueAcc.toLocaleString("en-IN"), color: "#159A7C", icon: "shield-checkmark-outline" as const, filterKey: "no_due" as const, isActive: customerBalance === "Settled Balances" },
       ];
     }
 
@@ -713,12 +723,15 @@ export default function CustomerToolScreen() {
       0
     );
 
+    const noDueCount = Math.max(0, groups.length - dueGroups.length);
+
     return [
-      { label: "TOTAL ACCOUNTS", value: groups.length.toLocaleString("en-IN"), color: foreground, icon: "people-outline" as const },
-      { label: "ACTIVE CLIENTS", value: active.toLocaleString("en-IN"), color: "#159A7C", icon: "checkmark-circle-outline" as const },
-      { label: "INACTIVE / DORMANT", value: inactive.toLocaleString("en-IN"), color: "#DF5262", icon: "alert-circle-outline" as const },
-      { label: "DUE ACCOUNTS", value: dueGroups.length.toLocaleString("en-IN"), color: "#D97706", icon: "time-outline" as const },
-      { label: "TOTAL EXPOSURE", value: `₹${exposure.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`, color: "#159A7C", icon: "cash-outline" as const },
+      { label: "TOTAL ACCOUNTS", value: groups.length.toLocaleString("en-IN"), color: foreground, icon: "people-outline" as const, filterKey: "all" as const, isActive: customerStatus === "All Statuses" && customerBalance === "All Balances" },
+      { label: "ACTIVE CLIENTS", value: active.toLocaleString("en-IN"), color: "#159A7C", icon: "checkmark-circle-outline" as const, filterKey: "active" as const, isActive: customerStatus === "Active" },
+      { label: "INACTIVE / DORMANT", value: inactive.toLocaleString("en-IN"), color: "#DF5262", icon: "alert-circle-outline" as const, filterKey: "inactive" as const, isActive: customerStatus === "Inactive" },
+      { label: "DUE ACCOUNTS", value: dueGroups.length.toLocaleString("en-IN"), color: "#D97706", icon: "time-outline" as const, filterKey: "due" as const, isActive: customerBalance === "With Dues" },
+      { label: "TOTAL EXPOSURE", value: `₹${exposure.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`, color: "#159A7C", icon: "cash-outline" as const, filterKey: null, isActive: false },
+      { label: "NO DUE", value: noDueCount.toLocaleString("en-IN"), color: "#159A7C", icon: "shield-checkmark-outline" as const, filterKey: "no_due" as const, isActive: customerBalance === "Settled Balances" },
     ];
   }, [tool, serverStats, customerSearch, customerStatus, customerBalance, visibleRows, foreground]);
 
@@ -3609,51 +3622,6 @@ export default function CustomerToolScreen() {
                 ) : null}
               </View>
 
-              <View style={styles.filterRow}>
-                <View style={styles.filterColumn}>
-                  <Text style={[styles.filterLabel, { color: muted }]}>CLIENT STATUS</Text>
-                  <TouchableOpacity
-                    onPress={() => setFilterMenu((m) => (m === "status" ? null : "status"))}
-                    style={[styles.filterSelect, { backgroundColor: isDark ? "#0E1714" : "#F7F9FC", borderColor: card.borderColor }]}
-                  >
-                    <Text style={[styles.filterSelectText, { color: foreground }]} numberOfLines={1}>{customerStatus}</Text>
-                    <Ionicons name={filterMenu === "status" ? "chevron-up" : "chevron-down"} size={16} color={muted} />
-                  </TouchableOpacity>
-                </View>
-                <View style={styles.filterColumn}>
-                  <Text style={[styles.filterLabel, { color: muted }]}>OUTSTANDING</Text>
-                  <TouchableOpacity
-                    onPress={() => setFilterMenu((m) => (m === "balance" ? null : "balance"))}
-                    style={[styles.filterSelect, { backgroundColor: isDark ? "#0E1714" : "#F7F9FC", borderColor: card.borderColor }]}
-                  >
-                    <Text style={[styles.filterSelectText, { color: foreground }]} numberOfLines={1}>{customerBalance}</Text>
-                    <Ionicons name={filterMenu === "balance" ? "chevron-up" : "chevron-down"} size={16} color={muted} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {(filterMenu === "status" || filterMenu === "balance") && (
-                <View style={[styles.filterOptions, { borderColor: card.borderColor }]}>
-                  {(filterMenu === "status" ? ["All Statuses", "Active", "Inactive"] : ["All Balances", "With Dues", "Settled Balances"]).map((opt) => {
-                    const sel = filterMenu === "status" ? customerStatus : customerBalance;
-                    return (
-                      <TouchableOpacity
-                        key={opt}
-                        onPress={() => {
-                          if (filterMenu === "status") setCustomerStatus(opt);
-                          else setCustomerBalance(opt);
-                          setFilterMenu(null);
-                        }}
-                        style={styles.filterOption}
-                      >
-                        <Text style={[styles.filterOptionText, { color: foreground }]}>{opt}</Text>
-                        {sel === opt && <Ionicons name="checkmark" size={17} color="#159A7C" />}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              )}
-
               <View style={styles.filterResults}>
                 <Text style={[styles.detail, { color: muted }]}>
                   {portfolioEntries.length} accounts shown · {visibleRows.length} ledgers
@@ -3665,17 +3633,53 @@ export default function CustomerToolScreen() {
             </View>
 
             <View style={styles.overviewGrid}>
-              {customerOverview.map((metric) => (
-                <View key={metric.label} style={[styles.overviewMetric, card]}>
-                  <View style={styles.overviewMetricTop}>
-                    <Text style={[styles.metricLabel, { color: muted }]}>{metric.label}</Text>
-                    <Ionicons name={metric.icon} size={17} color={metric.color} />
-                  </View>
-                  <Text style={[styles.overviewValue, { color: metric.color }]} numberOfLines={1} adjustsFontSizeToFit>
-                    {metric.value}
-                  </Text>
-                </View>
-              ))}
+              {customerOverview.map((metric: any) => {
+                const clickable = Boolean(metric.filterKey);
+                const handleCardPress = () => {
+                  if (!metric.filterKey) return;
+                  if (metric.filterKey === "all") {
+                    setCustomerStatus("All Statuses");
+                    setCustomerBalance("All Balances");
+                  } else if (metric.filterKey === "active") {
+                    setCustomerStatus((prev) => (prev === "Active" ? "All Statuses" : "Active"));
+                    setCustomerBalance("All Balances");
+                  } else if (metric.filterKey === "inactive") {
+                    setCustomerStatus((prev) => (prev === "Inactive" ? "All Statuses" : "Inactive"));
+                    setCustomerBalance("All Balances");
+                  } else if (metric.filterKey === "due") {
+                    setCustomerBalance((prev) => (prev === "With Dues" ? "All Balances" : "With Dues"));
+                    setCustomerStatus("All Statuses");
+                  } else if (metric.filterKey === "no_due") {
+                    setCustomerBalance((prev) => (prev === "Settled Balances" ? "All Balances" : "Settled Balances"));
+                    setCustomerStatus("All Statuses");
+                  }
+                };
+                return (
+                  <TouchableOpacity
+                    key={metric.label}
+                    activeOpacity={clickable ? 0.75 : 1}
+                    disabled={!clickable}
+                    onPress={handleCardPress}
+                    style={[
+                      styles.overviewMetric,
+                      card,
+                      metric.isActive && {
+                        borderColor: metric.color === foreground ? "#159A7C" : metric.color,
+                        borderWidth: 1.5,
+                        backgroundColor: isDark ? "rgba(21, 154, 124, 0.12)" : "#EFFAF6",
+                      },
+                    ]}
+                  >
+                    <View style={styles.overviewMetricTop}>
+                      <Text style={[styles.metricLabel, { color: muted }]}>{metric.label}</Text>
+                      <Ionicons name={metric.icon} size={17} color={metric.color} />
+                    </View>
+                    <Text style={[styles.overviewValue, { color: metric.color }]} numberOfLines={1} adjustsFontSizeToFit>
+                      {metric.value}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </View>
         )}

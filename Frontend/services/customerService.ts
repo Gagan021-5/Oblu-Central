@@ -253,8 +253,8 @@ export async function handlePaymentTicketApi(
   action: "raise" | "solve" | "email" | "expected" | "remark",
   extra: { expected_date?: string; remark?: string } = {}
 ): Promise<{ success: boolean; ticket_status: "RAISED" | "SOLVED" | "NONE"; email_sent?: boolean; payment?: any }> {
-  const numericId = customerId.replace(/[^0-9]/g, "") || customerId;
-  const numericPaymentId = paymentId.replace(/[^0-9]/g, "") || paymentId;
+  const numericId = String(customerId).replace(/[^0-9]/g, "") || String(customerId);
+  const numericPaymentId = String(paymentId).replace(/[^0-9]/g, "") || String(paymentId);
   const res = await api.post(`/customers/${numericId}/payment-ticket/`, {
     payment_id: numericPaymentId,
     action,

@@ -97,8 +97,8 @@ export default function CustomerDetailScreen() {
       await handlePaymentTicketApi(customer.id, paymentId, "solve");
       await fetchCustomer();
       Alert.alert("Ticket Resolved", "Payment ticket marked as SOLVED.");
-    } catch {
-      Alert.alert("Error", "Could not resolve payment ticket.");
+    } catch (err: any) {
+      Alert.alert("Error", err?.response?.data?.error || err?.message || "Could not resolve payment ticket.");
     }
   };
 
@@ -112,8 +112,8 @@ export default function CustomerDetailScreen() {
         "Payment Reminder Sent",
         `A payment reminder for Invoice #${invoiceNum} was sent to ${customer.email}.`
       );
-    } catch {
-      Alert.alert("Error", "Could not send payment reminder email.");
+    } catch (err: any) {
+      Alert.alert("Error", err?.response?.data?.error || err?.message || "Could not send payment reminder email.");
     }
   };
 
@@ -123,8 +123,8 @@ export default function CustomerDetailScreen() {
       await updatePaymentExpectedDateApi(customer.id, paymentId, date);
       await fetchCustomer();
       Alert.alert("Success", "Expected date saved to the database.");
-    } catch {
-      Alert.alert("Error", "The expected date could not be saved.");
+    } catch (err: any) {
+      Alert.alert("Error", err?.response?.data?.error || err?.message || "The expected date could not be saved.");
     }
   };
 
@@ -1479,6 +1479,7 @@ const styles = StyleSheet.create({
   },
   paymentActionRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "flex-end",
     gap: 8,
     marginTop: 4,

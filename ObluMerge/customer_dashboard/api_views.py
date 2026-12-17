@@ -492,12 +492,14 @@ class CustomerPaymentTicketActionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        customer = _get_customer_for_user(request.user, pk, "payment.view")
+        customer = _get_customer_for_user(request.user, pk, "payment.view", "customer.view", "customer.view_all")
         payment_id = request.data.get("payment_id")
         action = request.data.get("action", "raise").lower()
 
         voucher_status = get_object_or_404(
-            _payment_scope(request.user, "payment.view"), id=payment_id, customer=customer
+            _payment_scope(request.user, "payment.view", "customer.view", "customer.view_all"),
+            id=payment_id,
+            customer=customer,
         )
 
         thread, _ = PaymentDiscussionThread.objects.get_or_create(
@@ -568,8 +570,11 @@ class CustomerPaymentTicketActionView(APIView):
                 to=[recipient],
                 cc=["finance@oblutools.com"],
             )
-            if email.send(fail_silently=False) != 1:
-                return Response({"error": "The reminder email could not be sent."}, status=502)
+            try:
+                if email.send(fail_silently=False) != 1:
+                    return Response({"error": "The reminder email could not be sent."}, status=502)
+            except Exception as exc:
+                return Response({"error": f"Failed to send reminder email: {exc}"}, status=502)
             email_sent = True
         else:
             return Response({"error": "Unsupported payment action."}, status=400)
@@ -1285,6 +1290,7 @@ class CustomerWorkspaceToolsView(APIView):
             active_count = sum(1 for x in all_cards if x.get("portfolioStatus") == "Active" or x.get("status") == "Active")
             inactive_count = sum(1 for x in all_cards if x.get("portfolioStatus") == "Inactive" or x.get("status") == "Inactive")
             due_accounts = sum(1 for x in all_cards if (x.get("outstandingPaymentNum") or 0) > 0)
+            no_due_accounts = total_display - due_accounts
             total_exposure = sum(float(x.get("outstandingPaymentNum") or 0) for x in all_cards)
 
             stats = {
@@ -1293,9 +1299,24 @@ class CustomerWorkspaceToolsView(APIView):
                 "active_clients": active_count,
                 "inactive_dormant": inactive_count,
                 "due_accounts": due_accounts,
+                "no_due_accounts": no_due_accounts,
                 "total_exposure": float(total_exposure),
             }
 
+            status_param = (request.query_params.get("status") or "").strip().lower()
+            if status_param in ("active", "inactive"):
+                all_cards = [
+                    x for x in all_cards
+                    if (x.get("portfolioStatus") or x.get("status") or "").lower() == status_param
+                ]
+
+            balance_param = (request.query_params.get("balance") or "").strip().lower()
+            if balance_param == "with_dues":
+                all_cards = [x for x in all_cards if float(x.get("outstandingPaymentNum") or 0) > 0]
+            elif balance_param == "no_dues":
+                all_cards = [x for x in all_cards if float(x.get("outstandingPaymentNum") or 0) <= 0]
+
+            filtered_total = len(all_cards)
             page_size = int(request.query_params.get("page_size", 50)) if str(request.query_params.get("page_size", "")).isdigit() else 50
             page_num = int(request.query_params.get("page", 1)) if str(request.query_params.get("page", "")).isdigit() else 1
             offset = (page_num - 1) * page_size
@@ -1307,18 +1328,21 @@ class CustomerWorkspaceToolsView(APIView):
                 for u in all_units_qs
             ]
 
+            total_pages = (filtered_total + page_size - 1) // page_size if filtered_total > 0 else 1
             return Response({
                 "rows": paged_cards,
                 "all_units": all_units_data,
                 "units_count": len(enriched_units),
                 "standalone_count": len(standalone_rows),
-                "total_display": total_display,
-                "total_count": total_display,
+                "total_display": filtered_total,
+                "total_count": filtered_total,
                 "salespersons": sp_names,
                 "stats": stats,
                 "page": page_num,
                 "page_size": page_size,
-                "total_pages": (total_display + page_size - 1) // page_size if total_display > 0 else 1,
+                "total_pages": total_pages,
+                "has_next": (offset + page_size) < filtered_total,
+                "has_prev": page_num > 1,
             })
 
         if tool == "payment-followups":
