@@ -1427,16 +1427,25 @@ class CustomerWorkspaceToolsView(APIView):
             base_qs = permitted_statuses.filter(
                 voucher_type__iexact="TAX INVOICE", voucher_date__range=(start, end)
             ).select_related("customer", "voucher", "sold_by").order_by("voucher_date", "customer__name")
-            sp_rows = (
-                permitted_statuses.filter(sold_by__isnull=False)
-                .values("sold_by_id", "sold_by__name")
-                .distinct()
-                .order_by("sold_by__name")
+            is_unrestricted = (
+                request.user.is_superuser
+                or request.user.is_staff
+                or is_admin(request.user)
+                or is_finance(request.user)
+                or can(request.user, "customer.view_all")
             )
+            if is_unrestricted:
+                sp_qs = SalesPerson.objects.all().order_by("name")
+            else:
+                from access_control.roles import get_accessible_salesperson_ids
+                accessible_ids = get_accessible_salesperson_ids(request.user)
+                if accessible_ids is not None:
+                    sp_qs = SalesPerson.objects.filter(id__in=accessible_ids).order_by("name")
+                else:
+                    sp_qs = SalesPerson.objects.filter(user=request.user).order_by("name")
             salespersons = [
-                {"id": row["sold_by_id"], "name": row["sold_by__name"]}
-                for row in sp_rows
-                if row.get("sold_by_id") and row.get("sold_by__name")
+                {"id": sp.id, "name": sp.name}
+                for sp in sp_qs
             ]
             selected_salesperson = (request.query_params.get("salesperson") or "").strip()
             status_qs = base_qs

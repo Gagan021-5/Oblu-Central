@@ -3953,7 +3953,7 @@ export default function CustomerToolScreen() {
         )}
 
         {/* ── TOOL: MONTHLY SALES SALESPERSON FILTER ── */}
-        {tool === "monthly-sales" && availableSalespersons.length > 0 && (
+        {tool === "monthly-sales" && availableSalespersons.length > 1 && (
           <View style={[card, { borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 4 }]}>
             <Text style={{ fontFamily: Typography.bold, fontSize: 10, color: muted, marginBottom: 6, letterSpacing: 0.5 }}>
               SELECT SALESPERSON
