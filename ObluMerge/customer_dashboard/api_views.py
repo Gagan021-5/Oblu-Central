@@ -1987,21 +1987,16 @@ class CustomerWorkspaceToolsView(APIView):
 
         if tool == "voucher-approvals":
             from .services import list_pending_voucher_claims, list_vouchers_for_month
-            sp = SalesPerson.objects.filter(user=request.user).first()
             is_management = (
                 request.user.is_staff
                 or request.user.is_superuser
                 or is_admin(request.user)
-                or self._has_role(request.user, "admin", "accounts_operations", "sales_head", "sales_mgr", "business")
-                or can(request.user, "customer.view_all")
+                or can(request.user, "voucher.approve")
             )
-            if not sp and not is_management:
+            if not is_management:
                 return Response({"error": "Voucher approvals access is not enabled for this account."}, status=403)
 
             accessible_sp_ids = None
-            if not is_management and sp:
-                from access_control.roles import get_accessible_salesperson_ids
-                accessible_sp_ids = get_accessible_salesperson_ids(request.user) or [sp.id]
 
             month_param = (request.query_params.get("month") or request.query_params.get("month_picker") or "").strip()
             has_month = bool(month_param and month_param.lower() != "all" and "-" in month_param)
@@ -2150,15 +2145,13 @@ class CustomerWorkspaceToolsView(APIView):
 
         if tool == "voucher-approvals":
             from .services import assign_voucher_sold_by, review_pending_voucher_claim
-            sp = SalesPerson.objects.filter(user=request.user).first()
             is_management = (
                 request.user.is_staff
                 or request.user.is_superuser
                 or is_admin(request.user)
-                or self._has_role(request.user, "admin", "accounts_operations", "sales_head", "sales_mgr", "business")
-                or can(request.user, "customer.view_all")
+                or can(request.user, "voucher.approve")
             )
-            if not sp and not is_management:
+            if not is_management:
                 return Response({"error": "Permission denied."}, status=403)
 
             action = request.data.get("action")

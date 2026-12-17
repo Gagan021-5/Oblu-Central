@@ -58,9 +58,6 @@ export function CustomerNavDrawer({ visible, onClose, isAdmin = false }: Props) 
   const canApproveVouchers =
     isSuperuser ||
     isAdminUser ||
-    hasRole(permissionProfile, "accounts_operations") ||
-    isSalesHead ||
-    isFinance ||
     hasPermission(permissionProfile, "voucher.approve");
   const canManageIncentives = isSuperuser || isAdminUser;
 

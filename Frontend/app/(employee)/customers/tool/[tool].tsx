@@ -135,13 +135,7 @@ export default function CustomerToolScreen() {
     "cross-selling": true,
     "voucher-approvals":
       isAdminUser ||
-      hasRole(permissionProfile, "accounts_operations") ||
-      userHasRole("sales_head") ||
-      userHasRole("salesperson") ||
-      userHasRole("rsm") ||
-      hasPermission(permissionProfile, "customer.view_all") ||
-      hasPermission(permissionProfile, "customer.view") ||
-      Boolean(user),
+      hasPermission(permissionProfile, "voucher.approve"),
     "admin-incentive-control":
       isAdminUser ||
       isFinance ||
@@ -3575,115 +3569,115 @@ export default function CustomerToolScreen() {
         {/* Monthly Date Navigator for Monthly Sales, Incentives & Voucher Approvals */}
         {(isMonthlyReport || tool === "voucher-approvals") && (
           <>
-          <View style={[styles.monthNav, card]}>
-            <TouchableOpacity
-              onPress={() => {
-                if (tool === "voucher-approvals" && !voucherMonthFilterEnabled) {
-                  setVoucherMonthFilterEnabled(true);
-                }
-                changeMonth(-1);
-              }}
-              style={styles.monthArrow}
-              hitSlop={10}
-            >
-              <Ionicons name="chevron-back" size={20} color={foreground} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                if (tool === "voucher-approvals") {
-                  setVoucherMonthFilterEnabled((prev) => !prev);
-                } else {
-                  setPickerYear(reportMonth.getFullYear());
-                  setMonthPickerOpen((prev) => !prev);
-                }
-              }}
-              activeOpacity={0.7}
-              style={styles.monthCenter}
-            >
-              <Ionicons name="calendar-outline" size={16} color="#159A7C" />
-              <Text style={[styles.monthText, { color: foreground }]}>
-                {tool === "voucher-approvals" && !voucherMonthFilterEnabled
-                  ? "All Months (Tap to filter)"
-                  : monthLabel}
-              </Text>
-              {isMonthlyReport && (
-                <Ionicons name={monthPickerOpen ? "chevron-up" : "chevron-down"} size={14} color={muted} />
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                if (tool === "voucher-approvals" && !voucherMonthFilterEnabled) {
-                  setVoucherMonthFilterEnabled(true);
-                }
-                changeMonth(1);
-              }}
-              style={styles.monthArrow}
-              hitSlop={10}
-            >
-              <Ionicons name="chevron-forward" size={20} color={foreground} />
-            </TouchableOpacity>
-          </View>
+            <View style={[styles.monthNav, card]}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (tool === "voucher-approvals" && !voucherMonthFilterEnabled) {
+                    setVoucherMonthFilterEnabled(true);
+                  }
+                  changeMonth(-1);
+                }}
+                style={styles.monthArrow}
+                hitSlop={10}
+              >
+                <Ionicons name="chevron-back" size={20} color={foreground} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  if (tool === "voucher-approvals") {
+                    setVoucherMonthFilterEnabled((prev) => !prev);
+                  } else {
+                    setPickerYear(reportMonth.getFullYear());
+                    setMonthPickerOpen((prev) => !prev);
+                  }
+                }}
+                activeOpacity={0.7}
+                style={styles.monthCenter}
+              >
+                <Ionicons name="calendar-outline" size={16} color="#159A7C" />
+                <Text style={[styles.monthText, { color: foreground }]}>
+                  {tool === "voucher-approvals" && !voucherMonthFilterEnabled
+                    ? "All Months (Tap to filter)"
+                    : monthLabel}
+                </Text>
+                {isMonthlyReport && (
+                  <Ionicons name={monthPickerOpen ? "chevron-up" : "chevron-down"} size={14} color={muted} />
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  if (tool === "voucher-approvals" && !voucherMonthFilterEnabled) {
+                    setVoucherMonthFilterEnabled(true);
+                  }
+                  changeMonth(1);
+                }}
+                style={styles.monthArrow}
+                hitSlop={10}
+              >
+                <Ionicons name="chevron-forward" size={20} color={foreground} />
+              </TouchableOpacity>
+            </View>
 
-          {isMonthlyReport && monthPickerOpen && (
-            <View style={[card, { borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 4 }]}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                <TouchableOpacity onPress={() => setPickerYear((y) => y - 1)} style={{ padding: 6 }}>
-                  <Ionicons name="chevron-back" size={18} color={foreground} />
-                </TouchableOpacity>
-                <View style={{ flexDirection: "row", gap: 6 }}>
-                  {[pickerYear - 1, pickerYear, pickerYear + 1].map((yr) => {
-                    const active = yr === pickerYear;
+            {isMonthlyReport && monthPickerOpen && (
+              <View style={[card, { borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 4 }]}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+                  <TouchableOpacity onPress={() => setPickerYear((y) => y - 1)} style={{ padding: 6 }}>
+                    <Ionicons name="chevron-back" size={18} color={foreground} />
+                  </TouchableOpacity>
+                  <View style={{ flexDirection: "row", gap: 6 }}>
+                    {[pickerYear - 1, pickerYear, pickerYear + 1].map((yr) => {
+                      const active = yr === pickerYear;
+                      return (
+                        <TouchableOpacity
+                          key={yr}
+                          onPress={() => setPickerYear(yr)}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 5,
+                            borderRadius: 999,
+                            backgroundColor: active ? "#159A7C" : isDark ? "#0E1714" : "#F3F6F4",
+                          }}
+                        >
+                          <Text style={{ fontSize: 12.5, fontFamily: Typography.bold, color: active ? "#FFFFFF" : foreground }}>
+                            {yr}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  <TouchableOpacity onPress={() => setPickerYear((y) => y + 1)} style={{ padding: 6 }}>
+                    <Ionicons name="chevron-forward" size={18} color={foreground} />
+                  </TouchableOpacity>
+                </View>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  {["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((mName, mIdx) => {
+                    const isCurrent = reportMonth.getFullYear() === pickerYear && reportMonth.getMonth() === mIdx;
                     return (
                       <TouchableOpacity
-                        key={yr}
-                        onPress={() => setPickerYear(yr)}
+                        key={mName}
+                        onPress={() => {
+                          setReportMonth(new Date(pickerYear, mIdx, 1));
+                          setMonthPickerOpen(false);
+                        }}
                         style={{
-                          paddingHorizontal: 12,
-                          paddingVertical: 5,
-                          borderRadius: 999,
-                          backgroundColor: active ? "#159A7C" : isDark ? "#0E1714" : "#F3F6F4",
+                          width: "23.5%",
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: isCurrent ? "#159A7C" : t.border,
+                          backgroundColor: isCurrent ? (isDark ? "rgba(21,154,124,0.18)" : "#E2F7F1") : isDark ? "#0E1714" : "#F9FBFA",
+                          alignItems: "center",
                         }}
                       >
-                        <Text style={{ fontSize: 12.5, fontFamily: Typography.bold, color: active ? "#FFFFFF" : foreground }}>
-                          {yr}
+                        <Text style={{ fontSize: 12.5, fontFamily: isCurrent ? Typography.bold : Typography.medium, color: isCurrent ? "#159A7C" : foreground }}>
+                          {mName}
                         </Text>
                       </TouchableOpacity>
                     );
                   })}
                 </View>
-                <TouchableOpacity onPress={() => setPickerYear((y) => y + 1)} style={{ padding: 6 }}>
-                  <Ionicons name="chevron-forward" size={18} color={foreground} />
-                </TouchableOpacity>
               </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                {["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((mName, mIdx) => {
-                  const isCurrent = reportMonth.getFullYear() === pickerYear && reportMonth.getMonth() === mIdx;
-                  return (
-                    <TouchableOpacity
-                      key={mName}
-                      onPress={() => {
-                        setReportMonth(new Date(pickerYear, mIdx, 1));
-                        setMonthPickerOpen(false);
-                      }}
-                      style={{
-                        width: "23.5%",
-                        paddingVertical: 8,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: isCurrent ? "#159A7C" : t.border,
-                        backgroundColor: isCurrent ? (isDark ? "rgba(21,154,124,0.18)" : "#E2F7F1") : isDark ? "#0E1714" : "#F9FBFA",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Text style={{ fontSize: 12.5, fontFamily: isCurrent ? Typography.bold : Typography.medium, color: isCurrent ? "#159A7C" : foreground }}>
-                        {mName}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-          )}
+            )}
           </>
         )}
 
