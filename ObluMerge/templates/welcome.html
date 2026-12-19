@@ -251,6 +251,9 @@
       {% endif %}
       <button class="btn" onclick="redirectTo('customer_data')">Customer and Sales Dashboard</button>
       <button class="btn" onclick="location.href='/call-tracking/'">Call Tracking & Analytics</button>
+      {% if is_admin %}
+      <button class="btn" onclick="location.href='/business-calls/'">Business Calls (WhatsApp)</button>
+      {% endif %}
       <button class="btn" onclick="location.href='/proforma/'">Proforma Invoice & Quotation Maker</button>
     </div>
   </div>

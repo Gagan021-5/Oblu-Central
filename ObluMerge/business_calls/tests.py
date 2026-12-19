@@ -2,7 +2,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase
+from django.core.exceptions import PermissionDenied
+from django.test import RequestFactory, SimpleTestCase
 from django.urls import resolve
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -14,6 +15,7 @@ from .views import (
     BusinessCallStatsView,
     BusinessCallSyncView,
     BusinessCallUserListView,
+    business_calls_dashboard_view,
 )
 
 
@@ -132,4 +134,32 @@ class BusinessCallsIsolationUnitTests(SimpleTestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(len(resp.data["results"]), 1)
             self.assertTrue(resp.data["results"][0]["device_linked"])
+
+    def test_web_dashboard_route_and_admin_only_access(self):
+        self.assertEqual(resolve("/business-calls/").func, business_calls_dashboard_view)
+        rf = RequestFactory()
+
+        non_admin = get_user_model()(
+            id=2, username="rep", is_superuser=False, is_staff=False
+        )
+        req_rep = rf.get("/business-calls/")
+        req_rep.user = non_admin
+        with patch("business_calls.views.is_admin", return_value=False):
+            with self.assertRaises(PermissionDenied):
+                business_calls_dashboard_view(req_rep)
+
+        admin_user = get_user_model()(
+            id=1, username="admin", is_superuser=True, is_staff=True
+        )
+        req_adm = rf.get("/business-calls/")
+        req_adm.user = admin_user
+        with patch("business_calls.views.is_admin", return_value=True), patch(
+            "access_control.context_processors.rbac_context",
+            return_value={"is_admin": True},
+        ):
+            resp = business_calls_dashboard_view(req_adm)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b"Business Calls", resp.content)
+            self.assertIn(b"/api/business-calls/", resp.content)
+            self.assertIn(b"linked_only=1", resp.content)
 

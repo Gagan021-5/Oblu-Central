@@ -1,5 +1,6 @@
 # access_control/context_processors.py
 from customer_dashboard.models import SalesPerson
+from access_control.roles import is_admin
 from access_control.services import get_user_effective_permissions
 
 def rbac_context(request):
@@ -51,6 +52,7 @@ def rbac_context(request):
         "user_roles": user_roles,
         "role_display_name": role_display_name,
         "permissions": perm_keys,
+        "is_admin": bool(is_admin(user)),
         "is_executive": bool(
             user.is_superuser
             or is_finance_flag

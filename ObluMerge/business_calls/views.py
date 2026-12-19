@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta
 from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Sum, Max, Q
 from django.db.models.functions import TruncDate
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.pagination import PageNumberPagination
@@ -10,6 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from access_control.roles import is_admin
 from call_tracking.permissions import IsAdminRole
 from call_tracking.serializers import _extract_phone_keys
 from hrms.models import Employee
@@ -85,6 +88,21 @@ class BusinessCallSyncView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+@login_required
+def business_calls_dashboard_view(request):
+    """Admin-only web dashboard for isolated WhatsApp Business call logs."""
+    if not is_admin(request.user):
+        raise PermissionDenied("Only administrators may access Business Calls.")
+    return render(
+        request,
+        "business_calls/dashboard.html",
+        {
+            "current_user_id": request.user.id,
+            "current_username": request.user.username,
+        },
+    )
 
 
 class BusinessCallUserListView(APIView):
@@ -286,3 +304,18 @@ class BusinessCallStatsView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+@login_required
+def business_calls_dashboard_view(request):
+    """Admin-only web dashboard for isolated WhatsApp Business call logs."""
+    if not is_admin(request.user):
+        raise PermissionDenied("Only administrators may access Business Calls.")
+    return render(
+        request,
+        "business_calls/dashboard.html",
+        {
+            "current_user_id": request.user.id,
+            "current_username": request.user.username,
+        },
+    )
