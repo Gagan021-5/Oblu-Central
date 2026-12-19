@@ -114,6 +114,7 @@ const ADMIN_SLIDER_APPS: SliderAppItem[] = [
   { id: "all", label: "All", icon: "grid" },
   { id: "customers", label: "Customers", icon: "people" },
   { id: "calls", label: "Calls", icon: "call" },
+  { id: "whatsapp-calls", label: "Business Calls", icon: "logo-whatsapp" },
   { id: "hrms", label: "HRMS", icon: "briefcase" },
   { id: "leads", label: "Leads", icon: "filter" },
   { id: "inventory", label: "Inventory", icon: "cube" },
@@ -180,6 +181,10 @@ export default function UsersScreen() {
       return;
     }
 
+    if (appId === "whatsapp-calls" && !isAdmin) {
+      return;
+    }
+
     if (isSubAppUnderMaintenance(appId) && !(appId === "security" && isAdmin)) {
       safePush(getMaintenanceRoute(appId));
       return;
@@ -201,6 +206,7 @@ export default function UsersScreen() {
       hrms: "/(admin)/hrms",
       customers: "/(admin)/customer-dashboard",
       calls: "/(admin)/call-logs",
+      "whatsapp-calls": "/(admin)/business-calls",
       leads: "/(admin)/leads",
       inventory: "/(admin)/inventory",
       proforma: "/(admin)/proforma",
@@ -468,9 +474,17 @@ export default function UsersScreen() {
     }
   };
 
+  const visibleAdminSliderApps = useMemo(
+    () =>
+      isAdmin
+        ? ADMIN_SLIDER_APPS
+        : ADMIN_SLIDER_APPS.filter((a) => a.id !== "whatsapp-calls"),
+    [isAdmin]
+  );
+
   const filteredApps = useMemo(
-    () => filterExploreApps(ADMIN_SLIDER_APPS, searchQuery),
-    [searchQuery]
+    () => filterExploreApps(visibleAdminSliderApps, searchQuery),
+    [visibleAdminSliderApps, searchQuery]
   );
 
   // Unified global search results across Sub-Apps, Customers, Leads, Proforma, Inventory, Staff, Leaves & Calls
@@ -478,7 +492,7 @@ export default function UsersScreen() {
     () =>
       buildUnifiedSearchResults({
         query: searchQuery,
-        apps: ADMIN_SLIDER_APPS,
+        apps: visibleAdminSliderApps,
         localCustomers: customers,
         localLeads: leads,
         localTelephonyUsers: users,

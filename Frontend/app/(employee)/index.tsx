@@ -13,6 +13,9 @@ import {
   ActivityIndicator,
   Modal,
   Animated,
+  AppState,
+  NativeModules,
+  Platform,
 } from "react-native";
 import { router, useGlobalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -152,6 +155,25 @@ export default function EmployeeHomeScreen() {
 
   const [allowedApps, setAllowedApps] = useState<AllowedApp[]>(DEFAULT_ALLOWED_APPS);
   const [userProfile, setUserProfile] = useState<UserPermissionProfile | null>(null);
+  const [waPermModalVisible, setWaPermModalVisible] = useState(false);
+  const waPermCheckedRef = useRef(false);
+
+  useEffect(() => {
+    if (Platform.OS !== "android" || !waPermModalVisible) return;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        NativeModules.CallRecordingScanner?.isNotificationListenerEnabled?.()
+          .then((enabled: boolean) => {
+            if (enabled) {
+              setWaPermModalVisible(false);
+              NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.().catch?.(() => {});
+            }
+          })
+          .catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [waPermModalVisible]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [hrmsLoading, setHrmsLoading] = useState(true);
@@ -301,6 +323,23 @@ export default function EmployeeHomeScreen() {
               }
             })
             .catch(() => {});
+
+          if (
+            Platform.OS === "android" &&
+            !isAdminUser(user, data) &&
+            !waPermCheckedRef.current
+          ) {
+            waPermCheckedRef.current = true;
+            NativeModules.CallRecordingScanner?.isNotificationListenerEnabled?.()
+              .then((enabled: boolean) => {
+                if (!enabled) {
+                  setWaPermModalVisible(true);
+                } else {
+                  NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.().catch?.(() => {});
+                }
+              })
+              .catch(() => {});
+          }
         }
       }
     } catch {
@@ -2129,6 +2168,91 @@ export default function EmployeeHomeScreen() {
         </View>
         </Modal>
       )}
+
+      {/* One-time WhatsApp Business Call Sync Permission Prompt (Employees) */}
+      <Modal
+        visible={waPermModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setWaPermModalVisible(false)}
+      >
+        <View style={[styles.modalBackdrop, { backgroundColor: "rgba(0,0,0,0.52)", justifyContent: "center", padding: 20 }]}>
+          <View
+            style={{
+              backgroundColor: t.surface,
+              borderRadius: Radius.xl,
+              borderWidth: 1,
+              borderColor: t.border,
+              padding: 20,
+              gap: 12,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 14,
+                  backgroundColor: t.primarySurface,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="logo-whatsapp" size={24} color={t.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: Typography.headingSemi, fontSize: 16, color: t.text }}>
+                  Enable WhatsApp Call Sync
+                </Text>
+                <Text style={{ fontFamily: Typography.regular, fontSize: 12, color: t.textSecondary, marginTop: 2 }}>
+                  One-time Android permission setup
+                </Text>
+              </View>
+            </View>
+
+            <Text style={{ fontFamily: Typography.regular, fontSize: 13.5, lineHeight: 20, color: t.textSecondary }}>
+              Allow Notification Access for Oblu Central so WhatsApp Business calls sync automatically in the background (call logs only — no chats or audio recordings).
+            </Text>
+
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => setWaPermModalVisible(false)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: Radius.md,
+                  borderWidth: 1,
+                  borderColor: t.border,
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontFamily: Typography.semiBold, fontSize: 13.5, color: t.textSecondary }}>
+                  Later
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => {
+                  triggerLightHaptic();
+                  NativeModules.CallRecordingScanner?.openNotificationListenerSettings?.().catch?.(() => {});
+                }}
+                style={{
+                  flex: 1.4,
+                  paddingVertical: 11,
+                  borderRadius: Radius.md,
+                  backgroundColor: t.primary,
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontFamily: Typography.bold, fontSize: 13.5, color: "#FFFFFF" }}>
+                  Allow Access
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

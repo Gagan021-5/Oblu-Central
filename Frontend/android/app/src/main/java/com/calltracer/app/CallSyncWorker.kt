@@ -46,10 +46,29 @@ class CallSyncWorker(
     const val KEY_API_BASE_URL = "api_base_url"
     const val KEY_LAST_SYNC_MS = "last_sync_ms"
     const val KEY_FALLBACK_AUDIO_PATH = "fallback_audio_path"
+    const val KEY_WHATSAPP_ONLY = "whatsapp_only"
 
     private const val ONE_TIME_WORK_NAME = "oblu_call_end_sync"
+    private const val WA_SYNC_WORK_NAME = "oblu_wa_call_sync"
     private const val REC_RETRY_WORK_NAME = "oblu_call_rec_retry"
     private const val PERIODIC_WORK_NAME = "oblu_call_periodic_sync"
+
+    fun enqueueWhatsAppSync(context: Context) {
+      val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+
+      val work = OneTimeWorkRequestBuilder<CallSyncWorker>()
+        .setConstraints(constraints)
+        .setInputData(Data.Builder().putBoolean(KEY_WHATSAPP_ONLY, true).build())
+        .build()
+
+      WorkManager.getInstance(context).enqueueUniqueWork(
+        WA_SYNC_WORK_NAME,
+        ExistingWorkPolicy.REPLACE,
+        work
+      )
+    }
 
     fun enqueueRecordingRetry(context: Context, delaySeconds: Long = 45) {
       val constraints = Constraints.Builder()
@@ -120,19 +139,29 @@ class CallSyncWorker(
   }
 
   override fun doWork(): Result {
-    if (ContextCompat.checkSelfPermission(
-        appContext,
-        Manifest.permission.READ_CALL_LOG
-      ) != PackageManager.PERMISSION_GRANTED
-    ) {
-      return Result.success()
-    }
-
     val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     var accessToken = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return Result.success()
     val refreshToken = prefs.getString(KEY_REFRESH_TOKEN, null)
     val apiBaseUrl = (prefs.getString(KEY_API_BASE_URL, null) ?: "http://13.126.98.201/api")
       .trimEnd('/')
+
+    // Isolated WhatsApp Business call-log queue flush (no audio recording, no READ_CALL_LOG required)
+    val (waSyncedOk, updatedToken) = flushWhatsAppQueue(prefs, apiBaseUrl, accessToken, refreshToken)
+    accessToken = updatedToken
+
+    val whatsappOnly = inputData.getBoolean(KEY_WHATSAPP_ONLY, false)
+    if (whatsappOnly) {
+      return if (waSyncedOk) Result.success() else Result.retry()
+    }
+
+    if (ContextCompat.checkSelfPermission(
+        appContext,
+        Manifest.permission.READ_CALL_LOG
+      ) != PackageManager.PERMISSION_GRANTED
+    ) {
+      return if (waSyncedOk) Result.success() else Result.retry()
+    }
+
     val lastSyncMs = prefs.getLong(KEY_LAST_SYNC_MS, 0L)
 
     val logs = readNewCallLogs(lastSyncMs)
@@ -315,7 +344,49 @@ class CallSyncWorker(
       }
     }
 
-    return Result.success()
+    return if (waSyncedOk) Result.success() else Result.retry()
+  }
+
+  private fun flushWhatsAppQueue(
+    prefs: android.content.SharedPreferences,
+    apiBaseUrl: String,
+    initialAccessToken: String,
+    refreshToken: String?
+  ): Pair<Boolean, String> {
+    var accessToken = initialAccessToken
+    val queue = WhatsAppCallListenerService.popOrPeekQueue(appContext)
+    if (queue.length() == 0) {
+      return Pair(true, accessToken)
+    }
+
+    val batchSize = 50
+    val count = minOf(batchSize, queue.length())
+    val batch = JSONArray()
+    for (i in 0 until count) {
+      batch.put(queue.get(i))
+    }
+
+    val payload = JSONObject().put("call_logs", batch).toString()
+    var code = postJson("$apiBaseUrl/business-calls/sync/", payload, accessToken)
+
+    if (code == 401 && !refreshToken.isNullOrEmpty()) {
+      val refreshed = refreshAccessToken(apiBaseUrl, refreshToken)
+      if (!refreshed.isNullOrEmpty()) {
+        accessToken = refreshed
+        prefs.edit().putString(KEY_ACCESS_TOKEN, accessToken).apply()
+        code = postJson("$apiBaseUrl/business-calls/sync/", payload, accessToken)
+      }
+    }
+
+    if (code in 200..299) {
+      WhatsAppCallListenerService.removeSyncedCount(appContext, count)
+      if (queue.length() > count) {
+        return flushWhatsAppQueue(prefs, apiBaseUrl, accessToken, refreshToken)
+      }
+      return Pair(true, accessToken)
+    }
+
+    return Pair(false, accessToken)
   }
 
   private data class NativeCallEntry(

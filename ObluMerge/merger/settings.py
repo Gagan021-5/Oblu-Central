@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     'customer_dashboard',
     'leads',
     'call_tracking',
+    'business_calls',
     'crispy_forms',
     'crispy_bootstrap5',
     'django.contrib.admin',

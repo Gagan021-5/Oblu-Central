@@ -24,6 +24,7 @@ export default function AdminLayout() {
         <Stack.Screen name="users" options={{ animation: "none" }} />
         <Stack.Screen name="customers" options={{ animation: "none" }} />
         <Stack.Screen name="call-logs" options={{ animation: "none" }} />
+        <Stack.Screen name="business-calls" options={{ animation: "slide_from_right" }} />
         <Stack.Screen name="more" options={{ animation: "none" }} />
         <Stack.Screen name="hrms" options={{ animation: "slide_from_right" }} />
         <Stack.Screen name="inventory" options={{ animation: "slide_from_right" }} />

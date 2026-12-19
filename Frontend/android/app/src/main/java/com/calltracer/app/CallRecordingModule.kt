@@ -1,6 +1,7 @@
 package com.calltracer.app
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -495,6 +496,81 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
       promise.resolve(results)
     } catch (e: Exception) {
       promise.reject("SCAN_ERROR", e.message, e)
+    }
+  }
+
+  private fun isWhatsAppNotificationAccessGranted(): Boolean {
+    return try {
+      val enabledListeners = Settings.Secure.getString(
+        reactContext.contentResolver,
+        "enabled_notification_listeners"
+      ) ?: return false
+      val cn = ComponentName(reactContext, WhatsAppCallListenerService::class.java)
+      val flat = cn.flattenToString()
+      val shortFlat = cn.flattenToShortString()
+      enabledListeners.split(":").any { item ->
+        val trimmed = item.trim()
+        trimmed.equals(flat, ignoreCase = true) ||
+          trimmed.equals(shortFlat, ignoreCase = true) ||
+          trimmed.contains("WhatsAppCallListenerService")
+      }
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  @ReactMethod
+  fun isNotificationListenerEnabled(promise: Promise) {
+    promise.resolve(isWhatsAppNotificationAccessGranted())
+  }
+
+  @ReactMethod
+  fun getWhatsAppListenerStatus(promise: Promise) {
+    try {
+      val map = Arguments.createMap()
+      map.putBoolean("enabled", isWhatsAppNotificationAccessGranted())
+      map.putInt(
+        "pendingCount",
+        WhatsAppCallListenerService.popOrPeekQueue(reactContext).length()
+      )
+      promise.resolve(map)
+    } catch (e: Exception) {
+      promise.reject("WA_STATUS_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun openNotificationListenerSettings(promise: Promise) {
+    try {
+      val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      reactContext.startActivity(intent)
+      promise.resolve(true)
+    } catch (e: Exception) {
+      try {
+        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+          data = Uri.parse("package:${reactContext.packageName}")
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        reactContext.startActivity(fallback)
+        promise.resolve(true)
+      } catch (_: Exception) {
+        promise.resolve(false)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun syncWhatsAppLogsNow(promise: Promise) {
+    try {
+      val pendingCount = WhatsAppCallListenerService.popOrPeekQueue(reactContext).length()
+      if (pendingCount > 0) {
+        CallSyncWorker.enqueueWhatsAppSync(reactContext)
+      }
+      promise.resolve(pendingCount)
+    } catch (e: Exception) {
+      promise.reject("WA_SYNC_ERROR", e.message, e)
     }
   }
 }

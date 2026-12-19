@@ -36,6 +36,7 @@ urlpatterns = [
     path('api/hrms/', include('hrms.api_urls')),
     path('api/inventory/', include('inventory.api_urls')),
     path('api/proforma/', include('proforma_invoice.api_urls')),
+    path('api/business-calls/', include('business_calls.urls')),
     path('api/', include('call_tracking.urls')),
 
     # 🔐 Password reset

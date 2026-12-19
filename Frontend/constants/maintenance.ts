@@ -9,6 +9,8 @@ export const ACTIVE_SUB_APPS = new Set<string>([
   "customer-dashboard",
   "calls",
   "call-logs",
+  "whatsapp-calls",
+  "business-calls",
 ]);
 
 export const SUB_APP_LABELS: Record<string, string> = {
