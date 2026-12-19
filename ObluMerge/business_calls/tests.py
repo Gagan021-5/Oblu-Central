@@ -3,6 +3,9 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
+from django.http import HttpResponse
+from django.template import Context
+from django.template.loader import get_template
 from django.test import RequestFactory, SimpleTestCase
 from django.urls import resolve
 from django.utils import timezone
@@ -154,8 +157,10 @@ class BusinessCallsIsolationUnitTests(SimpleTestCase):
         req_adm = rf.get("/business-calls/")
         req_adm.user = admin_user
         with patch("business_calls.views.is_admin", return_value=True), patch(
-            "access_control.context_processors.rbac_context",
-            return_value={"is_admin": True},
+            "business_calls.views.render",
+            side_effect=lambda req, tpl, ctx: HttpResponse(
+                get_template(tpl).template.render(Context(ctx))
+            ),
         ):
             resp = business_calls_dashboard_view(req_adm)
             self.assertEqual(resp.status_code, 200)
