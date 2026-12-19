@@ -104,3 +104,32 @@ class BusinessCallsIsolationUnitTests(SimpleTestCase):
             resolve_business_contact("Aman Verma", lookup=lookup, contact_label="Aman Verma"),
             ("employee", "Aman Verma"),
         )
+
+    def test_business_call_users_filters_to_linked_active_employees(self):
+        admin_user = get_user_model()(
+            id=1, username="admin", is_superuser=True, is_staff=True
+        )
+        req = self.factory.get("/api/business-calls/users/?exclude_self=1&linked_only=1")
+        force_authenticate(req, user=admin_user)
+
+        with patch("call_tracking.permissions.is_admin", return_value=True), patch(
+            "business_calls.views.User.objects"
+        ) as mock_mgr:
+            qs = mock_mgr.filter.return_value
+            qs.filter.return_value = qs
+            qs.distinct.return_value = qs
+            qs.annotate.return_value = qs
+            qs.order_by.return_value = qs
+            qs.exclude.return_value = [
+                SimpleNamespace(
+                    id=5,
+                    username="aman",
+                    total_business_calls=2,
+                    last_call_timestamp=None,
+                )
+            ]
+            resp = BusinessCallUserListView.as_view()(req)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(len(resp.data["results"]), 1)
+            self.assertTrue(resp.data["results"][0]["device_linked"])
+

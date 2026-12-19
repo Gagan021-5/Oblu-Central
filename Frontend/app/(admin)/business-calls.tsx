@@ -269,12 +269,15 @@ export default function AdminBusinessCallsScreen() {
           ? `/business-calls/stats/${selectedUserId}/`
           : "/business-calls/stats/";
       const params: Record<string, string> = {};
+      if (selectedUserId === "all") params.exclude_self = "1";
       if (activeDateRange.start) params.start_date = activeDateRange.start;
       if (activeDateRange.end) params.end_date = activeDateRange.end;
 
       const [statsRes, usersRes] = await Promise.allSettled([
         api.get(endpoint, { params }),
-        api.get("/business-calls/users/"),
+        api.get("/business-calls/users/", {
+          params: { exclude_self: "1", linked_only: "1" },
+        }),
       ]);
       if (statsRes.status === "fulfilled") {
         setStats(statsRes.value.data || EMPTY_STATS);
@@ -283,7 +286,13 @@ export default function AdminBusinessCallsScreen() {
       }
       if (usersRes.status === "fulfilled") {
         const list = usersRes.value.data?.results || usersRes.value.data || [];
-        setTeamMembers(Array.isArray(list) ? list : []);
+        const linkedOnly = (Array.isArray(list) ? list : []).filter(
+          (u: any) =>
+            u.device_linked === true ||
+            Boolean(u.consent_given) ||
+            Number(u.total_business_calls || u.total_call_logs || 0) > 0
+        );
+        setTeamMembers(linkedOnly);
       }
     } finally {
       setStatsLoading(false);
@@ -302,7 +311,11 @@ export default function AdminBusinessCallsScreen() {
           page: String(pageNum),
           page_size: "25",
         };
-        if (selectedUserId !== "all") params.user_id = selectedUserId;
+        if (selectedUserId !== "all") {
+          params.user_id = selectedUserId;
+        } else {
+          params.exclude_self = "1";
+        }
         if (selectedType !== "all") params.call_type = selectedType;
         if (activeDateRange.start) params.start_date = activeDateRange.start;
         if (activeDateRange.end) params.end_date = activeDateRange.end;
@@ -396,10 +409,10 @@ export default function AdminBusinessCallsScreen() {
       const title = isNaN(d.getTime())
         ? "Unknown"
         : d.toDateString() === todayStr
-        ? "Today"
-        : d.toDateString() === yestStr
-        ? "Yesterday"
-        : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+          ? "Today"
+          : d.toDateString() === yestStr
+            ? "Yesterday"
+            : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
       const bucket = groups.get(title);
       if (bucket) bucket.push(log);
       else groups.set(title, [log]);
@@ -720,8 +733,8 @@ export default function AdminBusinessCallsScreen() {
                       card.key === "all"
                         ? "all"
                         : selectedType === card.key
-                        ? "all"
-                        : card.key
+                          ? "all"
+                          : card.key
                     );
                   }}
                   style={[
@@ -925,33 +938,33 @@ export default function AdminBusinessCallsScreen() {
                 const iconColor = isMissed
                   ? t.danger
                   : isIncoming
-                  ? t.primary
-                  : isDark
-                  ? "#60A5FA"
-                  : "#2563EB";
+                    ? t.primary
+                    : isDark
+                      ? "#60A5FA"
+                      : "#2563EB";
                 const iconName = isMissed
                   ? "close"
                   : isIncoming
-                  ? "arrow-down"
-                  : "arrow-up";
+                    ? "arrow-down"
+                    : "arrow-up";
 
                 const avatarBg = isMissed
                   ? isDark
                     ? "rgba(239, 68, 68, 0.16)"
                     : "rgba(239, 68, 68, 0.12)"
                   : isIncoming
-                  ? isDark
-                    ? "rgba(16, 185, 129, 0.16)"
-                    : "rgba(0, 168, 121, 0.12)"
-                  : isDark
-                  ? "rgba(59, 130, 246, 0.16)"
-                  : "rgba(59, 130, 246, 0.12)";
+                    ? isDark
+                      ? "rgba(16, 185, 129, 0.16)"
+                      : "rgba(0, 168, 121, 0.12)"
+                    : isDark
+                      ? "rgba(59, 130, 246, 0.16)"
+                      : "rgba(59, 130, 246, 0.12)";
 
                 const pillVariant = isMissed
                   ? "overdue"
                   : isIncoming
-                  ? "paid"
-                  : "stage_contacted";
+                    ? "paid"
+                    : "stage_contacted";
 
                 const contactDisplay =
                   log.contact_name ||
@@ -976,8 +989,8 @@ export default function AdminBusinessCallsScreen() {
                               borderColor: isMissed
                                 ? "rgba(239, 68, 68, 0.25)"
                                 : isIncoming
-                                ? "rgba(0, 168, 121, 0.25)"
-                                : "rgba(59, 130, 246, 0.25)",
+                                  ? "rgba(0, 168, 121, 0.25)"
+                                  : "rgba(59, 130, 246, 0.25)",
                               borderWidth: 1,
                             },
                           ]}
@@ -1000,8 +1013,8 @@ export default function AdminBusinessCallsScreen() {
                                 log.contact_type === "customer"
                                   ? "person-circle-outline"
                                   : log.contact_type === "employee"
-                                  ? "people-outline"
-                                  : "logo-whatsapp"
+                                    ? "people-outline"
+                                    : "logo-whatsapp"
                               }
                               size={13}
                               color={getContactColor(

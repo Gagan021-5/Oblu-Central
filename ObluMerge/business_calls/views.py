@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from call_tracking.permissions import IsAdminRole
 from call_tracking.serializers import _extract_phone_keys
+from hrms.models import Employee
 from .models import BusinessCallLog
 from .serializers import (
     BusinessCallLogSerializer,
@@ -89,16 +90,30 @@ class BusinessCallSyncView(APIView):
 class BusinessCallUserListView(APIView):
     """
     GET /api/business-calls/users/
-    Admin-only list of users with business call activity (or active non-staff users).
+    Admin-only list of active employees whose mobile devices are linked.
     """
 
     permission_classes = [IsAdminRole]
 
     def get(self, request):
         qs = (
-            User.objects.filter(is_active=True)
+            User.objects.filter(
+                is_active=True,
+                is_staff=False,
+                is_superuser=False,
+            )
+            .filter(
+                Q(employee_profile__isnull=True)
+                | Q(employee_profile__status=Employee.Status.ACTIVE)
+            )
+            .filter(
+                Q(call_tracking_profile__consent_given=True)
+                | Q(call_logs__isnull=False)
+                | Q(business_call_logs__isnull=False)
+            )
+            .distinct()
             .annotate(
-                total_business_calls=Count("business_call_logs"),
+                total_business_calls=Count("business_call_logs", distinct=True),
                 last_call_timestamp=Max("business_call_logs__timestamp"),
             )
             .order_by("-total_business_calls", "username")
@@ -112,6 +127,7 @@ class BusinessCallUserListView(APIView):
                 "username": u.username,
                 "total_business_calls": u.total_business_calls,
                 "last_call_timestamp": u.last_call_timestamp,
+                "device_linked": True,
             }
             for u in qs[:200]
         ]
