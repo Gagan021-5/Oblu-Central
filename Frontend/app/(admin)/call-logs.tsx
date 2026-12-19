@@ -1967,35 +1967,29 @@ return (
                       onStartShouldSetResponder={() => true}
                       onMoveShouldSetResponder={() => true}
                       onResponderGrant={(e) => {
-                        if (chartSliderWidth > 0) {
-                          setChartScrollRatio(Math.min(1, Math.max(0, e.nativeEvent.locationX / chartSliderWidth)));
-                          if (chartSliderWidth <= 0) return;
-                          const ratio = Math.min(1, Math.max(0, e.nativeEvent.locationX / chartSliderWidth));
-                          chartSliderAnim.setValue(ratio);
-                          const nextIdx = Math.round(ratio * trendData.maxStart);
-                          if (nextIdx !== lastChartStartIdxRef.current) {
-                            lastChartStartIdxRef.current = nextIdx;
+                        if (chartSliderWidth <= 0) return;
+                        const ratio = Math.min(1, Math.max(0, e.nativeEvent.locationX / chartSliderWidth));
+                        chartSliderAnim.setValue(ratio);
+                        const nextIdx = Math.round(ratio * trendData.maxStart);
+                        if (nextIdx !== lastChartStartIdxRef.current) {
+                          lastChartStartIdxRef.current = nextIdx;
+                          setChartWindowStartIdx(nextIdx);
+                        }
+                      }}
+                      onResponderMove={(e) => {
+                        if (chartSliderWidth <= 0) return;
+                        const ratio = Math.min(1, Math.max(0, e.nativeEvent.locationX / chartSliderWidth));
+                        chartSliderAnim.setValue(ratio);
+                        const nextIdx = Math.round(ratio * trendData.maxStart);
+                        if (nextIdx !== lastChartStartIdxRef.current) {
+                          lastChartStartIdxRef.current = nextIdx;
+                          if (chartRafRef.current != null) cancelAnimationFrame(chartRafRef.current);
+                          chartRafRef.current = requestAnimationFrame(() => {
                             setChartWindowStartIdx(nextIdx);
-                          }
+                          });
                         }
-                      }
-                        onResponderMove={(e) => {
-                        if (chartSliderWidth > 0) {
-                          setChartScrollRatio(Math.min(1, Math.max(0, e.nativeEvent.locationX / chartSliderWidth)));
-                          if (chartSliderWidth <= 0) return;
-                          const ratio = Math.min(1, Math.max(0, e.nativeEvent.locationX / chartSliderWidth));
-                          chartSliderAnim.setValue(ratio);
-                          const nextIdx = Math.round(ratio * trendData.maxStart);
-                          if (nextIdx !== lastChartStartIdxRef.current) {
-                            lastChartStartIdxRef.current = nextIdx;
-                            if (chartRafRef.current != null) cancelAnimationFrame(chartRafRef.current);
-                            chartRafRef.current = requestAnimationFrame(() => {
-                              setChartWindowStartIdx(nextIdx);
-                            });
-                          }
-                        }
-                      }
-                        style={{
+                      }}
+                      style={{
                         height: 26,
                         justifyContent: "center",
                       }}
@@ -2009,10 +2003,8 @@ return (
                           overflow: "hidden",
                         }}
                       >
-                        <View
-                          <Animated.View
-                            style={{
-                            width: `${Math.round(chartScrollRatio * 100)}%`,
+                        <Animated.View
+                          style={{
                             width: "100%",
                             height: "100%",
                             backgroundColor: t.primary,
@@ -2028,13 +2020,10 @@ return (
                           }}
                         />
                       </View>
-                      <View
-                        <Animated.View
-                          pointerEvents="none"
+                      <Animated.View
+                        pointerEvents="none"
                         style={{
                           position: "absolute",
-                          left: `${Math.round(chartScrollRatio * 100)}%`,
-                          marginLeft: -10,
                           left: 0,
                           width: 20,
                           height: 20,

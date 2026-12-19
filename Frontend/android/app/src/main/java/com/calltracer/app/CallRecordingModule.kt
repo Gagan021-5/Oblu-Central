@@ -220,11 +220,45 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
 
   private fun isLikelyCallRecordingPath(pathOrName: String): Boolean {
     val lower = pathOrName.lowercase()
+    if (
+      lower.contains("whatsapp") ||
+      lower.contains("telegram") ||
+      lower.contains("/ringtones/") ||
+      lower.contains("/notifications/") ||
+      lower.contains("/alarms/") ||
+      lower.contains("/podcasts/")
+    ) {
+      return lower.contains("call")
+    }
     return lower.contains("call") ||
       lower.contains("record") ||
       lower.contains("sound_recorder") ||
+      lower.contains("phonerecord") ||
       lower.contains("callrec") ||
-      lower.contains("voice")
+      lower.contains("voice") ||
+      lower.contains("acr") ||
+      lower.contains("cube")
+  }
+
+  private fun collectAudioFilesRecursively(
+    dir: File,
+    sinceMs: Long,
+    depth: Int,
+    out: MutableList<File>
+  ) {
+    if (depth > 3 || !dir.exists() || !dir.isDirectory) return
+    val children = dir.listFiles() ?: return
+    for (child in children) {
+      if (child.isDirectory) {
+        if (!child.name.startsWith(".")) {
+          collectAudioFilesRecursively(child, sinceMs, depth + 1, out)
+        }
+      } else if (child.isFile && child.length() > 1024 && isAudioFile(child.name)) {
+        if (child.lastModified() >= sinceMs) {
+          out.add(child)
+        }
+      }
+    }
   }
 
   @ReactMethod
@@ -373,7 +407,7 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
           val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
 
           var count = 0
-          while (cursor.moveToNext() && count < 50) {
+          while (cursor.moveToNext() && count < 200) {
             val id = cursor.getLong(idCol)
             val name = cursor.getString(nameCol) ?: continue
             val dataPath = if (dataCol >= 0) cursor.getString(dataCol) ?: "" else ""
@@ -407,33 +441,45 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
         // Fallback to direct folder scan below
       }
 
-      // 2. Direct scan of common OEM dialer call recording directories
+      // 2. Direct recursive scan of common OEM dialer call recording directories
       val root = Environment.getExternalStorageDirectory()
       val candidateDirs = listOf(
         "Recordings/Call",
+        "Recordings/Call Recordings",
         "Recordings/Record/Call",
+        "Recordings/Standard Recordings",
+        "Recordings/Voice Recorder",
+        "Recordings/Sound Recorder",
         "Recordings",
         "MIUI/sound_recorder/call_rec",
+        "Recordings/MIUI/sound_recorder/call_rec",
         "CallRecordings",
+        "CallRecord",
         "Sounds/CallRecordings",
+        "Sounds/Call",
+        "Sounds",
         "Music/Recordings/Call Recordings",
         "Music/Call Recordings",
         "Record/Call",
+        "Record/PhoneRecord",
         "SoundRecorder/Call",
+        "SoundRecorder",
         "Recorder/Call",
+        "Recorder",
         "Audio/CallRecordings",
         "PhoneRecord",
-        "Call"
+        "Call",
+        "CubeCallRecorder/All",
+        "ACRCalls",
+        "CallRecorder"
       )
 
       for (rel in candidateDirs) {
         val dir = File(root, rel)
         if (!dir.exists() || !dir.isDirectory) continue
-        val files = dir.listFiles() ?: continue
+        val files = mutableListOf<File>()
+        collectAudioFilesRecursively(dir, sinceTimestampMs.toLong(), 0, files)
         for (file in files) {
-          if (!file.isFile || file.length() <= 1024) continue
-          if (!isAudioFile(file.name)) continue
-          if (file.lastModified() < sinceTimestampMs.toLong()) continue
           if (seenPaths.add(file.absolutePath)) {
             val map = Arguments.createMap()
             map.putString("uri", Uri.fromFile(file).toString())

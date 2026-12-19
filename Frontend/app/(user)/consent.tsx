@@ -54,13 +54,7 @@ export default function ConsentScreen() {
         permsToRequest.push(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
       }
 
-      const permissionPromise = PermissionsAndroid.requestMultiple(permsToRequest);
-
-      const timeoutPromise = new Promise<Record<string, string>>((resolve) =>
-        setTimeout(() => resolve({}), 4000)
-      );
-
-      const results = await Promise.race([permissionPromise, timeoutPromise]);
+      const results = await PermissionsAndroid.requestMultiple(permsToRequest);
       return (
         results[PermissionsAndroid.PERMISSIONS.READ_CALL_LOG] ===
         PermissionsAndroid.RESULTS.GRANTED

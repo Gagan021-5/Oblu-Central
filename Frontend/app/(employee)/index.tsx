@@ -41,6 +41,8 @@ import { CustomerCard } from "@/components/employee/CustomerCard";
 import { LeadCard } from "@/components/employee/LeadCard";
 import { fetchDashboardStatsApi, fetchCustomersFromApi, DashboardStats } from "@/services/customerService";
 import { fetchLeadsFromApi } from "@/services/leadService";
+import { ensureCallAndAudioPermissions } from "@/services/callLogSync";
+import { registerBackgroundSync } from "@/services/backgroundSync";
 import { Customer } from "@/data/customerTypes";
 import { Lead } from "@/data/mockLeads";
 import {
@@ -291,6 +293,15 @@ export default function EmployeeHomeScreen() {
         });
 
         setAllowedApps(filtered);
+        if (filtered.some((a: any) => a.id === "calls")) {
+          ensureCallAndAudioPermissions()
+            .then(({ callLogGranted }) => {
+              if (callLogGranted) {
+                registerBackgroundSync().catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
       }
     } catch {
       // Graceful fallback

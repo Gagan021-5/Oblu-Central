@@ -6,7 +6,7 @@
  * Failed batches are queued in AsyncStorage for retry.
  */
 
-import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
+import { NativeModules, PermissionsAndroid, Platform, TurboModuleRegistry } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import api, { getAccessToken, getRefreshToken } from "@/services/api";
 
@@ -284,9 +284,10 @@ export async function syncCallRecordings(
   if (!token) return { uploaded: 0 };
 
   const storedScan = await AsyncStorage.getItem(LAST_REC_SCAN_KEY);
+  const twentyFourHoursAgo = Date.now() - 24 * 60 * 60 * 1000;
   const sinceMs = storedScan
-    ? Math.max(0, parseInt(storedScan, 10) - 5 * 60 * 1000)
-    : Date.now() - 24 * 60 * 60 * 1000;
+    ? Math.max(twentyFourHoursAgo, parseInt(storedScan, 10) - 15 * 60 * 1000)
+    : twentyFourHoursAgo;
 
   let files: DeviceRecordingFile[] = [];
   try {
@@ -295,14 +296,15 @@ export async function syncCallRecordings(
     return { uploaded: 0 };
   }
   if (!Array.isArray(files) || files.length === 0) {
-    await AsyncStorage.setItem(LAST_REC_SCAN_KEY, Date.now().toString());
+    // Keep a 15-minute overlap window so slow MediaStore indexing is never skipped
+    await AsyncStorage.setItem(LAST_REC_SCAN_KEY, String(Date.now() - 15 * 60 * 1000));
     return { uploaded: 0 };
   }
 
   let candidateLogs = recentLogs;
   if (!candidateLogs || candidateLogs.length === 0) {
     try {
-      candidateLogs = await fetchDeviceCallLogs(Date.now() - 2 * 60 * 60 * 1000);
+      candidateLogs = await fetchDeviceCallLogs(twentyFourHoursAgo);
     } catch {
       candidateLogs = [];
     }
@@ -312,63 +314,144 @@ export async function syncCallRecordings(
   const uploadedSet = new Set<string>(uploadedRaw ? JSON.parse(uploadedRaw) : []);
   const matchedLogKeys = new Set<string>();
   let uploaded = 0;
+  let oldestPendingMs: number | null = null;
 
   for (const file of files) {
     const key = `${file.name}_${file.size}`;
     if (uploadedSet.has(key)) continue;
 
-      const fileDigits = file.name.replace(/\D/g, "");
-      const candidates = candidateLogs.filter((l) => {
-        if (l.duration <= 0) return false;
-        const logKey = `${l.timestamp}_${l.phoneNumber}`;
-        if (matchedLogKeys.has(logKey)) return false;
-        const callEnd = l.timestamp + l.duration * 1000;
-        return Math.abs(file.lastModifiedMs - callEnd) <= 3 * 60 * 1000;
-      });
+    const fileDigits = file.name.replace(/\D/g, "");
+    const candidates = candidateLogs.filter((l) => {
+      if (l.duration <= 0) return false;
+      const logKey = `${l.timestamp}_${l.phoneNumber}`;
+      if (matchedLogKeys.has(logKey)) return false;
+      const callEnd = l.timestamp + l.duration * 1000;
+      const windowStart = Math.min(l.timestamp - 2 * 60 * 1000, callEnd - 5 * 60 * 1000);
+      const windowEnd = callEnd + 5 * 60 * 1000;
+      return file.lastModifiedMs >= windowStart && file.lastModifiedMs <= windowEnd;
+    });
 
-      candidates.sort((a, b) => {
-        const aDigits = a.phoneNumber.replace(/\D/g, "");
-        const bDigits = b.phoneNumber.replace(/\D/g, "");
-        const aPhoneMatch = aDigits.length >= 7 && fileDigits.includes(aDigits.slice(-7)) ? 0 : 1;
-        const bPhoneMatch = bDigits.length >= 7 && fileDigits.includes(bDigits.slice(-7)) ? 0 : 1;
-        if (aPhoneMatch !== bPhoneMatch) return aPhoneMatch - bPhoneMatch;
-        const aDiff = Math.abs(file.lastModifiedMs - (a.timestamp + a.duration * 1000));
-        const bDiff = Math.abs(file.lastModifiedMs - (b.timestamp + b.duration * 1000));
-        return aDiff - bDiff;
-      });
+    candidates.sort((a, b) => {
+      const aDigits = a.phoneNumber.replace(/\D/g, "");
+      const bDigits = b.phoneNumber.replace(/\D/g, "");
+      const aPhoneMatch = aDigits.length >= 7 && fileDigits.includes(aDigits.slice(-7)) ? 0 : 1;
+      const bPhoneMatch = bDigits.length >= 7 && fileDigits.includes(bDigits.slice(-7)) ? 0 : 1;
+      if (aPhoneMatch !== bPhoneMatch) return aPhoneMatch - bPhoneMatch;
+      const aDiff = Math.min(
+        Math.abs(file.lastModifiedMs - (a.timestamp + a.duration * 1000)),
+        Math.abs(file.lastModifiedMs - a.timestamp)
+      );
+      const bDiff = Math.min(
+        Math.abs(file.lastModifiedMs - (b.timestamp + b.duration * 1000)),
+        Math.abs(file.lastModifiedMs - b.timestamp)
+      );
+      return aDiff - bDiff;
+    });
 
-      const matchedLog = candidates[0];
-      if (!matchedLog) continue;
-
-      matchedLogKeys.add(`${matchedLog.timestamp}_${matchedLog.phoneNumber}`);
-
-      const formData = new FormData();
-      formData.append("file", {
-        uri: file.uri,
-        name: file.name,
-        type: file.mimeType || "audio/mp4",
-      } as any);
-      formData.append("phone_number", matchedLog.phoneNumber);
-      formData.append("call_type", mapCallType(matchedLog.callType));
-      formData.append("duration", String(matchedLog.duration));
-      formData.append("timestamp", new Date(matchedLog.timestamp).toISOString());
-
-      try {
-        await api.post("/call-logs/upload-recording/", formData, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
-        uploadedSet.add(key);
-        uploaded++;
-      } catch {
-        // Will retry on next sync cycle
+    const matchedLog = candidates[0];
+    if (!matchedLog) {
+      if (oldestPendingMs === null || file.lastModifiedMs < oldestPendingMs) {
+        oldestPendingMs = file.lastModifiedMs;
       }
+      continue;
     }
 
-  const trimmed = Array.from(uploadedSet).slice(-300);
-    await AsyncStorage.setItem(UPLOADED_RECS_KEY, JSON.stringify(trimmed));
-    await AsyncStorage.setItem(LAST_REC_SCAN_KEY, Date.now().toString());
-    return { uploaded };
+    matchedLogKeys.add(`${matchedLog.timestamp}_${matchedLog.phoneNumber}`);
+
+    const formData = new FormData();
+    formData.append("file", {
+      uri: file.uri,
+      name: file.name,
+      type: file.mimeType || "audio/mp4",
+    } as any);
+    formData.append("phone_number", matchedLog.phoneNumber);
+    formData.append("call_type", mapCallType(matchedLog.callType));
+    formData.append("duration", String(matchedLog.duration));
+    formData.append("timestamp", new Date(matchedLog.timestamp).toISOString());
+
+    try {
+      await api.post("/call-logs/upload-recording/", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      uploadedSet.add(key);
+      uploaded++;
+    } catch {
+      if (oldestPendingMs === null || file.lastModifiedMs < oldestPendingMs) {
+        oldestPendingMs = file.lastModifiedMs;
+      }
+    }
   }
+
+  const trimmed = Array.from(uploadedSet).slice(-300);
+  await AsyncStorage.setItem(UPLOADED_RECS_KEY, JSON.stringify(trimmed));
+  const nextScanCheckpoint =
+    oldestPendingMs !== null
+      ? Math.max(twentyFourHoursAgo, oldestPendingMs - 5 * 60 * 1000)
+      : Date.now() - 5 * 60 * 1000;
+  await AsyncStorage.setItem(LAST_REC_SCAN_KEY, nextScanCheckpoint.toString());
+  return { uploaded };
+}
+
+let sessionPermsPrompted = false;
+
+/**
+ * Ensures Android call-log & audio-storage permissions are requested for employees
+ * who land directly on the Employee Workspace without passing through ConsentScreen.
+ */
+export async function ensureCallAndAudioPermissions(): Promise<{
+  callLogGranted: boolean;
+  audioGranted: boolean;
+}> {
+  if (Platform.OS !== "android") {
+    return { callLogGranted: true, audioGranted: true };
+  }
+  const audioPerm =
+    Number(Platform.Version) >= 33
+      ? PermissionsAndroid.PERMISSIONS.READ_MEDIA_AUDIO
+      : PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE;
+
+  let callLogGranted = await PermissionsAndroid.check(
+    PermissionsAndroid.PERMISSIONS.READ_CALL_LOG
+  ).catch(() => false);
+  let audioGranted = audioPerm
+    ? await PermissionsAndroid.check(audioPerm).catch(() => false)
+    : false;
+
+  if ((!callLogGranted || !audioGranted) && !sessionPermsPrompted) {
+    sessionPermsPrompted = true;
+    const toRequest: any[] = [];
+    if (!callLogGranted) {
+      toRequest.push(
+        PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
+        PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE
+      );
+    }
+    if (!audioGranted && audioPerm) {
+      toRequest.push(audioPerm);
+    }
+    toRequest.push(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+    if (Number(Platform.Version) >= 33 && PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
+      toRequest.push(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    }
+    try {
+      const results = await PermissionsAndroid.requestMultiple(toRequest);
+      callLogGranted =
+        callLogGranted ||
+        results[PermissionsAndroid.PERMISSIONS.READ_CALL_LOG] ===
+          PermissionsAndroid.RESULTS.GRANTED;
+      audioGranted =
+        audioGranted ||
+        (audioPerm ? results[audioPerm] === PermissionsAndroid.RESULTS.GRANTED : false);
+    } catch {
+      // Ignore request error
+    }
+  }
+
+  if (callLogGranted) {
+    syncCallLogs().catch(() => {});
+  }
+  return { callLogGranted, audioGranted };
+}
 
   /**
    * Pipeline test sync helper — sends sample calls for this employee.

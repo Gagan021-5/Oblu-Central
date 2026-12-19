@@ -213,13 +213,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!access || !refresh) throw new Error("The server did not return an authentication token.");
     await saveTokens(access, refresh);
 
-    return await syncUserProfile({
+    if (Platform.OS === "android") {
+      try {
+        const lastSync = await getLastSyncTimestamp();
+        NativeModules?.CallRecordingScanner?.saveSyncConfig?.(
+          access,
+          refresh,
+          api.defaults.baseURL || "http://13.126.98.201/api",
+          lastSync
+        );
+      } catch {}
+    }
+
+    const syncedUser = await syncUserProfile({
       id: userData?.id || response.data.user_id,
       username: userData?.username || response.data.username,
       email: userData?.email,
       role: userData?.role || response.data.role,
       consent_given: userData?.consent_given || false,
     });
+    syncCallLogs().catch(() => {});
+    return syncedUser;
   }, [syncUserProfile]);
 
   const register = useCallback(async (data: RegisterData) => {

@@ -106,18 +106,26 @@ export default function StatusScreen() {
 
   const syncInProgress = useRef(false);
 
-  // Strictly read-only permission check — NEVER pops modal dialog to avoid background/foreground loop
+  // Strictly read-only permission check — requires BOTH Call Log and Audio/Storage for recordings
   const checkPermissionReadOnly = useCallback(async (): Promise<boolean> => {
     if (Platform.OS !== "android") {
       setPermissionActive(true);
       return true;
     }
     try {
-      const isGranted = await PermissionsAndroid.check(
+      const audioPerm =
+        Number(Platform.Version) >= 33
+          ? PermissionsAndroid.PERMISSIONS.READ_MEDIA_AUDIO
+          : PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE;
+      const callGranted = await PermissionsAndroid.check(
         PermissionsAndroid.PERMISSIONS.READ_CALL_LOG
       );
-      setPermissionActive(isGranted);
-      return isGranted;
+      const audioGranted = audioPerm
+        ? await PermissionsAndroid.check(audioPerm)
+        : true;
+      const bothGranted = callGranted && audioGranted;
+      setPermissionActive(bothGranted);
+      return bothGranted;
     } catch {
       setPermissionActive(false);
       return false;
@@ -220,14 +228,19 @@ export default function StatusScreen() {
       const callLogGranted =
         statuses[PermissionsAndroid.PERMISSIONS.READ_CALL_LOG] ===
         PermissionsAndroid.RESULTS.GRANTED;
+      const audioGranted = audioPerm
+        ? statuses[audioPerm] === PermissionsAndroid.RESULTS.GRANTED
+        : true;
 
-      setPermissionActive(callLogGranted);
-      if (callLogGranted) {
+      setPermissionActive(callLogGranted && audioGranted);
+      if (callLogGranted && audioGranted) {
         await performSync();
       } else {
         Alert.alert(
           "Permission Required",
-          "Call log access is needed to record business activities. Please enable 'Call logs' for Oblu in App Settings.",
+          !callLogGranted
+            ? "Call log access is needed to sync calls. Please enable 'Call logs' for Oblu in App Settings."
+            : "Music & Audio access is needed to upload call recordings. Please allow 'Music and audio' (and Microphone) for Oblu in App Settings.",
           [
             { text: "Cancel", style: "cancel" },
             { text: "Open Settings", onPress: () => Linking.openSettings() },
@@ -607,8 +620,8 @@ export default function StatusScreen() {
                   }}
                 >
                   {permissionActive
-                    ? "Auto-syncing calls in background"
-                    : "Grant call log permission to enable sync"}
+                    ? "Auto-syncing calls & recordings in background"
+                    : "Grant Call Log & Music/Audio permissions"}
                 </Text>
               </View>
             </View>
