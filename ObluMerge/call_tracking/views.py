@@ -740,9 +740,9 @@ def call_tracking_dashboard_view(request):
     if not CanAccessCallTracking().has_permission(request, None):
         raise PermissionDenied("You do not have permission to access Call Tracking.")
     effective = get_user_effective_permissions(request.user)
+    is_adm = bool(is_admin(request.user) or "*" in effective)
     has_team = bool(
-        is_admin(request.user)
-        or "*" in effective
+        is_adm
         or "all" in effective.get("call_logs.view", set())
         or get_downline_user_ids(request.user)
         or get_subordinate_salesperson_ids(request.user)
@@ -752,6 +752,7 @@ def call_tracking_dashboard_view(request):
         "call_tracking/dashboard.html",
         {
             "has_team": has_team,
+            "is_admin_user": is_adm,
             "current_user_id": request.user.id,
             "current_username": request.user.username,
         },

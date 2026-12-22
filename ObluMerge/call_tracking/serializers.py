@@ -29,9 +29,13 @@ def _extract_phone_keys(raw_phone: str):
     return exact_keys, tail_keys
 
 
+def _norm_label(raw: str) -> str:
+    return re.sub(r"[\s._-]+", " ", (raw or "").strip().lower()).strip()
+
+
 def build_contact_lookup():
     """
-    Build normalized phone -> name maps for Customers and Employees (including assigned SIM/Asset numbers).
+    Build normalized phone and label -> name maps for Customers and Employees (including assigned SIM/Asset numbers).
     """
     from customer_dashboard.models import Customer
     from hrms.models import Asset, Employee
@@ -44,6 +48,9 @@ def build_contact_lookup():
         if not clean_name:
             continue
         customer_by_name.setdefault(clean_name.lower(), clean_name)
+        norm_name = _norm_label(clean_name)
+        if norm_name:
+            customer_by_name.setdefault(norm_name, clean_name)
         if not phone:
             continue
         exact_keys, tail_keys = _extract_phone_keys(phone)
@@ -55,20 +62,30 @@ def build_contact_lookup():
     employee_exact = {}
     employee_tail = {}
     employee_by_name = {}
-    for first_name, last_name, phone in Employee.objects.values_list(
-        "first_name", "last_name", "phone"
+    for first_name, last_name, phone, username in Employee.objects.values_list(
+        "first_name", "last_name", "phone", "user__username"
     ):
         full_name = f"{first_name or ''} {last_name or ''}".strip()
-        if not full_name:
+        display_name = full_name or (username or "").strip()
+        if not display_name:
             continue
-        employee_by_name.setdefault(full_name.lower(), full_name)
+        if full_name:
+            employee_by_name.setdefault(full_name.lower(), full_name)
+            norm_emp = _norm_label(full_name)
+            if norm_emp:
+                employee_by_name.setdefault(norm_emp, full_name)
+        if username:
+            employee_by_name.setdefault(username.strip().lower(), display_name)
+            norm_user = _norm_label(username)
+            if norm_user:
+                employee_by_name.setdefault(norm_user, display_name)
         if not phone:
             continue
         exact_keys, tail_keys = _extract_phone_keys(phone)
         for k in exact_keys:
-            employee_exact.setdefault(k, full_name)
+            employee_exact.setdefault(k, display_name)
         for k in tail_keys:
-            employee_tail.setdefault(k, full_name)
+            employee_tail.setdefault(k, display_name)
 
     for first_name, last_name, phone_number in (
         Asset.objects.filter(employee__isnull=False)
@@ -128,12 +145,16 @@ def resolve_contact(
 
     for raw_label in (contact_label, phone_number):
         clean_label = (raw_label or "").strip().lower()
+        norm_label = _norm_label(raw_label)
         if not clean_label or clean_label.isdigit():
             continue
-        if clean_label in lookup["customer_by_name"]:
-            return "customer", lookup["customer_by_name"][clean_label]
-        if clean_label in lookup["employee_by_name"]:
-            return "employee", lookup["employee_by_name"][clean_label]
+        for candidate in (clean_label, norm_label):
+            if not candidate:
+                continue
+            if candidate in lookup["customer_by_name"]:
+                return "customer", lookup["customer_by_name"][candidate]
+            if candidate in lookup["employee_by_name"]:
+                return "employee", lookup["employee_by_name"][candidate]
 
     return None, None
 

@@ -1903,7 +1903,7 @@ export default function CallLogsScreen() {
                           }).catch(() => { });
                         }}
                       >
-                        <Ionicons name="copy-outline" size={17} color={t.textSecondary} />
+                        <Ionicons name="copy-outline" size={18} color={isDark ? "#A5B4FC" : "#4F46E5"} />
                       </TouchableOpacity>
 
                       <TouchableOpacity
@@ -1923,30 +1923,32 @@ export default function CallLogsScreen() {
                       >
                         <Ionicons
                           name="chatbox-ellipses-outline"
-                          size={17}
+                          size={18}
                           color={isDark ? "#60A5FA" : "#2563EB"}
                         />
                       </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={{
-                          flex: 1,
-                          alignItems: "center",
-                          paddingVertical: 4,
-                          opacity: canDialOrMsg ? 1 : 0.35,
-                        }}
-                        activeOpacity={0.65}
-                        disabled={!canDialOrMsg}
-                        onPress={(e) => {
-                          e.stopPropagation?.();
-                          triggerLightHaptic();
-                          const waNum =
-                            rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
-                          Linking.openURL(`https://wa.me/${waNum}`).catch(() => { });
-                        }}
-                      >
-                        <Ionicons name="logo-whatsapp" size={17} color={t.primary} />
-                      </TouchableOpacity>
+                      {(log.source === "whatsapp_business" || Boolean(dualCh?.wa)) && (
+                        <TouchableOpacity
+                          style={{
+                            flex: 1,
+                            alignItems: "center",
+                            paddingVertical: 4,
+                            opacity: canDialOrMsg ? 1 : 0.35,
+                          }}
+                          activeOpacity={0.65}
+                          disabled={!canDialOrMsg}
+                          onPress={(e) => {
+                            e.stopPropagation?.();
+                            triggerLightHaptic();
+                            const waNum =
+                              rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
+                            Linking.openURL(`https://wa.me/${waNum}`).catch(() => { });
+                          }}
+                        >
+                          <Ionicons name="logo-whatsapp" size={18} color={t.primary} />
+                        </TouchableOpacity>
+                      )}
 
                       <TouchableOpacity
                         style={{
@@ -1963,7 +1965,7 @@ export default function CallLogsScreen() {
                           Linking.openURL(`tel:${dialTarget}`).catch(() => { });
                         }}
                       >
-                        <Ionicons name="call-outline" size={17} color={t.primary} />
+                        <Ionicons name="call-outline" size={18} color={t.primary} />
                       </TouchableOpacity>
                     </View>
 

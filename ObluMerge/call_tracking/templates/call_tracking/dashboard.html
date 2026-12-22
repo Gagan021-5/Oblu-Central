@@ -558,7 +558,7 @@
     </div>
 
     <div class="controls">
-      {% if has_team %}
+      {% if has_team and not is_admin_user %}
       <div class="field">
         <label>Scope</label>
         <div class="chips" id="scopeChips">
@@ -566,6 +566,8 @@
           <button class="chip" data-scope="me" onclick="setScope('me')">Me</button>
         </div>
       </div>
+      {% endif %}
+      {% if has_team %}
       <div class="field" id="employeeField">
         <label>Employee</label>
         <select id="employeeSelect" onchange="onFilterChange()">
