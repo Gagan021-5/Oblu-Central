@@ -95,28 +95,37 @@ class CallLogSyncView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    default_source = "sim"
 
-    def post(self, request):
+    def post(self, request, default_source=None):
         serializer = CallLogSyncSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        fallback_source = default_source or self.default_source
+        raw_entries = request.data.get("call_logs")
         call_logs_data = serializer.validated_data["call_logs"]
         user = request.user
 
         # Build CallLog instances
-        instances = [
-            CallLog(
-                user=user,
-                phone_number=entry["phone_number"],
-                normalized_phone=normalize_phone(entry["phone_number"]),
-                call_type=entry["call_type"],
-                duration=entry["duration"],
-                timestamp=entry["timestamp"],
-                source=entry.get("source") or "sim",
-                contact_label=(entry.get("contact_label") or "").strip(),
+        instances = []
+        for idx, entry in enumerate(call_logs_data):
+            raw_source = (
+                raw_entries[idx].get("source")
+                if isinstance(raw_entries, list) and idx < len(raw_entries) and isinstance(raw_entries[idx], dict)
+                else None
             )
-            for entry in call_logs_data
-        ]
+            instances.append(
+                CallLog(
+                    user=user,
+                    phone_number=entry["phone_number"],
+                    normalized_phone=normalize_phone(entry["phone_number"]),
+                    call_type=entry["call_type"],
+                    duration=entry["duration"],
+                    timestamp=entry["timestamp"],
+                    source=raw_source or fallback_source,
+                    contact_label=(entry.get("contact_label") or "").strip(),
+                )
+            )
 
         # Bulk insert with conflict ignore based on unique (user, phone_number, timestamp)
         created = CallLog.objects.bulk_create(instances, ignore_conflicts=True)

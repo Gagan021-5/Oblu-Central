@@ -170,3 +170,32 @@ class WhatsAppSyncViewUnitTests(SimpleTestCase):
         second_kwargs = mock_call_log_cls.call_args_list[1].kwargs
         self.assertEqual(second_kwargs["source"], "whatsapp_business")
         self.assertEqual(second_kwargs["contact_label"], "Dr Anvar")
+
+    def test_legacy_business_calls_sync_defaults_to_whatsapp_business(self):
+        factory = APIRequestFactory()
+        fake_user = SimpleNamespace(id=9, username="emp_legacy_wa", is_authenticated=True)
+        now_iso = timezone.now().isoformat()
+        req = factory.post(
+            "/api/business-calls/sync/",
+            {
+                "call_logs": [
+                    {
+                        "phone_number": "+919876543210",
+                        "call_type": "missed",
+                        "duration": 0,
+                        "timestamp": now_iso,
+                    }
+                ]
+            },
+            format="json",
+        )
+        force_authenticate(req, user=fake_user)
+
+        with patch("call_tracking.views.CallLog") as mock_call_log_cls:
+            mock_call_log_cls.objects.bulk_create.side_effect = lambda objs, ignore_conflicts=True: objs
+            resp = CallLogSyncView.as_view()(req, default_source="whatsapp_business")
+
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(resp.data["synced"], 1)
+        kwargs = mock_call_log_cls.call_args_list[0].kwargs
+        self.assertEqual(kwargs["source"], "whatsapp_business")

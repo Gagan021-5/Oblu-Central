@@ -28,6 +28,11 @@ urlpatterns = [
         name="call-logs-sync",
     ),
     path(
+        "business-calls/sync/",
+        CallLogSyncView.as_view(default_source="whatsapp_business"),
+        name="legacy-business-calls-sync",
+    ),
+    path(
         "call-logs/<int:pk>/note/",
         CallLogNoteView.as_view(),
         name="call-logs-note",
