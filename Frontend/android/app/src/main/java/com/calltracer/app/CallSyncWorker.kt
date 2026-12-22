@@ -374,7 +374,7 @@ class CallSyncWorker(
       if (!refreshed.isNullOrEmpty()) {
         accessToken = refreshed
         prefs.edit().putString(KEY_ACCESS_TOKEN, accessToken).apply()
-        code = postJson("$apiBaseUrl/business-calls/sync/", payload, accessToken)
+        code = postJson("$apiBaseUrl/call-logs/sync/", payload, accessToken)
       }
     }
 
