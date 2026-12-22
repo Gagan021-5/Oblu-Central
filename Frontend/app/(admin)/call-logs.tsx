@@ -12,6 +12,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
+  AppState,
   View,
   Text,
   FlatList,
@@ -817,6 +818,49 @@ export default function CallLogsScreen() {
   // Recorded Call Modal
   const [selectedCall, setSelectedCall] = useState<CallLogItem | null>(null);
   const [activeTab, setActiveTab] = useState<AnalysisTab>("Playback");
+  const [waListenerStatus, setWaListenerStatus] = useState<{
+    enabled: boolean;
+    pendingCount: number;
+    lastEvent?: string;
+    lastSyncStatus?: string;
+    hasAuthToken?: boolean;
+  } | null>(null);
+  const [waBannerDismissed, setWaBannerDismissed] = useState(false);
+  const [syncingWaNow, setSyncingWaNow] = useState(false);
+
+  const refreshWaListenerStatus = useCallback(async (autoFlush = false) => {
+    if (Platform.OS !== "android") return;
+    try {
+      const mod = NativeModules.CallRecordingScanner;
+      if (!mod?.getWhatsAppListenerStatus) return;
+      if (autoFlush && mod.syncWhatsAppLogsNow) {
+        await mod.syncWhatsAppLogsNow().catch(() => null);
+      }
+      const st = await mod.getWhatsAppListenerStatus();
+      if (st) {
+        setWaListenerStatus({
+          enabled: Boolean(st.enabled),
+          pendingCount: Number(st.pendingCount || 0),
+          lastEvent: st.lastEvent || "",
+          lastSyncStatus: st.lastSyncStatus || "",
+          hasAuthToken: Boolean(st.hasAuthToken),
+        });
+      }
+    } catch {
+      // Ignore on unsupported environments
+    }
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    refreshWaListenerStatus(true);
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        refreshWaListenerStatus(true);
+      }
+    });
+    return () => sub.remove();
+  }, [refreshWaListenerStatus]);
 
   useEffect(() => {
     if (!selectedCall) {
@@ -1404,6 +1448,117 @@ export default function CallLogsScreen() {
               );
             })}
           </View>
+
+          {/* ── WhatsApp Call Tracker Status / Setup (Android) ───── */}
+          {Platform.OS === "android" &&
+            sourceFilter === "whatsapp_business" &&
+            waListenerStatus &&
+            !waBannerDismissed &&
+            (!waListenerStatus.enabled || waListenerStatus.pendingCount > 0 || waListenerStatus.lastSyncStatus?.startsWith("http_") || waListenerStatus.lastSyncStatus === "no_token") && (
+              <View
+                style={{
+                  marginBottom: 10,
+                  padding: 12,
+                  borderRadius: Radius.lg,
+                  backgroundColor: isDark ? "#102920" : "#ECFDF5",
+                  borderWidth: 1,
+                  borderColor: t.primary,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                    <Ionicons name="logo-whatsapp" size={18} color={t.primary} />
+                    <Text style={{ fontFamily: Typography.bold, fontSize: 13, color: t.text, flex: 1 }}>
+                      {!waListenerStatus.enabled
+                        ? "WhatsApp Call Listener is OFF on this device"
+                        : waListenerStatus.pendingCount > 0
+                          ? `${waListenerStatus.pendingCount} WhatsApp call(s) queued for sync`
+                          : `Sync issue (${waListenerStatus.lastSyncStatus})`}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setWaBannerDismissed(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                    <Ionicons name="close" size={16} color={t.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={{ fontFamily: Typography.regular, fontSize: 12, lineHeight: 17, color: t.textSecondary }}>
+                  {!waListenerStatus.enabled
+                    ? "Android doesn't expose past WhatsApp history. Enable Notification Access on the calling device so live WhatsApp Business calls sync automatically. (On Android 13+, if greyed out: tap App Info → ⋮ → Allow restricted settings.)"
+                    : "Tap Sync Now to flush queued WhatsApp calls to the server."}
+                </Text>
+
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {!waListenerStatus.enabled && (
+                    <>
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          triggerLightHaptic();
+                          NativeModules.CallRecordingScanner?.openNotificationListenerSettings?.().catch?.(() => {});
+                        }}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: Radius.md,
+                          backgroundColor: t.primary,
+                        }}
+                      >
+                        <Text style={{ fontFamily: Typography.bold, fontSize: 12, color: "#FFFFFF" }}>
+                          Enable Access
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          triggerLightHaptic();
+                          NativeModules.CallRecordingScanner?.openAppInfoSettings?.().catch?.(() => {});
+                        }}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: Radius.md,
+                          borderWidth: 1,
+                          borderColor: t.border,
+                          backgroundColor: t.surface,
+                        }}
+                      >
+                        <Text style={{ fontFamily: Typography.semiBold, fontSize: 12, color: t.text }}>
+                          App Info (Restricted)
+                        </Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                  {waListenerStatus.pendingCount > 0 && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      disabled={syncingWaNow}
+                      onPress={async () => {
+                        triggerLightHaptic();
+                        setSyncingWaNow(true);
+                        try {
+                          await NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.();
+                          await refreshWaListenerStatus(false);
+                          handleRefresh();
+                        } finally {
+                          setSyncingWaNow(false);
+                        }
+                      }}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: Radius.md,
+                        backgroundColor: t.primary,
+                      }}
+                    >
+                      <Text style={{ fontFamily: Typography.bold, fontSize: 12, color: "#FFFFFF" }}>
+                        {syncingWaNow ? "Syncing..." : "Sync Now"}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            )}
 
           {/* ── Active Employee / Date Filter Banner ───────────────── */}
           {(showEmployeeFilterChip || datePreset !== "all") && (

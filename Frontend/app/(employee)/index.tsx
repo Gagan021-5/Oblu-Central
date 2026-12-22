@@ -166,10 +166,10 @@ export default function EmployeeHomeScreen() {
           .then((enabled: boolean) => {
             if (enabled) {
               setWaPermModalVisible(false);
-              NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.().catch?.(() => {});
+              NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.().catch?.(() => { });
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     });
     return () => sub.remove();
@@ -319,10 +319,10 @@ export default function EmployeeHomeScreen() {
           ensureCallAndAudioPermissions()
             .then(({ callLogGranted }) => {
               if (callLogGranted) {
-                registerBackgroundSync().catch(() => {});
+                registerBackgroundSync().catch(() => { });
               }
             })
-            .catch(() => {});
+            .catch(() => { });
 
           if (
             Platform.OS === "android" &&
@@ -335,10 +335,10 @@ export default function EmployeeHomeScreen() {
                 if (!enabled) {
                   setWaPermModalVisible(true);
                 } else {
-                  NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.().catch?.(() => {});
+                  NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.().catch?.(() => { });
                 }
               })
-              .catch(() => {});
+              .catch(() => { });
           }
         }
       }
@@ -599,17 +599,17 @@ export default function EmployeeHomeScreen() {
               placeholders={
                 isHR
                   ? [
-                      'Search "employees"',
-                      'Search "departments"',
-                      'Search "leave requests"',
-                      'Search "HR notices"',
-                    ]
+                    'Search "employees"',
+                    'Search "departments"',
+                    'Search "leave requests"',
+                    'Search "HR notices"',
+                  ]
                   : [
-                      'Search "customers"',
-                      'Search "follow-ups"',
-                      'Search "accounts"',
-                      'Search "records"',
-                    ]
+                    'Search "customers"',
+                    'Search "follow-ups"',
+                    'Search "accounts"',
+                    'Search "records"',
+                  ]
               }
               intervalMs={2000}
               onClear={() => setSearchQuery("")}
@@ -696,1272 +696,1272 @@ export default function EmployeeHomeScreen() {
             )}
 
             {/* ── 1. ALL CATEGORY VIEW (Sales CRM only, never for HR) ─────────── */}
-        {selectedCategory === "all" && !isHR && (
-          <>
-            {/* Hero Section — Clean Role Workspace Heading (No Role/Unit Subtitle) */}
-            <View style={styles.heroSection}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={[
-                      styles.heroHeading,
-                      { color: t.text },
-                    ]}
-                  >
-                    {isHR && isStaffTab ? "Workforce Directory" : roleContext.headline}
+            {selectedCategory === "all" && !isHR && (
+              <>
+                {/* Hero Section — Clean Role Workspace Heading (No Role/Unit Subtitle) */}
+                <View style={styles.heroSection}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.heroHeading,
+                          { color: t.text },
+                        ]}
+                      >
+                        {isHR && isStaffTab ? "Workforce Directory" : roleContext.headline}
+                      </Text>
+                    </View>
+
+                    {isHR && (
+                      <TouchableOpacity
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
+                          paddingHorizontal: 14,
+                          paddingVertical: 7,
+                          borderRadius: 16,
+                          backgroundColor: isDark ? "rgba(53, 214, 160, 0.14)" : "#E8F5EE",
+                          borderWidth: 1,
+                          borderColor: isDark ? "rgba(53, 214, 160, 0.28)" : "#C0E8D7",
+                        }}
+                        onPress={() => {
+                          router.replace({
+                            pathname: "/(employee)",
+                            params: { tab: isStaffTab ? "dashboard" : "staff" },
+                          } as any);
+                        }}
+                      >
+                        <Ionicons
+                          name={isStaffTab ? "grid-outline" : "people-outline"}
+                          size={14}
+                          color={isDark ? "#35D6A0" : "#00A879"}
+                        />
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontFamily: Typography.medium,
+                            color: isDark ? "#35D6A0" : "#00A879",
+                          }}
+                        >
+                          {isStaffTab ? "Dashboard" : "Directory"}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+
+                {/* If user is HR, show HR Bento Suite instead of Sales CRM */}
+                {isHR ? (
+                  <View style={styles.bentoSection}>
+                    {/* Workforce Directory Tile */}
+                    <TouchableOpacity
+                      style={[
+                        styles.hrBentoTile,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                        },
+                      ]}
+                      onPress={() => openSubApp("hrms")}
+                      activeOpacity={0.8}
+                    >
+                      <View style={styles.hrBentoHeader}>
+                        <View style={[styles.hrBentoIconBox, { backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(0, 168, 121, 0.10)" }]}>
+                          <Ionicons name="people" size={24} color={isDark ? "#10B981" : "#00A879"} />
+                        </View>
+                        <View style={styles.hrBentoTag}>
+                          <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>ACTIVE STAFF</Text>
+                        </View>
+                      </View>
+                      <Text style={[styles.hrBentoStatNum, { color: t.text }]}>
+                        {hrmsData?.stats?.total_employees ?? 12}
+                      </Text>
+                      <Text style={[styles.hrBentoStatSub, { color: t.textSecondary }]}>
+                        Employees enrolled across 5 departments
+                      </Text>
+                    </TouchableOpacity>
+
+                    {/* Attendance & Kiosk Tile */}
+                    <TouchableOpacity
+                      style={[
+                        styles.hrBentoTile,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                        },
+                      ]}
+                      onPress={() => openSubApp("hrms")}
+                      activeOpacity={0.8}
+                    >
+                      <View style={styles.hrBentoHeader}>
+                        <View style={[styles.hrBentoIconBox, { backgroundColor: "rgba(16, 185, 129, 0.15)" }]}>
+                          <Ionicons name="finger-print" size={24} color="#10B981" />
+                        </View>
+                        <View style={[styles.hrBentoTag, { backgroundColor: "rgba(16, 185, 129, 0.1)" }]}>
+                          <Text style={[styles.hrBentoTagText, { color: "#10B981" }]}>TODAY PRESENT</Text>
+                        </View>
+                      </View>
+                      <Text style={[styles.hrBentoStatNum, { color: t.text }]}>
+                        {hrmsData?.stats?.present_today ?? 4}
+                      </Text>
+                      <Text style={[styles.hrBentoStatSub, { color: t.textSecondary }]}>
+                        {hrmsData?.stats?.absent_today ?? 8} staff on leave / absent today
+                      </Text>
+                    </TouchableOpacity>
+
+                    {/* Leave Approvals Tile */}
+                    <TouchableOpacity
+                      style={[
+                        styles.hrBentoTile,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                        },
+                      ]}
+                      onPress={() => openSubApp("hrms")}
+                      activeOpacity={0.8}
+                    >
+                      <View style={styles.hrBentoHeader}>
+                        <View style={[styles.hrBentoIconBox, { backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(0, 168, 121, 0.10)" }]}>
+                          <Ionicons name="calendar" size={24} color={isDark ? "#10B981" : "#00A879"} />
+                        </View>
+                        <View style={[styles.hrBentoTag, { backgroundColor: isDark ? "rgba(16, 185, 129, 0.12)" : "rgba(0, 168, 121, 0.10)" }]}>
+                          <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>ACTION REQUIRED</Text>
+                        </View>
+                      </View>
+                      <Text style={[styles.hrBentoStatNum, { color: t.text }]}>
+                        {hrmsData?.stats?.pending_leaves ?? 2}
+                      </Text>
+                      <Text style={[styles.hrBentoStatSub, { color: t.textSecondary }]}>
+                        Pending leave requests awaiting review
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : isBusinessManager ? (
+                  /* Business Manager Bento Suite (No redundant Call Tracker - dedicated tab in footer) */
+                  <View style={styles.bentoSection}>
+                    <SubAppCard
+                      type="customers"
+                      onPress={() => router.push("/(employee)/customers/dashboard" as any)}
+                      customersCount={stats?.totalCustomers ?? 180}
+                      followUpsCount={stats?.followUpsDueCount ?? 0}
+                    />
+                    <TouchableOpacity
+                      style={[
+                        styles.bentoModuleCard,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                        },
+                      ]}
+                      onPress={() => openSubApp("incentives")}
+                      activeOpacity={0.8}
+                    >
+                      <View style={styles.bentoModuleHeader}>
+                        <SubAppLogo
+                          appId="incentives"
+                          size={48}
+                          borderRadius={14}
+                          borderColor={isDark ? "rgba(16, 185, 129, 0.35)" : "rgba(0, 168, 121, 0.22)"}
+                        />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <View
+                            style={[
+                              styles.hrBentoTag,
+                              {
+                                backgroundColor: isDark ? "rgba(53, 214, 160, 0.12)" : "rgba(0, 168, 121, 0.10)",
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>
+                              INCENTIVES
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.bentoArrowCircle,
+                              {
+                                backgroundColor: isDark ? "#1A1E2B" : "#F7F9F8",
+                                borderColor: t.border,
+                              },
+                            ]}
+                          >
+                            <Ionicons name="arrow-forward" size={16} color={isDark ? "#10B981" : "#00A879"} />
+                          </View>
+                        </View>
+                      </View>
+                      <Text style={[styles.bentoModuleTitle, { color: t.text }]}>
+                        Commission Matrix
+                      </Text>
+                      <Text style={[styles.bentoModuleSub, { color: t.textSecondary }]}>
+                        Tiered sales commission & performance payouts
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.bentoModuleCard,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                        },
+                      ]}
+                      onPress={() => openSubApp("inventory")}
+                      activeOpacity={0.8}
+                    >
+                      <View style={styles.bentoModuleHeader}>
+                        <SubAppLogo
+                          appId="inventory"
+                          size={48}
+                          borderRadius={14}
+                          borderColor={isDark ? "rgba(16, 185, 129, 0.35)" : "rgba(0, 168, 121, 0.22)"}
+                        />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <View
+                            style={[
+                              styles.hrBentoTag,
+                              {
+                                backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(0, 168, 121, 0.10)",
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>
+                              WAREHOUSE
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.bentoArrowCircle,
+                              {
+                                backgroundColor: isDark ? "#1A1E2B" : "#F7F9F8",
+                                borderColor: t.border,
+                              },
+                            ]}
+                          >
+                            <Ionicons name="arrow-forward" size={16} color={isDark ? "#10B981" : "#00A879"} />
+                          </View>
+                        </View>
+                      </View>
+                      <Text style={[styles.bentoModuleTitle, { color: t.text }]}>
+                        540+ SKUs
+                      </Text>
+                      <Text style={[styles.bentoModuleSub, { color: t.textSecondary }]}>
+                        Live inventory & warehouse stock visibility
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.bentoModuleCard,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                        },
+                      ]}
+                      onPress={() => openSubApp("proforma")}
+                      activeOpacity={0.8}
+                    >
+                      <View style={styles.bentoModuleHeader}>
+                        <SubAppLogo
+                          appId="proforma"
+                          size={48}
+                          borderRadius={14}
+                          borderColor={isDark ? "rgba(16, 185, 129, 0.35)" : "rgba(0, 168, 121, 0.22)"}
+                        />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <View
+                            style={[
+                              styles.hrBentoTag,
+                              {
+                                backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(0, 168, 121, 0.10)",
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>
+                              COMMERCIAL
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.bentoArrowCircle,
+                              {
+                                backgroundColor: isDark ? "#1A1E2B" : "#F7F9F8",
+                                borderColor: t.border,
+                              },
+                            ]}
+                          >
+                            <Ionicons name="arrow-forward" size={16} color={isDark ? "#10B981" : "#00A879"} />
+                          </View>
+                        </View>
+                      </View>
+                      <Text style={[styles.bentoModuleTitle, { color: t.text }]}>
+                        Proforma Invoices
+                      </Text>
+                      <Text style={[styles.bentoModuleSub, { color: t.textSecondary }]}>
+                        Issue quotations, commercial pricing & approvals
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  /* Standard Sales Bento Suite (No redundant Call Tracker - dedicated tab in footer) */
+                  <View style={styles.bentoSection}>
+                    <SubAppCard
+                      type="customers"
+                      onPress={() => router.push("/(employee)/customers/dashboard" as any)}
+                      customersCount={stats?.totalCustomers ?? 0}
+                      followUpsCount={stats?.followUpsDueCount ?? 0}
+                    />
+                    {!isSubAppUnderMaintenance("leads") && (
+                      <SubAppCard
+                        type="leads"
+                        onPress={() => router.push("/(employee)/leads" as any)}
+                        leadsCount={stats?.totalLeadsCount ?? leads.length}
+                        pipelineValue={stats?.totalOutstandingFormatted ? `Due ${stats.totalOutstandingFormatted}` : "Active"}
+                      />
+                    )}
+                  </View>
+                )}
+
+                {/* Dynamic Role-Specific Metrics Section */}
+                <View style={styles.sectionHeader}>
+                  <Text style={[styles.sectionTitle, { color: t.text }]}>
+                    {roleContext.metricsTitle}
+                  </Text>
+                  <Text style={[styles.sectionTag, { color: isDark ? "#35D6A0" : "#00A879" }]}>
+                    Live Sync
                   </Text>
                 </View>
 
-                {isHR && (
-                  <TouchableOpacity
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                      paddingHorizontal: 14,
-                      paddingVertical: 7,
-                      borderRadius: 16,
-                      backgroundColor: isDark ? "rgba(53, 214, 160, 0.14)" : "#E8F5EE",
-                      borderWidth: 1,
-                      borderColor: isDark ? "rgba(53, 214, 160, 0.28)" : "#C0E8D7",
+                {isHR ? (
+                  <View style={styles.metricsGrid}>
+                    <View style={styles.metricsRow}>
+                      <MetricCard
+                        label="Total Staff"
+                        value={String(hrmsData?.stats?.total_employees ?? 0)}
+                        subValue="in directory"
+                        icon="people-outline"
+                        loading={hrmsLoading && !hrmsData}
+                        onPress={() => openSubApp("hrms")}
+                      />
+                      <MetricCard
+                        label="Checked In"
+                        value={String(hrmsData?.stats?.present_today ?? 0)}
+                        subValue="present today"
+                        icon="checkmark-circle-outline"
+                        isHighlight
+                        isLive
+                        loading={hrmsLoading && !hrmsData}
+                        onPress={() => openSubApp("hrms")}
+                      />
+                    </View>
+                    <View style={styles.metricsRow}>
+                      <MetricCard
+                        label="Pending Leaves"
+                        value={String(hrmsData?.stats?.pending_leaves ?? 0)}
+                        subValue="approvals due"
+                        icon="calendar-outline"
+                        isHighlight
+                        loading={hrmsLoading && !hrmsData}
+                        onPress={() => openSubApp("hrms")}
+                      />
+                      <MetricCard
+                        label="Departments"
+                        value={String(hrmsData?.stats?.total_departments ?? 0)}
+                        subValue="divisions"
+                        icon="business-outline"
+                        loading={hrmsLoading && !hrmsData}
+                        onPress={() => openSubApp("hrms")}
+                      />
+                    </View>
+                  </View>
+                ) : isBusinessManager ? (
+                  <View style={styles.metricsGrid}>
+                    <View style={styles.metricsRow}>
+                      <MetricCard
+                        label="Enterprise Accounts"
+                        value={String(stats?.totalCustomers ?? 0)}
+                        subValue="corporate portfolio"
+                        icon="business-outline"
+                        loading={statsLoading && !stats}
+                        onPress={() => openSubApp("customers")}
+                      />
+                      <MetricCard
+                        label="Follow-ups Due"
+                        value={String(stats?.followUpsDueCount ?? 0)}
+                        subValue="scheduled reviews"
+                        icon="calendar-outline"
+                        isHighlight
+                        isLive
+                        loading={statsLoading && !stats}
+                        onPress={() => openSubApp("customers")}
+                      />
+                    </View>
+                    <View style={styles.metricsRow}>
+                      <MetricCard
+                        label="Overdue Invoices"
+                        value={String(stats?.overduePaymentsCount ?? 0)}
+                        subValue="credit period crossed"
+                        icon="alert-circle-outline"
+                        isHighlight={(stats?.overduePaymentsCount ?? 0) > 0}
+                        loading={statsLoading && !stats}
+                        onPress={() => openSubApp("proforma")}
+                      />
+                      <MetricCard
+                        label="Total Exposure"
+                        value={stats?.totalOutstandingFormatted ?? "₹0"}
+                        subValue="receivables due"
+                        icon="cube-outline"
+                        loading={statsLoading && !stats}
+                        onPress={() => openSubApp("customers")}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.metricsGrid}>
+                    <View style={styles.metricsRow}>
+                      <MetricCard
+                        label="My Customers"
+                        value={String(stats?.totalCustomers ?? 0)}
+                        subValue="assigned accounts"
+                        icon="people-outline"
+                        loading={statsLoading && !stats}
+                        onPress={() => openSubApp("customers")}
+                      />
+                      <MetricCard
+                        label="Follow-ups Due"
+                        value={String(stats?.followUpsDueCount ?? 0)}
+                        subValue="due today"
+                        icon="calendar-outline"
+                        isHighlight
+                        isLive
+                        loading={statsLoading && !stats}
+                        onPress={() => openSubApp("customers")}
+                      />
+                    </View>
+                    <View style={styles.metricsRow}>
+                      <MetricCard
+                        label="Accounts with Dues"
+                        value={String(stats?.overduePaymentsCount ?? 0)}
+                        subValue="payment pending"
+                        icon="cash-outline"
+                        isHighlight={(stats?.overduePaymentsCount ?? 0) > 0}
+                        loading={statsLoading && !stats}
+                        onPress={() => openSubApp("customers")}
+                      />
+                      {isSubAppUnderMaintenance("leads") ? (
+                        <MetricCard
+                          label="Total Exposure"
+                          value={stats?.totalOutstandingFormatted ?? "₹0"}
+                          subValue="receivables due"
+                          icon="wallet-outline"
+                          loading={statsLoading && !stats}
+                          onPress={() => openSubApp("customers")}
+                        />
+                      ) : (
+                        <MetricCard
+                          label="Active Leads"
+                          value={String(stats?.totalLeadsCount ?? leads.length)}
+                          subValue="pipeline prospects"
+                          icon="filter-outline"
+                          loading={statsLoading && !stats}
+                          onPress={() => openSubApp("leads")}
+                        />
+                      )}
+                    </View>
+                  </View>
+                )}
+
+
+              </>
+            )}
+
+            {/* ── 2. FULL WORKING HRMS OPERATIONS SUITE (Dedicated for HR & Vanshika/Anshika) ─── */}
+            {(selectedCategory === "hrms" || (selectedCategory === "all" && isHR)) && (
+              <View style={styles.moduleSection}>
+                {/* Search Bar directly above HRMS Operations Header */}
+                <View style={[styles.searchBarWrapper, { marginBottom: 14 }]}>
+                  <SearchBar
+                    value={hrmsSearch || searchQuery}
+                    onChangeText={(text) => {
+                      setSearchQuery(text);
+                      setHrmsSearch(text);
                     }}
-                    onPress={() => {
-                      router.replace({
-                        pathname: "/(employee)",
-                        params: { tab: isStaffTab ? "dashboard" : "staff" },
-                      } as any);
+                    placeholders={[
+                      'Search "employee name"',
+                      'Search "employee code"',
+                      'Search "department"',
+                      'Search "designation"',
+                    ]}
+                    intervalMs={2000}
+                    onClear={() => {
+                      setSearchQuery("");
+                      setHrmsSearch("");
                     }}
+                  />
+                </View>
+
+                {/* Header */}
+                <View style={styles.moduleHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.moduleTitle, { color: t.text }]}>
+                      HRMS Operations
+                    </Text>
+                    <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
+                      Workforce Management, Attendance & Leave Approvals
+                    </Text>
+                  </View>
+                </View>
+
+                {/* 4 Telemetry Metric Tiles - 3D Outward Boxes with Specular Lighting */}
+                <View style={styles.hrmsMetricsGrid}>
+                  <View
+                    style={[
+                      styles.hrmsMetricTile,
+                      {
+                        backgroundColor: t.surface,
+                        borderColor: t.border,
+                        borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                        borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
+                        shadowColor: isDark ? "#000000" : "#0D2B20",
+                        shadowOpacity: isDark ? 0.46 : 0.09,
+                      },
+                    ]}
                   >
-                    <Ionicons
-                      name={isStaffTab ? "grid-outline" : "people-outline"}
-                      size={14}
-                      color={isDark ? "#35D6A0" : "#00A879"}
-                    />
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontFamily: Typography.medium,
-                        color: isDark ? "#35D6A0" : "#00A879",
-                      }}
+                    <Text style={[styles.hrmsMetricLabel, { color: t.textSecondary }]}>WORKFORCE</Text>
+                    <Text style={[styles.hrmsMetricValue, { color: t.text }]}>
+                      {hrmsData?.stats?.total_employees ?? 12}
+                    </Text>
+                    <Text style={[styles.hrmsMetricSub, { color: t.textSecondary }]}>Active employees</Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.hrmsMetricTile,
+                      {
+                        backgroundColor: t.surface,
+                        borderColor: isDark ? "rgba(16, 185, 129, 0.28)" : "rgba(16, 185, 129, 0.20)",
+                        borderTopColor: isDark ? "rgba(16, 185, 129, 0.50)" : "rgba(255, 255, 255, 0.98)",
+                        borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
+                        shadowColor: isDark ? "#000000" : "#0D2B20",
+                        shadowOpacity: isDark ? 0.46 : 0.09,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.hrmsMetricLabel, { color: "#10B981" }]}>PRESENT TODAY</Text>
+                    <Text style={[styles.hrmsMetricValue, { color: "#10B981" }]}>
+                      {hrmsData?.stats?.present_today ?? 4}
+                    </Text>
+                    <Text style={[styles.hrmsMetricSub, { color: t.textSecondary }]}>{hrmsData?.stats?.absent_today ?? 8} on leave / absent</Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.hrmsMetricTile,
+                      {
+                        backgroundColor: t.surface,
+                        borderColor: (hrmsData?.stats?.pending_leaves ?? 2) > 0
+                          ? isDark ? "rgba(245, 158, 11, 0.35)" : "rgba(217, 119, 6, 0.25)"
+                          : t.border,
+                        borderTopColor: (hrmsData?.stats?.pending_leaves ?? 2) > 0
+                          ? isDark ? "rgba(245, 158, 11, 0.55)" : "rgba(255, 255, 255, 0.98)"
+                          : isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                        borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
+                        shadowColor: isDark ? "#000000" : "#0D2B20",
+                        shadowOpacity: isDark ? 0.46 : 0.09,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.hrmsMetricLabel, { color: isDark ? "#35D6A0" : "#00A879" }]}>PENDING LEAVES</Text>
+                    <Text style={[styles.hrmsMetricValue, { color: isDark ? "#35D6A0" : "#00A879" }]}>
+                      {hrmsData?.stats?.pending_leaves ?? 2}
+                    </Text>
+                    <Text style={[styles.hrmsMetricSub, { color: t.textSecondary }]}>Approvals required</Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.hrmsMetricTile,
+                      {
+                        backgroundColor: t.surface,
+                        borderColor: t.border,
+                        borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                        borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
+                        shadowColor: isDark ? "#000000" : "#0D2B20",
+                        shadowOpacity: isDark ? 0.46 : 0.09,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.hrmsMetricLabel, { color: t.textSecondary }]}>DEPARTMENTS</Text>
+                    <Text style={[styles.hrmsMetricValue, { color: t.text }]}>
+                      {hrmsData?.stats?.total_departments ?? 5}
+                    </Text>
+                    <Text style={[styles.hrmsMetricSub, { color: t.textSecondary }]}>Corporate units</Text>
+                  </View>
+                </View>
+
+                {/* HR Operations Quick Modules (From HRMS Dashboard Template) */}
+                <View style={styles.hrToolkitSection}>
+                  <Text style={[styles.hrToolkitHeaderTitle, { color: t.textSecondary }]}>
+                    HR OPERATIONS TOOLKIT & POLICIES
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+                    <TouchableOpacity
+                      style={[
+                        styles.hrToolChip,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                          borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                          shadowColor: isDark ? "#000000" : "#0D2B20",
+                          shadowOpacity: isDark ? 0.35 : 0.08,
+                        },
+                      ]}
+                      onPress={() => setActiveHRModal("holidays")}
+                      activeOpacity={0.75}
                     >
-                      {isStaffTab ? "Dashboard" : "Directory"}
+                      <Ionicons name="calendar-outline" size={15} color="#35D6A0" />
+                      <Text style={[styles.hrToolChipText, { color: t.text }]}>Company Holidays</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.hrToolChip,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                          borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                          shadowColor: isDark ? "#000000" : "#0D2B20",
+                          shadowOpacity: isDark ? 0.35 : 0.08,
+                        },
+                      ]}
+                      onPress={() => setActiveHRModal("policies")}
+                      activeOpacity={0.75}
+                    >
+                      <Ionicons name="time-outline" size={15} color="#F59E0B" />
+                      <Text style={[styles.hrToolChipText, { color: t.text }]}>Shift Policies</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.hrToolChip,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                          borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                          shadowColor: isDark ? "#000000" : "#0D2B20",
+                          shadowOpacity: isDark ? 0.35 : 0.08,
+                        },
+                      ]}
+                      onPress={() => setActiveHRModal("leave_bank")}
+                      activeOpacity={0.75}
+                    >
+                      <Ionicons name="briefcase-outline" size={15} color="#6366F1" />
+                      <Text style={[styles.hrToolChipText, { color: t.text }]}>Leave Balances</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.hrToolChip,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                          borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                          shadowColor: isDark ? "#000000" : "#0D2B20",
+                          shadowOpacity: isDark ? 0.35 : 0.08,
+                        },
+                      ]}
+                      onPress={() => setActiveHRModal("hiring")}
+                      activeOpacity={0.75}
+                    >
+                      <Ionicons name="person-add-outline" size={15} color="#EC4899" />
+                      <Text style={[styles.hrToolChipText, { color: t.text }]}>Hiring Pipeline</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.hrToolChip,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                          borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                          shadowColor: isDark ? "#000000" : "#0D2B20",
+                          shadowOpacity: isDark ? 0.35 : 0.08,
+                        },
+                      ]}
+                      onPress={() => setActiveHRModal("biometric")}
+                      activeOpacity={0.75}
+                    >
+                      <Ionicons name="finger-print-outline" size={15} color="#10B981" />
+                      <Text style={[styles.hrToolChipText, { color: t.text }]}>Biometric Kiosk</Text>
+                    </TouchableOpacity>
+                  </ScrollView>
+                </View>
+
+                {/* Attendance Punch Terminal Card */}
+                {!isStaffTab && (
+                  <>
+                    <View
+                      style={[
+                        styles.punchTerminalCard,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                          borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                          borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
+                          shadowColor: isDark ? "#000000" : "#0D2B20",
+                          shadowOpacity: isDark ? 0.48 : 0.09,
+                        },
+                      ]}
+                    >
+                      <View style={styles.punchTerminalTop}>
+                        <View style={styles.punchIconBox}>
+                          <Ionicons name="time" size={24} color={isDark ? "#35D6A0" : "#00A879"} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.punchTerminalTitle, { color: t.text }]}>
+                            Attendance Terminal
+                          </Text>
+                          <Text style={[styles.punchTerminalSub, { color: t.textSecondary }]}>
+                            {hrmsData?.user_punch?.has_punched_in
+                              ? `Checked in at ${hrmsData.user_punch.punch_in_time}`
+                              : "Not punched in yet today"}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          style={[
+                            styles.punchActionButton,
+                            {
+                              backgroundColor: hrmsData?.user_punch?.has_punched_in
+                                ? isDark
+                                  ? "rgba(239, 68, 68, 0.16)"
+                                  : "#FEE2E2"
+                                : isDark
+                                  ? "rgba(16, 185, 129, 0.16)"
+                                  : "#D1FAE5",
+                              borderColor: hrmsData?.user_punch?.has_punched_in ? "#EF4444" : "#10B981",
+                            },
+                          ]}
+                          onPress={onPunchAttendance}
+                          disabled={isPunching}
+                          activeOpacity={0.8}
+                        >
+                          {isPunching ? (
+                            <ActivityIndicator size="small" color="#10B981" />
+                          ) : (
+                            <>
+                              <Ionicons
+                                name={hrmsData?.user_punch?.has_punched_in ? "log-out" : "log-in"}
+                                size={16}
+                                color={hrmsData?.user_punch?.has_punched_in ? "#EF4444" : "#10B981"}
+                              />
+                              <Text
+                                style={[
+                                  styles.punchActionText,
+                                  { color: hrmsData?.user_punch?.has_punched_in ? "#EF4444" : "#10B981" },
+                                ]}
+                              >
+                                {hrmsData?.user_punch?.has_punched_in ? "Punch Out" : "Punch In"}
+                              </Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* Biometric Verification Info */}
+                      <View style={[styles.kioskInfoBox, { backgroundColor: t.surfaceAlt }]}>
+                        <Ionicons name="shield-checkmark-outline" size={16} color="#10B981" />
+                        <Text style={[styles.kioskInfoText, { color: t.textSecondary }]}>
+                          Biometric attendance terminal synchronized. Secure verification active.
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Pending Leave Approvals Queue (Actionable) */}
+                    <View style={styles.subSectionHeader}>
+                      <Text style={[styles.subSectionTitle, { color: t.text }]}>
+                        Pending Leave Applications ({hrmsData?.pending_leaves?.length ?? 0})
+                      </Text>
+                      <Text style={styles.subSectionBadge}>Action Required</Text>
+                    </View>
+
+                    {hrmsData?.pending_leaves && hrmsData.pending_leaves.length > 0 ? (
+                      <View style={{ gap: 10, marginBottom: 20 }}>
+                        {hrmsData.pending_leaves.map((leave) => (
+                          <View
+                            key={leave.id}
+                            style={[
+                              styles.leaveCard,
+                              {
+                                backgroundColor: t.surface,
+                                borderColor: t.border,
+                                borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                                borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
+                                shadowColor: isDark ? "#000000" : "#0D2B20",
+                                shadowOpacity: isDark ? 0.45 : 0.09,
+                              },
+                            ]}
+                          >
+                            <View style={styles.leaveCardHeader}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={[styles.leaveEmployeeName, { color: t.text }]}>
+                                  {leave.employee_name} ({leave.employee_code})
+                                </Text>
+                                <Text style={[styles.leaveDepartment, { color: t.textSecondary }]}>
+                                  {leave.department} • {leave.leave_type} ({leave.total_days} day{leave.total_days === 1 ? "" : "s"})
+                                </Text>
+                              </View>
+                              <View style={styles.leaveDaysBadge}>
+                                <Text style={styles.leaveDaysText}>{leave.start_date}</Text>
+                              </View>
+                            </View>
+
+                            <Text style={[styles.leaveReasonText, { color: isDark ? "#C1CDC7" : "#334155" }]}>
+                              "{leave.reason}"
+                            </Text>
+
+                            {/* Action Buttons: Approve / Reject */}
+                            <View style={styles.leaveActionsRow}>
+                              <TouchableOpacity
+                                style={[styles.leaveBtn, styles.approveBtn]}
+                                onPress={() => onLeaveAction(leave.id, "approve")}
+                                disabled={processingLeaveId === leave.id}
+                                activeOpacity={0.8}
+                              >
+                                <Ionicons name="checkmark-circle" size={15} color="#FFFFFF" />
+                                <Text style={styles.leaveBtnText}>Approve</Text>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={[styles.leaveBtn, styles.rejectBtn]}
+                                onPress={() => onLeaveAction(leave.id, "reject")}
+                                disabled={processingLeaveId === leave.id}
+                                activeOpacity={0.8}
+                              >
+                                <Ionicons name="close-circle" size={15} color="#FFFFFF" />
+                                <Text style={styles.leaveBtnText}>Reject</Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    ) : (
+                      <View style={[styles.emptyBox, { backgroundColor: t.surface, borderColor: t.border }]}>
+                        <Ionicons name="checkmark-done-circle" size={36} color="#10B981" />
+                        <Text style={[styles.emptyBoxTitle, { color: t.text }]}>
+                          All Leave Requests Resolved
+                        </Text>
+                        <Text style={styles.emptyBoxSub}>
+                          No pending employee leave applications requiring approval.
+                        </Text>
+                      </View>
+                    )}
+
+                  </>
+                )}
+                {/* Workforce Staff Directory Section Header */}
+                <View style={[styles.subSectionHeader, { marginTop: 16, marginBottom: 12 }]}>
+                  <Text style={[styles.subSectionTitle, { color: t.text }]}>
+                    Workforce Directory ({filteredEmployees.length})
+                  </Text>
+                  <Text style={[styles.subSectionBadge, { color: isDark ? "#35D6A0" : "#00A879" }]}>
+                    Active Staff
+                  </Text>
+                </View>
+
+                {/* Employee Cards List */}
+                <View style={{ gap: 10 }}>
+                  {filteredEmployees.map((emp) => {
+                    const initials = emp.name
+                      .split(" ")
+                      .filter(Boolean)
+                      .map((w) => w[0])
+                      .slice(0, 2)
+                      .join("")
+                      .toUpperCase() || "EM";
+
+                    const handleCall = () => {
+                      if (emp.phone) {
+                        Linking.openURL(`tel:${emp.phone}`).catch(() => { });
+                      }
+                    };
+
+                    const handleEmail = () => {
+                      if (emp.email) {
+                        Linking.openURL(`mailto:${emp.email}`).catch(() => { });
+                      }
+                    };
+
+                    return (
+                      <View
+                        key={emp.id}
+                        style={[
+                          styles.employeeCard,
+                          {
+                            backgroundColor: t.surface,
+                            borderColor: t.border,
+                            borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
+                            borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
+                            shadowColor: isDark ? "#000000" : "#0D2B20",
+                            shadowOpacity: isDark ? 0.45 : 0.09,
+                          },
+                        ]}
+                      >
+                        <View style={styles.employeeCardTop}>
+                          <View style={[styles.employeeAvatar, { backgroundColor: isDark ? "#1E293B" : "#EDE9FE" }]}>
+                            <Text style={[styles.employeeAvatarText, { color: isDark ? "#A78BFA" : "#7C3AED" }]}>
+                              {initials}
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.employeeName, { color: t.text }]}>
+                              {emp.name}
+                            </Text>
+                            <Text style={[styles.employeeDesig, { color: t.textSecondary }]}>
+                              {emp.designation} • {emp.employee_code}
+                            </Text>
+                          </View>
+                          <View style={[styles.deptChip, { backgroundColor: isDark ? "rgba(53, 214, 160, 0.12)" : "#E8F5EE" }]}>
+                            <Text style={styles.deptChipText}>{emp.department}</Text>
+                          </View>
+                        </View>
+
+                        {/* Actions: Call & Email */}
+                        <View style={styles.employeeFooter}>
+                          <Text style={[styles.joinedText, { color: isDark ? "#64748B" : "#94A3B8" }]}>
+                            Joined {emp.date_of_joining}
+                          </Text>
+                          <View style={{ flexDirection: "row", gap: 8 }}>
+                            {emp.phone ? (
+                              <TouchableOpacity
+                                style={[styles.contactCircleBtn, { backgroundColor: "rgba(16, 185, 129, 0.15)" }]}
+                                onPress={handleCall}
+                              >
+                                <Ionicons name="call" size={14} color="#10B981" />
+                              </TouchableOpacity>
+                            ) : null}
+                            {emp.email ? (
+                              <TouchableOpacity
+                                style={[styles.contactCircleBtn, { backgroundColor: isDark ? "rgba(53, 214, 160, 0.14)" : "rgba(0, 168, 121, 0.10)" }]}
+                                onPress={handleEmail}
+                              >
+                                <Ionicons name="mail" size={14} color={isDark ? "#35D6A0" : "#00A879"} />
+                              </TouchableOpacity>
+                            ) : null}
+                          </View>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+
+            {/* ── 3. CUSTOMERS VIEW ────────────────────────────────────────────── */}
+            {selectedCategory === "customers" && !isHR && (
+              <View style={styles.moduleSection}>
+                <View style={styles.moduleHeader}>
+                  <View>
+                    <Text style={[styles.moduleTitle, { color: t.text }]}>
+                      Customers Directory
+                    </Text>
+                    <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
+                      {customers.length} account{customers.length === 1 ? "" : "s"} accessible
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.moduleActionBtn, { backgroundColor: isDark ? "#121F1B" : "#DDF4EA" }]}
+                    onPress={() => router.push("/(employee)/customers/dashboard" as any)}
+                  >
+                    <Text style={[styles.moduleActionBtnText, { color: isDark ? "#35D6A0" : "#00A879" }]}>
+                      Open Full App →
                     </Text>
                   </TouchableOpacity>
-                )}
-              </View>
-            </View>
-
-            {/* If user is HR, show HR Bento Suite instead of Sales CRM */}
-            {isHR ? (
-              <View style={styles.bentoSection}>
-                {/* Workforce Directory Tile */}
-                <TouchableOpacity
-                  style={[
-                    styles.hrBentoTile,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                    },
-                  ]}
-                  onPress={() => openSubApp("hrms")}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.hrBentoHeader}>
-                    <View style={[styles.hrBentoIconBox, { backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(0, 168, 121, 0.10)" }]}>
-                      <Ionicons name="people" size={24} color={isDark ? "#10B981" : "#00A879"} />
-                    </View>
-                    <View style={styles.hrBentoTag}>
-                      <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>ACTIVE STAFF</Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.hrBentoStatNum, { color: t.text }]}>
-                    {hrmsData?.stats?.total_employees ?? 12}
-                  </Text>
-                  <Text style={[styles.hrBentoStatSub, { color: t.textSecondary }]}>
-                    Employees enrolled across 5 departments
-                  </Text>
-                </TouchableOpacity>
-
-                {/* Attendance & Kiosk Tile */}
-                <TouchableOpacity
-                  style={[
-                    styles.hrBentoTile,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                    },
-                  ]}
-                  onPress={() => openSubApp("hrms")}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.hrBentoHeader}>
-                    <View style={[styles.hrBentoIconBox, { backgroundColor: "rgba(16, 185, 129, 0.15)" }]}>
-                      <Ionicons name="finger-print" size={24} color="#10B981" />
-                    </View>
-                    <View style={[styles.hrBentoTag, { backgroundColor: "rgba(16, 185, 129, 0.1)" }]}>
-                      <Text style={[styles.hrBentoTagText, { color: "#10B981" }]}>TODAY PRESENT</Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.hrBentoStatNum, { color: t.text }]}>
-                    {hrmsData?.stats?.present_today ?? 4}
-                  </Text>
-                  <Text style={[styles.hrBentoStatSub, { color: t.textSecondary }]}>
-                    {hrmsData?.stats?.absent_today ?? 8} staff on leave / absent today
-                  </Text>
-                </TouchableOpacity>
-
-                {/* Leave Approvals Tile */}
-                <TouchableOpacity
-                  style={[
-                    styles.hrBentoTile,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                    },
-                  ]}
-                  onPress={() => openSubApp("hrms")}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.hrBentoHeader}>
-                    <View style={[styles.hrBentoIconBox, { backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(0, 168, 121, 0.10)" }]}>
-                      <Ionicons name="calendar" size={24} color={isDark ? "#10B981" : "#00A879"} />
-                    </View>
-                    <View style={[styles.hrBentoTag, { backgroundColor: isDark ? "rgba(16, 185, 129, 0.12)" : "rgba(0, 168, 121, 0.10)" }]}>
-                      <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>ACTION REQUIRED</Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.hrBentoStatNum, { color: t.text }]}>
-                    {hrmsData?.stats?.pending_leaves ?? 2}
-                  </Text>
-                  <Text style={[styles.hrBentoStatSub, { color: t.textSecondary }]}>
-                    Pending leave requests awaiting review
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : isBusinessManager ? (
-              /* Business Manager Bento Suite (No redundant Call Tracker - dedicated tab in footer) */
-              <View style={styles.bentoSection}>
-                <SubAppCard
-                  type="customers"
-                  onPress={() => router.push("/(employee)/customers/dashboard" as any)}
-                  customersCount={stats?.totalCustomers ?? 180}
-                  followUpsCount={stats?.followUpsDueCount ?? 0}
-                />
-                <TouchableOpacity
-                  style={[
-                    styles.bentoModuleCard,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                    },
-                  ]}
-                  onPress={() => openSubApp("incentives")}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.bentoModuleHeader}>
-                    <SubAppLogo
-                      appId="incentives"
-                      size={48}
-                      borderRadius={14}
-                      borderColor={isDark ? "rgba(16, 185, 129, 0.35)" : "rgba(0, 168, 121, 0.22)"}
-                    />
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View
-                        style={[
-                          styles.hrBentoTag,
-                          {
-                            backgroundColor: isDark ? "rgba(53, 214, 160, 0.12)" : "rgba(0, 168, 121, 0.10)",
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>
-                          INCENTIVES
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.bentoArrowCircle,
-                          {
-                            backgroundColor: isDark ? "#1A1E2B" : "#F7F9F8",
-                            borderColor: t.border,
-                          },
-                        ]}
-                      >
-                        <Ionicons name="arrow-forward" size={16} color={isDark ? "#10B981" : "#00A879"} />
-                      </View>
-                    </View>
-                  </View>
-                  <Text style={[styles.bentoModuleTitle, { color: t.text }]}>
-                    Commission Matrix
-                  </Text>
-                  <Text style={[styles.bentoModuleSub, { color: t.textSecondary }]}>
-                    Tiered sales commission & performance payouts
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.bentoModuleCard,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                    },
-                  ]}
-                  onPress={() => openSubApp("inventory")}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.bentoModuleHeader}>
-                    <SubAppLogo
-                      appId="inventory"
-                      size={48}
-                      borderRadius={14}
-                      borderColor={isDark ? "rgba(16, 185, 129, 0.35)" : "rgba(0, 168, 121, 0.22)"}
-                    />
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View
-                        style={[
-                          styles.hrBentoTag,
-                          {
-                            backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(0, 168, 121, 0.10)",
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>
-                          WAREHOUSE
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.bentoArrowCircle,
-                          {
-                            backgroundColor: isDark ? "#1A1E2B" : "#F7F9F8",
-                            borderColor: t.border,
-                          },
-                        ]}
-                      >
-                        <Ionicons name="arrow-forward" size={16} color={isDark ? "#10B981" : "#00A879"} />
-                      </View>
-                    </View>
-                  </View>
-                  <Text style={[styles.bentoModuleTitle, { color: t.text }]}>
-                    540+ SKUs
-                  </Text>
-                  <Text style={[styles.bentoModuleSub, { color: t.textSecondary }]}>
-                    Live inventory & warehouse stock visibility
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.bentoModuleCard,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                    },
-                  ]}
-                  onPress={() => openSubApp("proforma")}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.bentoModuleHeader}>
-                    <SubAppLogo
-                      appId="proforma"
-                      size={48}
-                      borderRadius={14}
-                      borderColor={isDark ? "rgba(16, 185, 129, 0.35)" : "rgba(0, 168, 121, 0.22)"}
-                    />
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View
-                        style={[
-                          styles.hrBentoTag,
-                          {
-                            backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(0, 168, 121, 0.10)",
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.hrBentoTagText, { color: isDark ? "#10B981" : "#00A879" }]}>
-                          COMMERCIAL
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.bentoArrowCircle,
-                          {
-                            backgroundColor: isDark ? "#1A1E2B" : "#F7F9F8",
-                            borderColor: t.border,
-                          },
-                        ]}
-                      >
-                        <Ionicons name="arrow-forward" size={16} color={isDark ? "#10B981" : "#00A879"} />
-                      </View>
-                    </View>
-                  </View>
-                  <Text style={[styles.bentoModuleTitle, { color: t.text }]}>
-                    Proforma Invoices
-                  </Text>
-                  <Text style={[styles.bentoModuleSub, { color: t.textSecondary }]}>
-                    Issue quotations, commercial pricing & approvals
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              /* Standard Sales Bento Suite (No redundant Call Tracker - dedicated tab in footer) */
-              <View style={styles.bentoSection}>
-                <SubAppCard
-                  type="customers"
-                  onPress={() => router.push("/(employee)/customers/dashboard" as any)}
-                  customersCount={stats?.totalCustomers ?? 0}
-                  followUpsCount={stats?.followUpsDueCount ?? 0}
-                />
-                {!isSubAppUnderMaintenance("leads") && (
-                  <SubAppCard
-                    type="leads"
-                    onPress={() => router.push("/(employee)/leads" as any)}
-                    leadsCount={stats?.totalLeadsCount ?? leads.length}
-                    pipelineValue={stats?.totalOutstandingFormatted ? `Due ${stats.totalOutstandingFormatted}` : "Active"}
-                  />
-                )}
-              </View>
-            )}
-
-            {/* Dynamic Role-Specific Metrics Section */}
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: t.text }]}>
-                {roleContext.metricsTitle}
-              </Text>
-              <Text style={[styles.sectionTag, { color: isDark ? "#35D6A0" : "#00A879" }]}>
-                Live Sync
-              </Text>
-            </View>
-
-            {isHR ? (
-              <View style={styles.metricsGrid}>
-                <View style={styles.metricsRow}>
-                  <MetricCard
-                    label="Total Staff"
-                    value={String(hrmsData?.stats?.total_employees ?? 0)}
-                    subValue="in directory"
-                    icon="people-outline"
-                    loading={hrmsLoading && !hrmsData}
-                    onPress={() => openSubApp("hrms")}
-                  />
-                  <MetricCard
-                    label="Checked In"
-                    value={String(hrmsData?.stats?.present_today ?? 0)}
-                    subValue="present today"
-                    icon="checkmark-circle-outline"
-                    isHighlight
-                    isLive
-                    loading={hrmsLoading && !hrmsData}
-                    onPress={() => openSubApp("hrms")}
-                  />
                 </View>
-                <View style={styles.metricsRow}>
-                  <MetricCard
-                    label="Pending Leaves"
-                    value={String(hrmsData?.stats?.pending_leaves ?? 0)}
-                    subValue="approvals due"
-                    icon="calendar-outline"
-                    isHighlight
-                    loading={hrmsLoading && !hrmsData}
-                    onPress={() => openSubApp("hrms")}
-                  />
-                  <MetricCard
-                    label="Departments"
-                    value={String(hrmsData?.stats?.total_departments ?? 0)}
-                    subValue="divisions"
-                    icon="business-outline"
-                    loading={hrmsLoading && !hrmsData}
-                    onPress={() => openSubApp("hrms")}
-                  />
-                </View>
-              </View>
-            ) : isBusinessManager ? (
-              <View style={styles.metricsGrid}>
-                <View style={styles.metricsRow}>
-                  <MetricCard
-                    label="Enterprise Accounts"
-                    value={String(stats?.totalCustomers ?? 0)}
-                    subValue="corporate portfolio"
-                    icon="business-outline"
-                    loading={statsLoading && !stats}
-                    onPress={() => openSubApp("customers")}
-                  />
-                  <MetricCard
-                    label="Follow-ups Due"
-                    value={String(stats?.followUpsDueCount ?? 0)}
-                    subValue="scheduled reviews"
-                    icon="calendar-outline"
-                    isHighlight
-                    isLive
-                    loading={statsLoading && !stats}
-                    onPress={() => openSubApp("customers")}
-                  />
-                </View>
-                <View style={styles.metricsRow}>
-                  <MetricCard
-                    label="Overdue Invoices"
-                    value={String(stats?.overduePaymentsCount ?? 0)}
-                    subValue="credit period crossed"
-                    icon="alert-circle-outline"
-                    isHighlight={(stats?.overduePaymentsCount ?? 0) > 0}
-                    loading={statsLoading && !stats}
-                    onPress={() => openSubApp("proforma")}
-                  />
-                  <MetricCard
-                    label="Total Exposure"
-                    value={stats?.totalOutstandingFormatted ?? "₹0"}
-                    subValue="receivables due"
-                    icon="cube-outline"
-                    loading={statsLoading && !stats}
-                    onPress={() => openSubApp("customers")}
-                  />
-                </View>
-              </View>
-            ) : (
-              <View style={styles.metricsGrid}>
-                <View style={styles.metricsRow}>
-                  <MetricCard
-                    label="My Customers"
-                    value={String(stats?.totalCustomers ?? 0)}
-                    subValue="assigned accounts"
-                    icon="people-outline"
-                    loading={statsLoading && !stats}
-                    onPress={() => openSubApp("customers")}
-                  />
-                  <MetricCard
-                    label="Follow-ups Due"
-                    value={String(stats?.followUpsDueCount ?? 0)}
-                    subValue="due today"
-                    icon="calendar-outline"
-                    isHighlight
-                    isLive
-                    loading={statsLoading && !stats}
-                    onPress={() => openSubApp("customers")}
-                  />
-                </View>
-                <View style={styles.metricsRow}>
-                  <MetricCard
-                    label="Accounts with Dues"
-                    value={String(stats?.overduePaymentsCount ?? 0)}
-                    subValue="payment pending"
-                    icon="cash-outline"
-                    isHighlight={(stats?.overduePaymentsCount ?? 0) > 0}
-                    loading={statsLoading && !stats}
-                    onPress={() => openSubApp("customers")}
-                  />
-                  {isSubAppUnderMaintenance("leads") ? (
-                    <MetricCard
-                      label="Total Exposure"
-                      value={stats?.totalOutstandingFormatted ?? "₹0"}
-                      subValue="receivables due"
-                      icon="wallet-outline"
-                      loading={statsLoading && !stats}
-                      onPress={() => openSubApp("customers")}
-                    />
-                  ) : (
-                    <MetricCard
-                      label="Active Leads"
-                      value={String(stats?.totalLeadsCount ?? leads.length)}
-                      subValue="pipeline prospects"
-                      icon="filter-outline"
-                      loading={statsLoading && !stats}
-                      onPress={() => openSubApp("leads")}
-                    />
-                  )}
-                </View>
-              </View>
-            )}
 
-            
-          </>
-        )}
-
-        {/* ── 2. FULL WORKING HRMS OPERATIONS SUITE (Dedicated for HR & Vanshika/Anshika) ─── */}
-        {(selectedCategory === "hrms" || (selectedCategory === "all" && isHR)) && (
-          <View style={styles.moduleSection}>
-            {/* Search Bar directly above HRMS Operations Header */}
-            <View style={[styles.searchBarWrapper, { marginBottom: 14 }]}>
-              <SearchBar
-                value={hrmsSearch || searchQuery}
-                onChangeText={(text) => {
-                  setSearchQuery(text);
-                  setHrmsSearch(text);
-                }}
-                placeholders={[
-                  'Search "employee name"',
-                  'Search "employee code"',
-                  'Search "department"',
-                  'Search "designation"',
-                ]}
-                intervalMs={2000}
-                onClear={() => {
-                  setSearchQuery("");
-                  setHrmsSearch("");
-                }}
-              />
-            </View>
-
-            {/* Header */}
-            <View style={styles.moduleHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.moduleTitle, { color: t.text }]}>
-                  HRMS Operations
-                </Text>
-                <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
-                  Workforce Management, Attendance & Leave Approvals
-                </Text>
-              </View>
-            </View>
-
-            {/* 4 Telemetry Metric Tiles - 3D Outward Boxes with Specular Lighting */}
-            <View style={styles.hrmsMetricsGrid}>
-              <View
-                style={[
-                  styles.hrmsMetricTile,
-                  {
-                    backgroundColor: t.surface,
-                    borderColor: t.border,
-                    borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                    borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
-                    shadowColor: isDark ? "#000000" : "#0D2B20",
-                    shadowOpacity: isDark ? 0.46 : 0.09,
-                  },
-                ]}
-              >
-                <Text style={[styles.hrmsMetricLabel, { color: t.textSecondary }]}>WORKFORCE</Text>
-                <Text style={[styles.hrmsMetricValue, { color: t.text }]}>
-                  {hrmsData?.stats?.total_employees ?? 12}
-                </Text>
-                <Text style={[styles.hrmsMetricSub, { color: t.textSecondary }]}>Active employees</Text>
-              </View>
-
-              <View
-                style={[
-                  styles.hrmsMetricTile,
-                  {
-                    backgroundColor: t.surface,
-                    borderColor: isDark ? "rgba(16, 185, 129, 0.28)" : "rgba(16, 185, 129, 0.20)",
-                    borderTopColor: isDark ? "rgba(16, 185, 129, 0.50)" : "rgba(255, 255, 255, 0.98)",
-                    borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
-                    shadowColor: isDark ? "#000000" : "#0D2B20",
-                    shadowOpacity: isDark ? 0.46 : 0.09,
-                  },
-                ]}
-              >
-                <Text style={[styles.hrmsMetricLabel, { color: "#10B981" }]}>PRESENT TODAY</Text>
-                <Text style={[styles.hrmsMetricValue, { color: "#10B981" }]}>
-                  {hrmsData?.stats?.present_today ?? 4}
-                </Text>
-                <Text style={[styles.hrmsMetricSub, { color: t.textSecondary }]}>{hrmsData?.stats?.absent_today ?? 8} on leave / absent</Text>
-              </View>
-
-              <View
-                style={[
-                  styles.hrmsMetricTile,
-                  {
-                    backgroundColor: t.surface,
-                    borderColor: (hrmsData?.stats?.pending_leaves ?? 2) > 0
-                      ? isDark ? "rgba(245, 158, 11, 0.35)" : "rgba(217, 119, 6, 0.25)"
-                      : t.border,
-                    borderTopColor: (hrmsData?.stats?.pending_leaves ?? 2) > 0
-                      ? isDark ? "rgba(245, 158, 11, 0.55)" : "rgba(255, 255, 255, 0.98)"
-                      : isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                    borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
-                    shadowColor: isDark ? "#000000" : "#0D2B20",
-                    shadowOpacity: isDark ? 0.46 : 0.09,
-                  },
-                ]}
-              >
-                <Text style={[styles.hrmsMetricLabel, { color: isDark ? "#35D6A0" : "#00A879" }]}>PENDING LEAVES</Text>
-                <Text style={[styles.hrmsMetricValue, { color: isDark ? "#35D6A0" : "#00A879" }]}>
-                  {hrmsData?.stats?.pending_leaves ?? 2}
-                </Text>
-                <Text style={[styles.hrmsMetricSub, { color: t.textSecondary }]}>Approvals required</Text>
-              </View>
-
-              <View
-                style={[
-                  styles.hrmsMetricTile,
-                  {
-                    backgroundColor: t.surface,
-                    borderColor: t.border,
-                    borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                    borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
-                    shadowColor: isDark ? "#000000" : "#0D2B20",
-                    shadowOpacity: isDark ? 0.46 : 0.09,
-                  },
-                ]}
-              >
-                <Text style={[styles.hrmsMetricLabel, { color: t.textSecondary }]}>DEPARTMENTS</Text>
-                <Text style={[styles.hrmsMetricValue, { color: t.text }]}>
-                  {hrmsData?.stats?.total_departments ?? 5}
-                </Text>
-                <Text style={[styles.hrmsMetricSub, { color: t.textSecondary }]}>Corporate units</Text>
-              </View>
-            </View>
-
-            {/* HR Operations Quick Modules (From HRMS Dashboard Template) */}
-            <View style={styles.hrToolkitSection}>
-              <Text style={[styles.hrToolkitHeaderTitle, { color: t.textSecondary }]}>
-                HR OPERATIONS TOOLKIT & POLICIES
-              </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
-                <TouchableOpacity
-                  style={[
-                    styles.hrToolChip,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                      borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                      shadowColor: isDark ? "#000000" : "#0D2B20",
-                      shadowOpacity: isDark ? 0.35 : 0.08,
-                    },
-                  ]}
-                  onPress={() => setActiveHRModal("holidays")}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons name="calendar-outline" size={15} color="#35D6A0" />
-                  <Text style={[styles.hrToolChipText, { color: t.text }]}>Company Holidays</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.hrToolChip,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                      borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                      shadowColor: isDark ? "#000000" : "#0D2B20",
-                      shadowOpacity: isDark ? 0.35 : 0.08,
-                    },
-                  ]}
-                  onPress={() => setActiveHRModal("policies")}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons name="time-outline" size={15} color="#F59E0B" />
-                  <Text style={[styles.hrToolChipText, { color: t.text }]}>Shift Policies</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.hrToolChip,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                      borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                      shadowColor: isDark ? "#000000" : "#0D2B20",
-                      shadowOpacity: isDark ? 0.35 : 0.08,
-                    },
-                  ]}
-                  onPress={() => setActiveHRModal("leave_bank")}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons name="briefcase-outline" size={15} color="#6366F1" />
-                  <Text style={[styles.hrToolChipText, { color: t.text }]}>Leave Balances</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.hrToolChip,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                      borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                      shadowColor: isDark ? "#000000" : "#0D2B20",
-                      shadowOpacity: isDark ? 0.35 : 0.08,
-                    },
-                  ]}
-                  onPress={() => setActiveHRModal("hiring")}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons name="person-add-outline" size={15} color="#EC4899" />
-                  <Text style={[styles.hrToolChipText, { color: t.text }]}>Hiring Pipeline</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.hrToolChip,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                      borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                      shadowColor: isDark ? "#000000" : "#0D2B20",
-                      shadowOpacity: isDark ? 0.35 : 0.08,
-                    },
-                  ]}
-                  onPress={() => setActiveHRModal("biometric")}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons name="finger-print-outline" size={15} color="#10B981" />
-                  <Text style={[styles.hrToolChipText, { color: t.text }]}>Biometric Kiosk</Text>
-                </TouchableOpacity>
-              </ScrollView>
-            </View>
-
-            {/* Attendance Punch Terminal Card */}
-            {!isStaffTab && (
-            <>
-            <View
-              style={[
-                styles.punchTerminalCard,
-                {
-                  backgroundColor: t.surface,
-                  borderColor: t.border,
-                  borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                  borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
-                  shadowColor: isDark ? "#000000" : "#0D2B20",
-                  shadowOpacity: isDark ? 0.48 : 0.09,
-                },
-              ]}
-            >
-              <View style={styles.punchTerminalTop}>
-                <View style={styles.punchIconBox}>
-                  <Ionicons name="time" size={24} color={isDark ? "#35D6A0" : "#00A879"} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.punchTerminalTitle, { color: t.text }]}>
-                    Attendance Terminal
-                  </Text>
-                  <Text style={[styles.punchTerminalSub, { color: t.textSecondary }]}>
-                    {hrmsData?.user_punch?.has_punched_in
-                      ? `Checked in at ${hrmsData.user_punch.punch_in_time}`
-                      : "Not punched in yet today"}
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={[
-                    styles.punchActionButton,
-                    {
-                      backgroundColor: hrmsData?.user_punch?.has_punched_in
-                        ? isDark
-                          ? "rgba(239, 68, 68, 0.16)"
-                          : "#FEE2E2"
-                        : isDark
-                        ? "rgba(16, 185, 129, 0.16)"
-                        : "#D1FAE5",
-                      borderColor: hrmsData?.user_punch?.has_punched_in ? "#EF4444" : "#10B981",
-                    },
-                  ]}
-                  onPress={onPunchAttendance}
-                  disabled={isPunching}
-                  activeOpacity={0.8}
-                >
-                  {isPunching ? (
-                    <ActivityIndicator size="small" color="#10B981" />
-                  ) : (
-                    <>
-                      <Ionicons
-                        name={hrmsData?.user_punch?.has_punched_in ? "log-out" : "log-in"}
-                        size={16}
-                        color={hrmsData?.user_punch?.has_punched_in ? "#EF4444" : "#10B981"}
-                      />
-                      <Text
-                        style={[
-                          styles.punchActionText,
-                          { color: hrmsData?.user_punch?.has_punched_in ? "#EF4444" : "#10B981" },
-                        ]}
-                      >
-                        {hrmsData?.user_punch?.has_punched_in ? "Punch Out" : "Punch In"}
-                      </Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </View>
-
-              {/* Biometric Verification Info */}
-              <View style={[styles.kioskInfoBox, { backgroundColor: t.surfaceAlt }]}>
-                <Ionicons name="shield-checkmark-outline" size={16} color="#10B981" />
-                <Text style={[styles.kioskInfoText, { color: t.textSecondary }]}>
-                  Biometric attendance terminal synchronized. Secure verification active.
-                </Text>
-              </View>
-            </View>
-
-            {/* Pending Leave Approvals Queue (Actionable) */}
-            <View style={styles.subSectionHeader}>
-              <Text style={[styles.subSectionTitle, { color: t.text }]}>
-                Pending Leave Applications ({hrmsData?.pending_leaves?.length ?? 0})
-              </Text>
-              <Text style={styles.subSectionBadge}>Action Required</Text>
-            </View>
-
-            {hrmsData?.pending_leaves && hrmsData.pending_leaves.length > 0 ? (
-              <View style={{ gap: 10, marginBottom: 20 }}>
-                {hrmsData.pending_leaves.map((leave) => (
-                  <View
-                    key={leave.id}
-                    style={[
-                      styles.leaveCard,
-                      {
-                        backgroundColor: t.surface,
-                        borderColor: t.border,
-                        borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                        borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
-                        shadowColor: isDark ? "#000000" : "#0D2B20",
-                        shadowOpacity: isDark ? 0.45 : 0.09,
-                      },
-                    ]}
-                  >
-                    <View style={styles.leaveCardHeader}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.leaveEmployeeName, { color: t.text }]}>
-                          {leave.employee_name} ({leave.employee_code})
-                        </Text>
-                        <Text style={[styles.leaveDepartment, { color: t.textSecondary }]}>
-                          {leave.department} • {leave.leave_type} ({leave.total_days} day{leave.total_days === 1 ? "" : "s"})
-                        </Text>
-                      </View>
-                      <View style={styles.leaveDaysBadge}>
-                        <Text style={styles.leaveDaysText}>{leave.start_date}</Text>
-                      </View>
-                    </View>
-
-                    <Text style={[styles.leaveReasonText, { color: isDark ? "#C1CDC7" : "#334155" }]}>
-                      "{leave.reason}"
+                {customers.length === 0 ? (
+                  <View style={[styles.emptyCard, { backgroundColor: t.surface, borderColor: t.border }]}>
+                    <Ionicons name="people-outline" size={36} color={isDark ? "#5A6D66" : "#A0ACA6"} />
+                    <Text style={[styles.emptyCardTitle, { color: t.text }]}>
+                      No Customers Found
                     </Text>
-
-                    {/* Action Buttons: Approve / Reject */}
-                    <View style={styles.leaveActionsRow}>
-                      <TouchableOpacity
-                        style={[styles.leaveBtn, styles.approveBtn]}
-                        onPress={() => onLeaveAction(leave.id, "approve")}
-                        disabled={processingLeaveId === leave.id}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="checkmark-circle" size={15} color="#FFFFFF" />
-                        <Text style={styles.leaveBtnText}>Approve</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={[styles.leaveBtn, styles.rejectBtn]}
-                        onPress={() => onLeaveAction(leave.id, "reject")}
-                        disabled={processingLeaveId === leave.id}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="close-circle" size={15} color="#FFFFFF" />
-                        <Text style={styles.leaveBtnText}>Reject</Text>
-                      </TouchableOpacity>
-                    </View>
+                    <Text style={[styles.emptyCardSub, { color: t.textSecondary }]}>
+                      {searchQuery ? `No matches for "${searchQuery}".` : "Your portfolio has no customer accounts assigned yet."}
+                    </Text>
                   </View>
-                ))}
-              </View>
-            ) : (
-              <View style={[styles.emptyBox, { backgroundColor: t.surface, borderColor: t.border }]}>
-                <Ionicons name="checkmark-done-circle" size={36} color="#10B981" />
-                <Text style={[styles.emptyBoxTitle, { color: t.text }]}>
-                  All Leave Requests Resolved
-                </Text>
-                <Text style={styles.emptyBoxSub}>
-                  No pending employee leave applications requiring approval.
-                </Text>
+                ) : (
+                  <View style={{ gap: 10 }}>
+                    {customers.slice(0, 5).map((customer) => (
+                      <CustomerCard
+                        key={String(customer.id)}
+                        customer={customer}
+                        onPress={() => router.push(`/(employee)/customers/${customer.id}` as any)}
+                      />
+                    ))}
+                  </View>
+                )}
               </View>
             )}
 
-            </>
-            )}
-            {/* Workforce Staff Directory Section Header */}
-            <View style={[styles.subSectionHeader, { marginTop: 16, marginBottom: 12 }]}>
-              <Text style={[styles.subSectionTitle, { color: t.text }]}>
-                Workforce Directory ({filteredEmployees.length})
-              </Text>
-              <Text style={[styles.subSectionBadge, { color: isDark ? "#35D6A0" : "#00A879" }]}>
-                Active Staff
-              </Text>
-            </View>
-
-            {/* Employee Cards List */}
-            <View style={{ gap: 10 }}>
-              {filteredEmployees.map((emp) => {
-                const initials = emp.name
-                  .split(" ")
-                  .filter(Boolean)
-                  .map((w) => w[0])
-                  .slice(0, 2)
-                  .join("")
-                  .toUpperCase() || "EM";
-
-                const handleCall = () => {
-                  if (emp.phone) {
-                    Linking.openURL(`tel:${emp.phone}`).catch(() => {});
-                  }
-                };
-
-                const handleEmail = () => {
-                  if (emp.email) {
-                    Linking.openURL(`mailto:${emp.email}`).catch(() => {});
-                  }
-                };
-
-                return (
-                  <View
-                    key={emp.id}
-                    style={[
-                      styles.employeeCard,
-                      {
-                        backgroundColor: t.surface,
-                        borderColor: t.border,
-                        borderTopColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.98)",
-                        borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
-                        shadowColor: isDark ? "#000000" : "#0D2B20",
-                        shadowOpacity: isDark ? 0.45 : 0.09,
-                      },
-                    ]}
+            {/* ── 4. LEADS VIEW ────────────────────────────────────────────────── */}
+            {selectedCategory === "leads" && !isHR && (
+              <View style={styles.moduleSection}>
+                <View style={styles.moduleHeader}>
+                  <View>
+                    <Text style={[styles.moduleTitle, { color: t.text }]}>
+                      Leads Pipeline
+                    </Text>
+                    <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
+                      {leads.length} active prospect{leads.length === 1 ? "" : "s"}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.moduleActionBtn, { backgroundColor: isDark ? "#121F1B" : "#FEF3C7" }]}
+                    onPress={() => router.push("/(employee)/leads" as any)}
                   >
-                    <View style={styles.employeeCardTop}>
-                      <View style={[styles.employeeAvatar, { backgroundColor: isDark ? "#1E293B" : "#EDE9FE" }]}>
-                        <Text style={[styles.employeeAvatarText, { color: isDark ? "#A78BFA" : "#7C3AED" }]}>
-                          {initials}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.employeeName, { color: t.text }]}>
-                          {emp.name}
-                        </Text>
-                        <Text style={[styles.employeeDesig, { color: t.textSecondary }]}>
-                          {emp.designation} • {emp.employee_code}
-                        </Text>
-                      </View>
-                      <View style={[styles.deptChip, { backgroundColor: isDark ? "rgba(53, 214, 160, 0.12)" : "#E8F5EE" }]}>
-                        <Text style={styles.deptChipText}>{emp.department}</Text>
-                      </View>
-                    </View>
+                    <Text style={[styles.moduleActionBtnText, { color: isDark ? "#FBBF24" : "#D97706" }]}>
+                      Open Full App →
+                    </Text>
+                  </TouchableOpacity>
+                </View>
 
-                    {/* Actions: Call & Email */}
-                    <View style={styles.employeeFooter}>
-                      <Text style={[styles.joinedText, { color: isDark ? "#64748B" : "#94A3B8" }]}>
-                        Joined {emp.date_of_joining}
-                      </Text>
-                      <View style={{ flexDirection: "row", gap: 8 }}>
-                        {emp.phone ? (
-                          <TouchableOpacity
-                            style={[styles.contactCircleBtn, { backgroundColor: "rgba(16, 185, 129, 0.15)" }]}
-                            onPress={handleCall}
-                          >
-                            <Ionicons name="call" size={14} color="#10B981" />
-                          </TouchableOpacity>
-                        ) : null}
-                        {emp.email ? (
-                          <TouchableOpacity
-                            style={[styles.contactCircleBtn, { backgroundColor: isDark ? "rgba(53, 214, 160, 0.14)" : "rgba(0, 168, 121, 0.10)" }]}
-                            onPress={handleEmail}
-                          >
-                            <Ionicons name="mail" size={14} color={isDark ? "#35D6A0" : "#00A879"} />
-                          </TouchableOpacity>
-                        ) : null}
-                      </View>
-                    </View>
+                {leads.length === 0 ? (
+                  <View style={[styles.emptyCard, { backgroundColor: t.surface, borderColor: t.border }]}>
+                    <Ionicons name="filter-outline" size={36} color={isDark ? "#5A6D66" : "#A0ACA6"} />
+                    <Text style={[styles.emptyCardTitle, { color: t.text }]}>
+                      No Leads Found
+                    </Text>
+                    <Text style={[styles.emptyCardSub, { color: t.textSecondary }]}>
+                      {searchQuery ? `No leads match "${searchQuery}".` : "Your pipeline has no leads registered yet."}
+                    </Text>
                   </View>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* ── 3. CUSTOMERS VIEW ────────────────────────────────────────────── */}
-        {selectedCategory === "customers" && !isHR && (
-          <View style={styles.moduleSection}>
-            <View style={styles.moduleHeader}>
-              <View>
-                <Text style={[styles.moduleTitle, { color: t.text }]}>
-                  Customers Directory
-                </Text>
-                <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
-                  {customers.length} account{customers.length === 1 ? "" : "s"} accessible
-                </Text>
-              </View>
-              <TouchableOpacity
-                style={[styles.moduleActionBtn, { backgroundColor: isDark ? "#121F1B" : "#DDF4EA" }]}
-                onPress={() => router.push("/(employee)/customers/dashboard" as any)}
-              >
-                <Text style={[styles.moduleActionBtnText, { color: isDark ? "#35D6A0" : "#00A879" }]}>
-                  Open Full App →
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {customers.length === 0 ? (
-              <View style={[styles.emptyCard, { backgroundColor: t.surface, borderColor: t.border }]}>
-                <Ionicons name="people-outline" size={36} color={isDark ? "#5A6D66" : "#A0ACA6"} />
-                <Text style={[styles.emptyCardTitle, { color: t.text }]}>
-                  No Customers Found
-                </Text>
-                <Text style={[styles.emptyCardSub, { color: t.textSecondary }]}>
-                  {searchQuery ? `No matches for "${searchQuery}".` : "Your portfolio has no customer accounts assigned yet."}
-                </Text>
-              </View>
-            ) : (
-              <View style={{ gap: 10 }}>
-                {customers.slice(0, 5).map((customer) => (
-                  <CustomerCard
-                    key={String(customer.id)}
-                    customer={customer}
-                    onPress={() => router.push(`/(employee)/customers/${customer.id}` as any)}
-                  />
-                ))}
+                ) : (
+                  <View style={{ gap: 10 }}>
+                    {leads.slice(0, 5).map((lead) => (
+                      <LeadCard
+                        key={String(lead.id)}
+                        lead={lead}
+                        onPress={() => router.push(`/(employee)/leads/${lead.id}` as any)}
+                      />
+                    ))}
+                  </View>
+                )}
               </View>
             )}
-          </View>
-        )}
 
-        {/* ── 4. LEADS VIEW ────────────────────────────────────────────────── */}
-        {selectedCategory === "leads" && !isHR && (
-          <View style={styles.moduleSection}>
-            <View style={styles.moduleHeader}>
-              <View>
-                <Text style={[styles.moduleTitle, { color: t.text }]}>
-                  Leads Pipeline
-                </Text>
-                <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
-                  {leads.length} active prospect{leads.length === 1 ? "" : "s"}
-                </Text>
-              </View>
-              <TouchableOpacity
-                style={[styles.moduleActionBtn, { backgroundColor: isDark ? "#121F1B" : "#FEF3C7" }]}
-                onPress={() => router.push("/(employee)/leads" as any)}
-              >
-                <Text style={[styles.moduleActionBtnText, { color: isDark ? "#FBBF24" : "#D97706" }]}>
-                  Open Full App →
-                </Text>
-              </TouchableOpacity>
-            </View>
+            {/* ── 5. INVENTORY STOCK OVERVIEW ──────────────────────────────────── */}
+            {selectedCategory === "inventory" && !isHR && (
+              <View style={styles.moduleSection}>
+                <View style={styles.moduleHeader}>
+                  <View>
+                    <Text style={[styles.moduleTitle, { color: t.text }]}>
+                      Inventory & Warehouse Stock
+                    </Text>
+                    <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
+                      Live inventory stock, reorder levels & warehouse telemetry
+                    </Text>
+                  </View>
+                </View>
 
-            {leads.length === 0 ? (
-              <View style={[styles.emptyCard, { backgroundColor: t.surface, borderColor: t.border }]}>
-                <Ionicons name="filter-outline" size={36} color={isDark ? "#5A6D66" : "#A0ACA6"} />
-                <Text style={[styles.emptyCardTitle, { color: t.text }]}>
-                  No Leads Found
-                </Text>
-                <Text style={[styles.emptyCardSub, { color: t.textSecondary }]}>
-                  {searchQuery ? `No leads match "${searchQuery}".` : "Your pipeline has no leads registered yet."}
-                </Text>
-              </View>
-            ) : (
-              <View style={{ gap: 10 }}>
-                {leads.slice(0, 5).map((lead) => (
-                  <LeadCard
-                    key={String(lead.id)}
-                    lead={lead}
-                    onPress={() => router.push(`/(employee)/leads/${lead.id}` as any)}
-                  />
-                ))}
+                <View style={styles.metricsGrid}>
+                  <View style={styles.metricsRow}>
+                    <MetricCard
+                      label="Total Stock Items"
+                      value="542"
+                      subValue="catalog SKUs"
+                      icon="cube-outline"
+                    />
+                    <MetricCard
+                      label="Low Stock Alerts"
+                      value="14"
+                      subValue="below reorder level"
+                      icon="warning-outline"
+                      isHighlight
+                    />
+                  </View>
+                </View>
+
+                <View style={{ gap: 10, marginTop: 12 }}>
+                  {[
+                    { name: "Oblu Premium Dental Implant 3.5mm", sku: "SKU-IMP-001", stock: 120, status: "In Stock" },
+                    { name: "Oblu Surgical Drill Kit Complete", sku: "SKU-DRL-004", stock: 8, status: "Low Stock" },
+                    { name: "Prosthetic Titanium Abutment 4.0mm", sku: "SKU-ABT-012", stock: 240, status: "In Stock" },
+                    { name: "Bone Graft Particulate 0.5cc", sku: "SKU-BNG-002", stock: 3, status: "Critical" },
+                  ].map((item, idx) => (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.hrBentoTile,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                          padding: 14,
+                        },
+                      ]}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontFamily: Typography.bold, fontSize: 14, color: t.text }}>
+                            {item.name}
+                          </Text>
+                          <Text style={{ fontFamily: Typography.medium, fontSize: 11, color: t.textSecondary, marginTop: 2 }}>
+                            {item.sku} • Stock: {item.stock} units
+                          </Text>
+                        </View>
+                        <View
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 8,
+                            backgroundColor:
+                              item.status === "In Stock"
+                                ? isDark ? "rgba(53, 214, 160, 0.15)" : "#DDF4EA"
+                                : isDark ? "rgba(239, 68, 68, 0.15)" : "#FEE2E2",
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontFamily: Typography.bold,
+                              color: item.status === "In Stock" ? (isDark ? "#35D6A0" : "#00A879") : "#EF4444",
+                            }}
+                          >
+                            {item.status}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  ))}
+                </View>
               </View>
             )}
-          </View>
-        )}
 
-        {/* ── 5. INVENTORY STOCK OVERVIEW ──────────────────────────────────── */}
-        {selectedCategory === "inventory" && !isHR && (
-          <View style={styles.moduleSection}>
-            <View style={styles.moduleHeader}>
-              <View>
-                <Text style={[styles.moduleTitle, { color: t.text }]}>
-                  Inventory & Warehouse Stock
-                </Text>
-                <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
-                  Live inventory stock, reorder levels & warehouse telemetry
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.metricsGrid}>
-              <View style={styles.metricsRow}>
-                <MetricCard
-                  label="Total Stock Items"
-                  value="542"
-                  subValue="catalog SKUs"
-                  icon="cube-outline"
-                />
-                <MetricCard
-                  label="Low Stock Alerts"
-                  value="14"
-                  subValue="below reorder level"
-                  icon="warning-outline"
-                  isHighlight
-                />
-              </View>
-            </View>
-
-            <View style={{ gap: 10, marginTop: 12 }}>
-              {[
-                { name: "Oblu Premium Dental Implant 3.5mm", sku: "SKU-IMP-001", stock: 120, status: "In Stock" },
-                { name: "Oblu Surgical Drill Kit Complete", sku: "SKU-DRL-004", stock: 8, status: "Low Stock" },
-                { name: "Prosthetic Titanium Abutment 4.0mm", sku: "SKU-ABT-012", stock: 240, status: "In Stock" },
-                { name: "Bone Graft Particulate 0.5cc", sku: "SKU-BNG-002", stock: 3, status: "Critical" },
-              ].map((item, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.hrBentoTile,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                      padding: 14,
-                    },
-                  ]}
-                >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontFamily: Typography.bold, fontSize: 14, color: t.text }}>
-                        {item.name}
-                      </Text>
-                      <Text style={{ fontFamily: Typography.medium, fontSize: 11, color: t.textSecondary, marginTop: 2 }}>
-                        {item.sku} • Stock: {item.stock} units
-                      </Text>
-                    </View>
-                    <View
-                      style={{
-                        paddingHorizontal: 8,
-                        paddingVertical: 3,
-                        borderRadius: 8,
-                        backgroundColor:
-                          item.status === "In Stock"
-                            ? isDark ? "rgba(53, 214, 160, 0.15)" : "#DDF4EA"
-                            : isDark ? "rgba(239, 68, 68, 0.15)" : "#FEE2E2",
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 10,
-                          fontFamily: Typography.bold,
-                          color: item.status === "In Stock" ? (isDark ? "#35D6A0" : "#00A879") : "#EF4444",
-                        }}
-                      >
-                        {item.status}
-                      </Text>
-                    </View>
+            {/* ── 6. PROFORMA INVOICES OVERVIEW ────────────────────────────────── */}
+            {selectedCategory === "proforma" && !isHR && (
+              <View style={styles.moduleSection}>
+                <View style={styles.moduleHeader}>
+                  <View>
+                    <Text style={[styles.moduleTitle, { color: t.text }]}>
+                      Proforma Invoices & Quotations
+                    </Text>
+                    <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
+                      Commercial quotation issuance, price approvals & order dispatch
+                    </Text>
                   </View>
                 </View>
-              ))}
-            </View>
-          </View>
-        )}
 
-        {/* ── 6. PROFORMA INVOICES OVERVIEW ────────────────────────────────── */}
-        {selectedCategory === "proforma" && !isHR && (
-          <View style={styles.moduleSection}>
-            <View style={styles.moduleHeader}>
-              <View>
-                <Text style={[styles.moduleTitle, { color: t.text }]}>
-                  Proforma Invoices & Quotations
-                </Text>
-                <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
-                  Commercial quotation issuance, price approvals & order dispatch
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.metricsGrid}>
-              <View style={styles.metricsRow}>
-                <MetricCard
-                  label="Active Invoices"
-                  value="28"
-                  subValue="this quarter"
-                  icon="document-text-outline"
-                />
-                <MetricCard
-                  label="Pending Approvals"
-                  value="3"
-                  subValue="pricing & bypass"
-                  icon="time-outline"
-                  isHighlight
-                />
-              </View>
-            </View>
-
-            <View style={{ gap: 10, marginTop: 12 }}>
-              {[
-                { piNum: "PI-2025-089", customer: "Apex Dental Hospital & Clinic", amount: "₹45,200", status: "Approved" },
-                { piNum: "PI-2025-092", customer: "Dr. Sharma Dental Implant Centre", amount: "₹82,500", status: "Pending Approval" },
-                { piNum: "PI-2025-095", customer: "Max Care Orthodontics", amount: "₹31,000", status: "Dispatched" },
-              ].map((pi, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.hrBentoTile,
-                    {
-                      backgroundColor: t.surface,
-                      borderColor: t.border,
-                      padding: 14,
-                    },
-                  ]}
-                >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontFamily: Typography.bold, fontSize: 14, color: t.text }}>
-                        {pi.customer}
-                      </Text>
-                      <Text style={{ fontFamily: Typography.medium, fontSize: 11, color: t.textSecondary, marginTop: 2 }}>
-                        {pi.piNum} • Value: {pi.amount}
-                      </Text>
-                    </View>
-                    <View
-                      style={{
-                        paddingHorizontal: 8,
-                        paddingVertical: 3,
-                        borderRadius: 8,
-                        backgroundColor:
-                          pi.status === "Approved"
-                            ? isDark ? "rgba(53, 214, 160, 0.15)" : "#DDF4EA"
-                            : pi.status === "Dispatched"
-                            ? isDark ? "rgba(13, 148, 136, 0.15)" : "#CCFBF1"
-                            : isDark ? "rgba(245, 158, 11, 0.15)" : "#FEF3C7",
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 10,
-                          fontFamily: Typography.bold,
-                          color:
-                            pi.status === "Approved"
-                              ? isDark ? "#35D6A0" : "#00A879"
-                              : pi.status === "Dispatched"
-                              ? "#0D9488"
-                              : "#D97706",
-                        }}
-                      >
-                        {pi.status}
-                      </Text>
-                    </View>
+                <View style={styles.metricsGrid}>
+                  <View style={styles.metricsRow}>
+                    <MetricCard
+                      label="Active Invoices"
+                      value="28"
+                      subValue="this quarter"
+                      icon="document-text-outline"
+                    />
+                    <MetricCard
+                      label="Pending Approvals"
+                      value="3"
+                      subValue="pricing & bypass"
+                      icon="time-outline"
+                      isHighlight
+                    />
                   </View>
                 </View>
-              ))}
-            </View>
-          </View>
-        )}
 
-        {/* ── 7. INCENTIVES OVERVIEW ────────────────────────────────────────── */}
-        {selectedCategory === "incentives" && !isHR && (
-          <View style={styles.moduleSection}>
-            <View style={styles.moduleHeader}>
-              <View>
-                <Text style={[styles.moduleTitle, { color: t.text }]}>
-                  Incentives & Commissions
-                </Text>
-                <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
-                  Sales commission earnings, paid bonuses and pending payouts
-                </Text>
+                <View style={{ gap: 10, marginTop: 12 }}>
+                  {[
+                    { piNum: "PI-2025-089", customer: "Apex Dental Hospital & Clinic", amount: "₹45,200", status: "Approved" },
+                    { piNum: "PI-2025-092", customer: "Dr. Sharma Dental Implant Centre", amount: "₹82,500", status: "Pending Approval" },
+                    { piNum: "PI-2025-095", customer: "Max Care Orthodontics", amount: "₹31,000", status: "Dispatched" },
+                  ].map((pi, idx) => (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.hrBentoTile,
+                        {
+                          backgroundColor: t.surface,
+                          borderColor: t.border,
+                          padding: 14,
+                        },
+                      ]}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontFamily: Typography.bold, fontSize: 14, color: t.text }}>
+                            {pi.customer}
+                          </Text>
+                          <Text style={{ fontFamily: Typography.medium, fontSize: 11, color: t.textSecondary, marginTop: 2 }}>
+                            {pi.piNum} • Value: {pi.amount}
+                          </Text>
+                        </View>
+                        <View
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 8,
+                            backgroundColor:
+                              pi.status === "Approved"
+                                ? isDark ? "rgba(53, 214, 160, 0.15)" : "#DDF4EA"
+                                : pi.status === "Dispatched"
+                                  ? isDark ? "rgba(13, 148, 136, 0.15)" : "#CCFBF1"
+                                  : isDark ? "rgba(245, 158, 11, 0.15)" : "#FEF3C7",
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontFamily: Typography.bold,
+                              color:
+                                pi.status === "Approved"
+                                  ? isDark ? "#35D6A0" : "#00A879"
+                                  : pi.status === "Dispatched"
+                                    ? "#0D9488"
+                                    : "#D97706",
+                            }}
+                          >
+                            {pi.status}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  ))}
+                </View>
               </View>
-            </View>
+            )}
 
-            <View style={styles.metricsGrid}>
-              <View style={styles.metricsRow}>
-                <MetricCard
-                  label="Accrued Incentive"
-                  value="₹64,250"
-                  subValue="current cycle"
-                  icon="trophy-outline"
-                  isHighlight
-                />
-                <MetricCard
-                  label="Disbursed"
-                  value="₹48,000"
-                  subValue="paid out"
-                  icon="checkmark-done-outline"
-                />
+            {/* ── 7. INCENTIVES OVERVIEW ────────────────────────────────────────── */}
+            {selectedCategory === "incentives" && !isHR && (
+              <View style={styles.moduleSection}>
+                <View style={styles.moduleHeader}>
+                  <View>
+                    <Text style={[styles.moduleTitle, { color: t.text }]}>
+                      Incentives & Commissions
+                    </Text>
+                    <Text style={[styles.moduleSubtitle, { color: t.textSecondary }]}>
+                      Sales commission earnings, paid bonuses and pending payouts
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.metricsGrid}>
+                  <View style={styles.metricsRow}>
+                    <MetricCard
+                      label="Accrued Incentive"
+                      value="₹64,250"
+                      subValue="current cycle"
+                      icon="trophy-outline"
+                      isHighlight
+                    />
+                    <MetricCard
+                      label="Disbursed"
+                      value="₹48,000"
+                      subValue="paid out"
+                      icon="checkmark-done-outline"
+                    />
+                  </View>
+                </View>
               </View>
-            </View>
-          </View>
-        )}
+            )}
           </>
         )}
       </Animated.ScrollView>
@@ -1993,179 +1993,179 @@ export default function EmployeeHomeScreen() {
                     {getHRModalSubtitle(activeHRModal)}
                   </Text>
                 </View>
-              <TouchableOpacity
-                onPress={() => setActiveHRModal(null)}
-                style={styles.modalCloseBtn}
-              >
-                <Ionicons name="close-circle" size={24} color={t.textSecondary} />
-              </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setActiveHRModal(null)}
+                  style={styles.modalCloseBtn}
+                >
+                  <Ionicons name="close-circle" size={24} color={t.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380 }}>
+                {activeHRModal === "holidays" && (
+                  <View style={{ gap: 8 }}>
+                    {[
+                      { date: "26 Jan 2026", name: "Republic Day", type: "National Holiday", color: "#35D6A0" },
+                      { date: "26 Feb 2026", name: "Maha Shivratri", type: "Gazetted", color: "#6366F1" },
+                      { date: "14 Mar 2026", name: "Holi", type: "Gazetted", color: "#EC4899" },
+                      { date: "31 Mar 2026", name: "Eid-ul-Fitr", type: "Gazetted", color: "#10B981" },
+                      { date: "03 Apr 2026", name: "Good Friday", type: "Gazetted", color: "#F59E0B" },
+                      { date: "15 Aug 2026", name: "Independence Day", type: "National Holiday", color: "#35D6A0" },
+                      { date: "02 Oct 2026", name: "Gandhi Jayanti", type: "National Holiday", color: "#35D6A0" },
+                      { date: "20 Oct 2026", name: "Dussehra", type: "Gazetted", color: "#F59E0B" },
+                      { date: "08 Nov 2026", name: "Diwali / Deepavali", type: "Gazetted", color: "#F59E0B" },
+                      { date: "25 Dec 2026", name: "Christmas Day", type: "Gazetted", color: "#EF4444" },
+                    ].map((h, idx) => (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.modalItemRow,
+                          { borderBottomColor: t.border },
+                        ]}
+                      >
+                        <View style={styles.modalItemLeft}>
+                          <Text style={[styles.modalItemTitle, { color: t.text }]}>
+                            {h.name}
+                          </Text>
+                          <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
+                            {h.date}
+                          </Text>
+                        </View>
+                        <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(53, 214, 160, 0.12)" : "#E8F5EE" }]}>
+                          <Text style={[styles.modalItemTagText, { color: h.color }]}>{h.type}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {activeHRModal === "policies" && (
+                  <View style={{ gap: 8 }}>
+                    {[
+                      { title: "Standard Office Shift", desc: "09:30 AM to 06:30 PM (9.0 hrs total duration)", tag: "General Shift" },
+                      { title: "Grace Period", desc: "15 minutes allowed (until 09:45 AM). Maximum 3 per month.", tag: "15 Mins" },
+                      { title: "Lunch / Refreshment", desc: "01:30 PM to 02:15 PM (45 minutes recess window)", tag: "Recess" },
+                      { title: "Half-Day Minimum", desc: "Minimum 4.5 working hours mandatory to avoid absent mark", tag: "4.5 Hours" },
+                      { title: "Attendance Mode", desc: "Biometric kiosk facial sync & GPS Geofence mobile punch", tag: "Multi-Modal" },
+                    ].map((p, idx) => (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.modalItemRow,
+                          { borderBottomColor: t.border },
+                        ]}
+                      >
+                        <View style={styles.modalItemLeft}>
+                          <Text style={[styles.modalItemTitle, { color: t.text }]}>
+                            {p.title}
+                          </Text>
+                          <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
+                            {p.desc}
+                          </Text>
+                        </View>
+                        <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(245, 158, 11, 0.12)" : "#FEF3C7" }]}>
+                          <Text style={[styles.modalItemTagText, { color: "#F59E0B" }]}>{p.tag}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {activeHRModal === "leave_bank" && (
+                  <View style={{ gap: 8 }}>
+                    {[
+                      { title: "Casual Leave (CL)", desc: "12 days allocated annually (1 day accrued per month)", tag: "12 Days / Yr" },
+                      { title: "Sick / Medical Leave (SL)", desc: "10 days annual entitlement. Medical cert required if >2 days.", tag: "10 Days / Yr" },
+                      { title: "Earned / Privilege Leave (EL)", desc: "15 days per year, credited upon probation completion", tag: "15 Days / Yr" },
+                      { title: "Compensatory Off", desc: "Credited for approved weekend or holiday duty (valid 60 days)", tag: "Comp-Off" },
+                    ].map((l, idx) => (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.modalItemRow,
+                          { borderBottomColor: t.border },
+                        ]}
+                      >
+                        <View style={styles.modalItemLeft}>
+                          <Text style={[styles.modalItemTitle, { color: t.text }]}>
+                            {l.title}
+                          </Text>
+                          <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
+                            {l.desc}
+                          </Text>
+                        </View>
+                        <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(99, 102, 241, 0.12)" : "#EEF2FF" }]}>
+                          <Text style={[styles.modalItemTagText, { color: "#6366F1" }]}>{l.tag}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {activeHRModal === "hiring" && (
+                  <View style={{ gap: 8 }}>
+                    {[
+                      { title: "Area Sales Manager", desc: "Delhi NCR • Field Sales & Hospital Relations", tag: "8 Applicants" },
+                      { title: "Medical Representative", desc: "Jaipur & Chandigarh • Institutional Sales", tag: "14 Applicants" },
+                      { title: "Operations Executive", desc: "Gurugram Corporate HQ • Order & Dispatch", tag: "5 Applicants" },
+                      { title: "Warehouse Associate", desc: "Bhiwandi Hub • Stock Tracking & Logistics", tag: "6 Applicants" },
+                    ].map((job, idx) => (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.modalItemRow,
+                          { borderBottomColor: t.border },
+                        ]}
+                      >
+                        <View style={styles.modalItemLeft}>
+                          <Text style={[styles.modalItemTitle, { color: t.text }]}>
+                            {job.title}
+                          </Text>
+                          <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
+                            {job.desc}
+                          </Text>
+                        </View>
+                        <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(236, 72, 153, 0.12)" : "#FCE7F3" }]}>
+                          <Text style={[styles.modalItemTagText, { color: "#EC4899" }]}>{job.tag}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {activeHRModal === "biometric" && (
+                  <View style={{ gap: 8 }}>
+                    {[
+                      { title: "Kiosk Terminal Health", desc: "Floor 2 Entrance • Device online and responding", tag: "Online" },
+                      { title: "Face Recognition Engine", desc: "DeepFace / OpenCV anti-spoofing algorithm ready", tag: "Active" },
+                      { title: "Live Sync Status", desc: "Terminal records synchronized directly to PostgreSQL", tag: "Connected" },
+                      { title: "Enrolled Employees", desc: "Biometric facial template linked for verified staff", tag: "100% Sync" },
+                    ].map((bio, idx) => (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.modalItemRow,
+                          { borderBottomColor: t.border },
+                        ]}
+                      >
+                        <View style={styles.modalItemLeft}>
+                          <Text style={[styles.modalItemTitle, { color: t.text }]}>
+                            {bio.title}
+                          </Text>
+                          <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
+                            {bio.desc}
+                          </Text>
+                        </View>
+                        <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(16, 185, 129, 0.12)" : "#D1FAE5" }]}>
+                          <Text style={[styles.modalItemTagText, { color: "#10B981" }]}>{bio.tag}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </ScrollView>
             </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380 }}>
-              {activeHRModal === "holidays" && (
-                <View style={{ gap: 8 }}>
-                  {[
-                    { date: "26 Jan 2026", name: "Republic Day", type: "National Holiday", color: "#35D6A0" },
-                    { date: "26 Feb 2026", name: "Maha Shivratri", type: "Gazetted", color: "#6366F1" },
-                    { date: "14 Mar 2026", name: "Holi", type: "Gazetted", color: "#EC4899" },
-                    { date: "31 Mar 2026", name: "Eid-ul-Fitr", type: "Gazetted", color: "#10B981" },
-                    { date: "03 Apr 2026", name: "Good Friday", type: "Gazetted", color: "#F59E0B" },
-                    { date: "15 Aug 2026", name: "Independence Day", type: "National Holiday", color: "#35D6A0" },
-                    { date: "02 Oct 2026", name: "Gandhi Jayanti", type: "National Holiday", color: "#35D6A0" },
-                    { date: "20 Oct 2026", name: "Dussehra", type: "Gazetted", color: "#F59E0B" },
-                    { date: "08 Nov 2026", name: "Diwali / Deepavali", type: "Gazetted", color: "#F59E0B" },
-                    { date: "25 Dec 2026", name: "Christmas Day", type: "Gazetted", color: "#EF4444" },
-                  ].map((h, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.modalItemRow,
-                        { borderBottomColor: t.border },
-                      ]}
-                    >
-                      <View style={styles.modalItemLeft}>
-                        <Text style={[styles.modalItemTitle, { color: t.text }]}>
-                          {h.name}
-                        </Text>
-                        <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
-                          {h.date}
-                        </Text>
-                      </View>
-                      <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(53, 214, 160, 0.12)" : "#E8F5EE" }]}>
-                        <Text style={[styles.modalItemTagText, { color: h.color }]}>{h.type}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {activeHRModal === "policies" && (
-                <View style={{ gap: 8 }}>
-                  {[
-                    { title: "Standard Office Shift", desc: "09:30 AM to 06:30 PM (9.0 hrs total duration)", tag: "General Shift" },
-                    { title: "Grace Period", desc: "15 minutes allowed (until 09:45 AM). Maximum 3 per month.", tag: "15 Mins" },
-                    { title: "Lunch / Refreshment", desc: "01:30 PM to 02:15 PM (45 minutes recess window)", tag: "Recess" },
-                    { title: "Half-Day Minimum", desc: "Minimum 4.5 working hours mandatory to avoid absent mark", tag: "4.5 Hours" },
-                    { title: "Attendance Mode", desc: "Biometric kiosk facial sync & GPS Geofence mobile punch", tag: "Multi-Modal" },
-                  ].map((p, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.modalItemRow,
-                        { borderBottomColor: t.border },
-                      ]}
-                    >
-                      <View style={styles.modalItemLeft}>
-                        <Text style={[styles.modalItemTitle, { color: t.text }]}>
-                          {p.title}
-                        </Text>
-                        <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
-                          {p.desc}
-                        </Text>
-                      </View>
-                      <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(245, 158, 11, 0.12)" : "#FEF3C7" }]}>
-                        <Text style={[styles.modalItemTagText, { color: "#F59E0B" }]}>{p.tag}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {activeHRModal === "leave_bank" && (
-                <View style={{ gap: 8 }}>
-                  {[
-                    { title: "Casual Leave (CL)", desc: "12 days allocated annually (1 day accrued per month)", tag: "12 Days / Yr" },
-                    { title: "Sick / Medical Leave (SL)", desc: "10 days annual entitlement. Medical cert required if >2 days.", tag: "10 Days / Yr" },
-                    { title: "Earned / Privilege Leave (EL)", desc: "15 days per year, credited upon probation completion", tag: "15 Days / Yr" },
-                    { title: "Compensatory Off", desc: "Credited for approved weekend or holiday duty (valid 60 days)", tag: "Comp-Off" },
-                  ].map((l, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.modalItemRow,
-                        { borderBottomColor: t.border },
-                      ]}
-                    >
-                      <View style={styles.modalItemLeft}>
-                        <Text style={[styles.modalItemTitle, { color: t.text }]}>
-                          {l.title}
-                        </Text>
-                        <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
-                          {l.desc}
-                        </Text>
-                      </View>
-                      <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(99, 102, 241, 0.12)" : "#EEF2FF" }]}>
-                        <Text style={[styles.modalItemTagText, { color: "#6366F1" }]}>{l.tag}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {activeHRModal === "hiring" && (
-                <View style={{ gap: 8 }}>
-                  {[
-                    { title: "Area Sales Manager", desc: "Delhi NCR • Field Sales & Hospital Relations", tag: "8 Applicants" },
-                    { title: "Medical Representative", desc: "Jaipur & Chandigarh • Institutional Sales", tag: "14 Applicants" },
-                    { title: "Operations Executive", desc: "Gurugram Corporate HQ • Order & Dispatch", tag: "5 Applicants" },
-                    { title: "Warehouse Associate", desc: "Bhiwandi Hub • Stock Tracking & Logistics", tag: "6 Applicants" },
-                  ].map((job, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.modalItemRow,
-                        { borderBottomColor: t.border },
-                      ]}
-                    >
-                      <View style={styles.modalItemLeft}>
-                        <Text style={[styles.modalItemTitle, { color: t.text }]}>
-                          {job.title}
-                        </Text>
-                        <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
-                          {job.desc}
-                        </Text>
-                      </View>
-                      <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(236, 72, 153, 0.12)" : "#FCE7F3" }]}>
-                        <Text style={[styles.modalItemTagText, { color: "#EC4899" }]}>{job.tag}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {activeHRModal === "biometric" && (
-                <View style={{ gap: 8 }}>
-                  {[
-                    { title: "Kiosk Terminal Health", desc: "Floor 2 Entrance • Device online and responding", tag: "Online" },
-                    { title: "Face Recognition Engine", desc: "DeepFace / OpenCV anti-spoofing algorithm ready", tag: "Active" },
-                    { title: "Live Sync Status", desc: "Terminal records synchronized directly to PostgreSQL", tag: "Connected" },
-                    { title: "Enrolled Employees", desc: "Biometric facial template linked for verified staff", tag: "100% Sync" },
-                  ].map((bio, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.modalItemRow,
-                        { borderBottomColor: t.border },
-                      ]}
-                    >
-                      <View style={styles.modalItemLeft}>
-                        <Text style={[styles.modalItemTitle, { color: t.text }]}>
-                          {bio.title}
-                        </Text>
-                        <Text style={[styles.modalItemSub, { color: t.textSecondary }]}>
-                          {bio.desc}
-                        </Text>
-                      </View>
-                      <View style={[styles.modalItemTag, { backgroundColor: isDark ? "rgba(16, 185, 129, 0.12)" : "#D1FAE5" }]}>
-                        <Text style={[styles.modalItemTagText, { color: "#10B981" }]}>{bio.tag}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              )}
-            </ScrollView>
           </View>
-        </View>
         </Modal>
       )}
 
@@ -2211,13 +2211,32 @@ export default function EmployeeHomeScreen() {
             </View>
 
             <Text style={{ fontFamily: Typography.regular, fontSize: 13.5, lineHeight: 20, color: t.textSecondary }}>
-              Allow Notification Access for Oblu Central so WhatsApp Business calls sync automatically in the background (call logs only — no chats or audio recordings).
+              Allow Notification Access for Oblu Central so WhatsApp Business calls sync automatically in the background (call logs only — no chats or audio recordings). On Android 13+, if the toggle is greyed out, tap App Info → ⋮ → Allow restricted settings first.
             </Text>
 
             <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
               <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => setWaPermModalVisible(false)}
+                style={{
+                  flex: 0.9,
+                  paddingVertical: 11,
+                  borderRadius: Radius.md,
+                  borderWidth: 1,
+                  borderColor: t.border,
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontFamily: Typography.semiBold, fontSize: 13, color: t.textSecondary }}>
+                  Later
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => {
+                  triggerLightHaptic();
+                  NativeModules.CallRecordingScanner?.openAppInfoSettings?.().catch?.(() => { });
+                }}
                 style={{
                   flex: 1,
                   paddingVertical: 11,
@@ -2227,25 +2246,25 @@ export default function EmployeeHomeScreen() {
                   alignItems: "center",
                 }}
               >
-                <Text style={{ fontFamily: Typography.semiBold, fontSize: 13.5, color: t.textSecondary }}>
-                  Later
+                <Text style={{ fontFamily: Typography.semiBold, fontSize: 13, color: t.text }}>
+                  App Info
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={() => {
                   triggerLightHaptic();
-                  NativeModules.CallRecordingScanner?.openNotificationListenerSettings?.().catch?.(() => {});
+                  NativeModules.CallRecordingScanner?.openNotificationListenerSettings?.().catch?.(() => { });
                 }}
                 style={{
-                  flex: 1.4,
+                  flex: 1.3,
                   paddingVertical: 11,
                   borderRadius: Radius.md,
                   backgroundColor: t.primary,
                   alignItems: "center",
                 }}
               >
-                <Text style={{ fontFamily: Typography.bold, fontSize: 13.5, color: "#FFFFFF" }}>
+                <Text style={{ fontFamily: Typography.bold, fontSize: 13, color: "#FFFFFF" }}>
                   Allow Access
                 </Text>
               </TouchableOpacity>

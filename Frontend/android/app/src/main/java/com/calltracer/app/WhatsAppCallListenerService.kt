@@ -1,7 +1,9 @@
 package com.calltracer.app
 
 import android.app.Notification
+import android.app.Person
 import android.content.Context
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -12,9 +14,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
- * Isolated NotificationListenerService that captures WhatsApp & WhatsApp Business
+ * NotificationListenerService that captures WhatsApp & WhatsApp Business
  * call lifecycle notifications (no audio recording — metadata/logs only).
  */
 class WhatsAppCallListenerService : NotificationListenerService() {
@@ -22,6 +25,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
     companion object {
         private const val TAG = "WhatsAppCallListener"
         const val KEY_WA_QUEUE = "whatsapp_call_queue"
+        const val KEY_WA_LAST_EVENT = "whatsapp_last_event"
         private const val MAX_QUEUE_SIZE = 200
         private const val DEDUP_WINDOW_MS = 10_000L
 
@@ -31,6 +35,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         )
 
         private val queueLock = Any()
+        private val immediateFlushExecutor = Executors.newSingleThreadExecutor()
 
         fun popOrPeekQueue(context: Context): JSONArray {
             synchronized(queueLock) {
@@ -89,30 +94,59 @@ class WhatsAppCallListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.d(TAG, "WhatsApp NotificationListenerService connected")
-        CallSyncWorker.enqueueWhatsAppSync(applicationContext)
+        recordDiagnostic("listener_connected")
+        triggerBackgroundAndImmediateFlush()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         if (sbn.packageName !in SUPPORTED_PACKAGES) return
         val notification = sbn.notification ?: return
-        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-
         val extras = notification.extras ?: return
+
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val infoText = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim().orEmpty()
+        val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
 
-        val bodyLower = listOf(text, bigText, subText).joinToString(" ").lowercase(Locale.US)
+        val callPersonName = extractCallPersonName(extras)
+        val bodyLower = (listOf(text, bigText, subText, infoText) + textLines)
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
+            .lowercase(Locale.US)
         val titleLower = title.lowercase(Locale.US)
         val combinedLower = "$titleLower $bodyLower"
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
 
-        // Detect missed call notification immediately
+        // Detect missed call notifications (ignore multi-item group summary unless it has explicit single caller)
         if (isMissedNotification(combinedLower)) {
-            val caller = extractMissedCaller(title, text, bigText)
-            if (caller.isNotEmpty()) {
-                // Cancel any active incoming tracker for the same caller so removal doesn't double-log
+            if (isGroupSummary && textLines.size > 1) {
+                for (line in textLines) {
+                    val lineCaller = cleanMissedLine(line)
+                    if (lineCaller.isNotEmpty() && !isGenericStatusTitle(lineCaller)) {
+                        clearMatchingActiveCall(sbn.packageName, lineCaller)
+                        enqueueCallLog(
+                            callerRaw = lineCaller,
+                            callType = "missed",
+                            durationSec = 0,
+                            timestampMs = if (sbn.postTime > 0) sbn.postTime else System.currentTimeMillis(),
+                            packageName = sbn.packageName
+                        )
+                    }
+                }
+                return
+            }
+
+            if (isGroupSummary) return
+
+            val caller = extractMissedCaller(title, text, bigText, convTitle, callPersonName, textLines)
+            if (caller.isNotEmpty() && !isGenericStatusTitle(caller)) {
                 clearMatchingActiveCall(sbn.packageName, caller)
                 enqueueCallLog(
                     callerRaw = caller,
@@ -125,15 +159,19 @@ class WhatsAppCallListenerService : NotificationListenerService() {
             return
         }
 
-        val isCallCategory = notification.category == Notification.CATEGORY_CALL
-        val detectedPhase = detectActiveCallPhase(bodyLower, isCallCategory) ?: return
+        if (isGroupSummary) return
 
-        val caller = cleanCallerString(title)
-        if (caller.isEmpty() || isGenericStatusTitle(caller)) return
+        val existing = activeCalls[sbn.key]
+        val detectedPhase = detectActiveCallPhase(notification, extras, bodyLower, existing?.phase) ?: return
+
+        val caller = listOf(
+            cleanCallerString(title),
+            cleanCallerString(callPersonName),
+            cleanCallerString(convTitle),
+            cleanCallerString(subText)
+        ).firstOrNull { it.isNotEmpty() && !isGenericStatusTitle(it) } ?: return
 
         val now = System.currentTimeMillis()
-        val existing = activeCalls[sbn.key]
-
         if (existing == null) {
             val direction = if (detectedPhase == CallPhase.OUTGOING) "outgoing" else "incoming"
             val ongoingStart = if (detectedPhase == CallPhase.ONGOING) now else 0L
@@ -147,6 +185,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                 ongoingStartMs = ongoingStart,
                 updatedAtMs = now
             )
+            recordDiagnostic("active:${sbn.packageName}:$detectedPhase")
             Log.d(TAG, "Tracked WA call start: key=${sbn.key}, phase=$detectedPhase, dir=$direction, caller=$caller")
         } else {
             existing.callerNameOrNumber = caller
@@ -170,6 +209,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                         if (existing.ongoingStartMs == 0L) {
                             existing.ongoingStartMs = now
                         }
+                        recordDiagnostic("ongoing:${sbn.packageName}:${existing.direction}")
                         Log.d(TAG, "WA call became ongoing: caller=$caller, dir=${existing.direction}")
                     }
                 }
@@ -206,7 +246,6 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                 )
             }
             CallPhase.INCOMING -> {
-                // Only log missed if no explicit missed-call notification was emitted for this caller
                 enqueueCallLog(
                     callerRaw = tracked.callerNameOrNumber,
                     callType = "missed",
@@ -218,49 +257,104 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         }
     }
 
-    private fun detectActiveCallPhase(bodyLower: String, isCallCategory: Boolean): CallPhase? {
-        if (bodyLower.isEmpty() && !isCallCategory) return null
+    private fun extractCallPersonName(extras: android.os.Bundle): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                @Suppress("DEPRECATION")
+                val person = extras.getParcelable<Person>("android.callPerson")
+                val name = person?.name?.toString()?.trim().orEmpty()
+                if (name.isNotEmpty()) return name
+            } catch (_: Exception) {
+            }
+        }
+        return ""
+    }
 
-        // Ignore non-call WhatsApp notifications
+    private fun detectActiveCallPhase(
+        notification: Notification,
+        extras: android.os.Bundle,
+        bodyLower: String,
+        existingPhase: CallPhase?
+    ): CallPhase? {
+        // Ignore non-call WhatsApp notifications (backups, sync banners, etc.)
         if (bodyLower.contains("backup") ||
+            bodyLower.contains("backing up") ||
             bodyLower.contains("checking for new messages") ||
             bodyLower.contains("whatsapp web") ||
-            bodyLower.contains("linked device")
+            bodyLower.contains("linked device") ||
+            bodyLower.contains("chat history")
         ) {
             return null
         }
 
-        // Ongoing indicators (including WhatsApp timer like "00:12" or "ongoing voice call")
+        val isCallCategory = notification.category == Notification.CATEGORY_CALL
+        val isOngoingFlag = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+        val hasChronometer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
+        val androidCallType = extras.getInt("android.callType", 0) // 1=incoming, 2=ongoing, 3=screening
+        val actionTitles = notification.actions
+            ?.mapNotNull { it.title?.toString()?.lowercase(Locale.US)?.trim() }
+            ?: emptyList()
+
+        val hasAnswerAction = actionTitles.any { it.contains("answer") || it.contains("accept") }
+        val hasDeclineAction = actionTitles.any { it.contains("decline") || it.contains("reject") }
+        val hasHangupAction = actionTitles.any {
+            it.contains("hang up") || it.contains("end call") || it == "end" || it.contains("leave")
+        }
+
+        val looksLikeCallNotification = isCallCategory ||
+            androidCallType in 1..3 ||
+            (isOngoingFlag && (
+                hasChronometer ||
+                    hasHangupAction ||
+                    (hasAnswerAction && hasDeclineAction) ||
+                    bodyLower.contains("voice call") ||
+                    bodyLower.contains("video call") ||
+                    bodyLower.contains("calling") ||
+                    bodyLower.contains("ringing") ||
+                    bodyLower.contains("connecting")
+                ))
+
+        if (!looksLikeCallNotification) return null
+
+        // 1. Explicit outgoing dialing signals MUST take precedence over CallStyle ongoing=2
+        if (bodyLower.contains("calling") ||
+            bodyLower.contains("ringing") ||
+            bodyLower.contains("dialing") ||
+            bodyLower.contains("connecting") ||
+            bodyLower.contains("waiting") ||
+            bodyLower.contains("outgoing voice call") ||
+            bodyLower.contains("outgoing video call")
+        ) {
+            return CallPhase.OUTGOING
+        }
+
+        // 2. Active ongoing call (text cues OR CallStyle chronometer ticking timer)
         if (bodyLower.contains("ongoing voice call") ||
             bodyLower.contains("ongoing video call") ||
             bodyLower.contains("ongoing call") ||
             bodyLower.contains("call in progress") ||
             bodyLower.contains("tap to return to call") ||
-            (isCallCategory && Regex("""\b\d{1,2}:\d{2}\b""").containsMatchIn(bodyLower))
+            bodyLower.contains("on hold") ||
+            hasChronometer ||
+            Regex("""\b\d{1,2}:\d{2}\b""").containsMatchIn(bodyLower)
         ) {
             return CallPhase.ONGOING
         }
 
-        // Outgoing indicators
-        if (bodyLower.contains("calling") ||
-            bodyLower.contains("ringing") ||
-            bodyLower.contains("outgoing voice call") ||
-            bodyLower.contains("outgoing video call") ||
-            bodyLower.contains("dialing")
-        ) {
-            return CallPhase.OUTGOING
-        }
-
-        // Incoming indicators
-        if (bodyLower.contains("incoming voice call") ||
+        // 3. Incoming call (CallStyle type=1, Answer+Decline actions, or text cues)
+        if (androidCallType == 1 ||
+            (hasAnswerAction && hasDeclineAction) ||
+            bodyLower.contains("incoming voice call") ||
             bodyLower.contains("incoming video call") ||
             bodyLower.contains("incoming call") ||
-            (isCallCategory && bodyLower.contains("answer") && bodyLower.contains("decline"))
+            bodyLower.contains("is calling")
         ) {
             return CallPhase.INCOMING
         }
 
-        return null
+        // 4. Generic CallStyle fallback (preserve prior phase so dialing stays outgoing until timer starts)
+        if (existingPhase != null) return existingPhase
+        return if (hasHangupAction || androidCallType == 2) CallPhase.OUTGOING else CallPhase.INCOMING
     }
 
     private fun isMissedNotification(combinedLower: String): Boolean {
@@ -269,17 +363,46 @@ class WhatsAppCallListenerService : NotificationListenerService() {
             combinedLower.contains("missed call")
     }
 
-    private fun extractMissedCaller(title: String, text: String, bigText: String): String {
+    private fun cleanMissedLine(line: String): String {
+        return line
+            .replace(Regex("""\bmissed\s+(voice|video)?\s*calls?\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^\d+\s+"""), "")
+            .replace(Regex("""[:\-•]+$"""), "")
+            .replace(Regex("""^[:\-•]+"""), "")
+            .trim()
+    }
+
+    private fun extractMissedCaller(
+        title: String,
+        text: String,
+        bigText: String,
+        convTitle: String,
+        callPersonName: String,
+        textLines: List<String>
+    ): String {
+        if (callPersonName.isNotEmpty() && !callPersonName.lowercase(Locale.US).contains("missed")) {
+            return cleanCallerString(callPersonName)
+        }
         val titleLower = title.lowercase(Locale.US)
         if (titleLower.contains("missed")) {
-            val candidate = if (bigText.isNotEmpty()) bigText else text
-            val cleaned = cleanCallerString(candidate)
-            if (cleaned.isNotEmpty() && !cleaned.lowercase(Locale.US).contains("missed")) {
-                return cleaned
+            val candidates = listOf(bigText, text, convTitle) + textLines
+            for (cand in candidates) {
+                val cleaned = cleanCallerString(cand)
+                if (cleaned.isNotEmpty() && !cleaned.lowercase(Locale.US).contains("missed")) {
+                    return cleaned
+                }
+                val stripped = cleanMissedLine(cleaned)
+                if (stripped.isNotEmpty() && !isGenericStatusTitle(stripped)) {
+                    return stripped
+                }
             }
             return ""
         }
-        return cleanCallerString(title)
+        val cleanedTitle = cleanCallerString(title)
+        if (cleanedTitle.isNotEmpty() && !isGenericStatusTitle(cleanedTitle)) {
+            return cleanedTitle
+        }
+        return cleanCallerString(convTitle)
     }
 
     private fun cleanCallerString(raw: String): String {
@@ -289,11 +412,17 @@ class WhatsAppCallListenerService : NotificationListenerService() {
     }
 
     private fun isGenericStatusTitle(title: String): Boolean {
-        val lower = title.lowercase(Locale.US)
-        return lower == "whatsapp" ||
+        val lower = title.lowercase(Locale.US).trim()
+        return lower.isEmpty() ||
+            lower == "whatsapp" ||
             lower == "whatsapp business" ||
+            lower == "voice call" ||
+            lower == "video call" ||
             lower.startsWith("checking for") ||
-            lower.startsWith("finished backup")
+            lower.startsWith("finished backup") ||
+            lower.contains("missed call") ||
+            lower.contains("missed voice call") ||
+            lower.contains("missed video call")
     }
 
     private fun clearMatchingActiveCall(packageName: String, caller: String) {
@@ -315,6 +444,24 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         if (digits < 7) return false
         val allowed = trimmed.count { it.isDigit() || it in setOf('+', '-', ' ', '(', ')') }
         return allowed == trimmed.length
+    }
+
+    private fun recordDiagnostic(info: String) {
+        try {
+            val prefs = applicationContext.getSharedPreferences(CallSyncWorker.PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putString(KEY_WA_LAST_EVENT, "${System.currentTimeMillis()}|$info").apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun triggerBackgroundAndImmediateFlush() {
+        CallSyncWorker.enqueueWhatsAppSync(applicationContext)
+        immediateFlushExecutor.execute {
+            try {
+                CallSyncWorker.flushWhatsAppQueueNow(applicationContext)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun enqueueCallLog(
@@ -360,7 +507,6 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                 JSONArray()
             }
             queue.put(item)
-            // Cap queue length if offline for a very long time
             val capped = if (queue.length() > MAX_QUEUE_SIZE) {
                 val trimmed = JSONArray()
                 for (i in (queue.length() - MAX_QUEUE_SIZE) until queue.length()) {
@@ -373,7 +519,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
             prefs.edit().putString(KEY_WA_QUEUE, capped.toString()).apply()
         }
 
+        recordDiagnostic("queued:${callType}:${durationSec}s:${phoneValue.take(20)}")
         Log.d(TAG, "Queued WhatsApp call: type=$callType, dur=${durationSec}s, caller=$phoneValue")
-        CallSyncWorker.enqueueWhatsAppSync(applicationContext)
+        triggerBackgroundAndImmediateFlush()
     }
 }

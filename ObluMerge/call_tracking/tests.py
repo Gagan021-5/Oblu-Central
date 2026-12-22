@@ -1,8 +1,13 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+
 from django.test import SimpleTestCase
 from django.utils import timezone
+from rest_framework.test import APIRequestFactory, force_authenticate
 
 from .models import CallLog, normalize_phone
 from .serializers import CallLogItemSerializer, resolve_contact
+from .views import CallLogSyncView
 
 
 class NormalizePhoneTests(SimpleTestCase):
@@ -100,3 +105,68 @@ class WhatsAppSourceConsolidationTests(SimpleTestCase):
             ("employee", "Aman Verma"),
         )
         self.assertIn(("whatsapp_business", "WhatsApp Business"), CallLog.SOURCE_CHOICES)
+
+
+class WhatsAppSyncViewUnitTests(SimpleTestCase):
+    def test_sync_view_preserves_whatsapp_source_and_populates_normalized_phone(self):
+        factory = APIRequestFactory()
+        fake_user = SimpleNamespace(id=7, username="emp_wa_test", is_authenticated=True)
+        now_iso = timezone.now().isoformat()
+        req = factory.post(
+            "/api/call-logs/sync/",
+            {
+                "call_logs": [
+                    {
+                        "phone_number": "+91 98765 43210",
+                        "call_type": "outgoing",
+                        "duration": 38,
+                        "timestamp": now_iso,
+                        "source": "whatsapp_business",
+                        "contact_label": "",
+                    },
+                    {
+                        "phone_number": "Dr Anvar",
+                        "call_type": "incoming",
+                        "duration": 15,
+                        "timestamp": now_iso,
+                        "source": "whatsapp_business",
+                        "contact_label": "Dr Anvar",
+                    },
+                ]
+            },
+            format="json",
+        )
+        force_authenticate(req, user=fake_user)
+
+        captured_instances = []
+
+        def fake_bulk_create(instances, ignore_conflicts=True):
+            captured_instances.extend(instances)
+            return instances
+
+        ser = CallLogItemSerializer(
+            data={
+                "phone_number": "+91 98765 43210",
+                "call_type": "outgoing",
+                "duration": 38,
+                "timestamp": now_iso,
+                "source": "whatsapp_business",
+                "contact_label": "",
+            }
+        )
+        self.assertTrue(ser.is_valid(), ser.errors)
+        self.assertEqual(normalize_phone(ser.validated_data["phone_number"]), "+919876543210")
+
+        with patch("call_tracking.views.CallLog") as mock_call_log_cls:
+            mock_call_log_cls.objects.bulk_create.side_effect = fake_bulk_create
+            resp = CallLogSyncView.as_view()(req)
+
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(resp.data["synced"], 2)
+        self.assertEqual(mock_call_log_cls.call_count, 2)
+        first_kwargs = mock_call_log_cls.call_args_list[0].kwargs
+        self.assertEqual(first_kwargs["source"], "whatsapp_business")
+        self.assertEqual(first_kwargs["normalized_phone"], "+919876543210")
+        second_kwargs = mock_call_log_cls.call_args_list[1].kwargs
+        self.assertEqual(second_kwargs["source"], "whatsapp_business")
+        self.assertEqual(second_kwargs["contact_label"], "Dr Anvar")

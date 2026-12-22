@@ -47,11 +47,124 @@ class CallSyncWorker(
     const val KEY_LAST_SYNC_MS = "last_sync_ms"
     const val KEY_FALLBACK_AUDIO_PATH = "fallback_audio_path"
     const val KEY_WHATSAPP_ONLY = "whatsapp_only"
+    const val KEY_WA_LAST_SYNC_STATUS = "whatsapp_last_sync_status"
 
     private const val ONE_TIME_WORK_NAME = "oblu_call_end_sync"
     private const val WA_SYNC_WORK_NAME = "oblu_wa_call_sync"
     private const val REC_RETRY_WORK_NAME = "oblu_call_rec_retry"
     private const val PERIODIC_WORK_NAME = "oblu_call_periodic_sync"
+    private val waFlushLock = Any()
+
+    fun flushWhatsAppQueueNow(context: Context): Pair<Boolean, Int> {
+      synchronized(waFlushLock) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        var accessToken = prefs.getString(KEY_ACCESS_TOKEN, null)
+        val refreshToken = prefs.getString(KEY_REFRESH_TOKEN, null)
+        val apiBaseUrl = (prefs.getString(KEY_API_BASE_URL, null) ?: "http://13.126.98.201/api")
+          .trimEnd('/')
+
+        val queue = WhatsAppCallListenerService.popOrPeekQueue(context)
+        if (queue.length() == 0) {
+          return Pair(true, 0)
+        }
+        if (accessToken.isNullOrEmpty() && !refreshToken.isNullOrEmpty()) {
+          accessToken = refreshTokenStatic(apiBaseUrl, refreshToken)
+          if (!accessToken.isNullOrEmpty()) {
+            prefs.edit().putString(KEY_ACCESS_TOKEN, accessToken).apply()
+          }
+        }
+        if (accessToken.isNullOrEmpty()) {
+          prefs.edit().putString(KEY_WA_LAST_SYNC_STATUS, "no_token").apply()
+          return Pair(false, 0)
+        }
+
+        var syncedTotal = 0
+        while (true) {
+          val curQueue = WhatsAppCallListenerService.popOrPeekQueue(context)
+          if (curQueue.length() == 0) break
+          val count = minOf(50, curQueue.length())
+          val batch = JSONArray()
+          for (i in 0 until count) {
+            batch.put(curQueue.get(i))
+          }
+          val payload = JSONObject().put("call_logs", batch).toString()
+          var code = postJsonStatic("$apiBaseUrl/call-logs/sync/", payload, accessToken)
+
+          if (code == 401 && !refreshToken.isNullOrEmpty()) {
+            val refreshed = refreshTokenStatic(apiBaseUrl, refreshToken)
+            if (!refreshed.isNullOrEmpty()) {
+              accessToken = refreshed
+              prefs.edit().putString(KEY_ACCESS_TOKEN, accessToken).apply()
+              code = postJsonStatic("$apiBaseUrl/call-logs/sync/", payload, accessToken)
+            }
+          }
+
+          if (code in 200..299) {
+            WhatsAppCallListenerService.removeSyncedCount(context, count)
+            syncedTotal += count
+          } else {
+            prefs.edit().putString(KEY_WA_LAST_SYNC_STATUS, "http_$code").apply()
+            return Pair(false, syncedTotal)
+          }
+        }
+        prefs.edit().putString(KEY_WA_LAST_SYNC_STATUS, "ok:$syncedTotal").apply()
+        return Pair(true, syncedTotal)
+      }
+    }
+
+    private fun postJsonStatic(urlStr: String, body: String, token: String?): Int {
+      var conn: HttpURLConnection? = null
+      return try {
+        conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+          requestMethod = "POST"
+          connectTimeout = 15000
+          readTimeout = 20000
+          doOutput = true
+          setRequestProperty("Content-Type", "application/json")
+          if (!token.isNullOrEmpty()) {
+            setRequestProperty("Authorization", "Bearer $token")
+          }
+        }
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+          writer.write(body)
+          writer.flush()
+        }
+        conn.responseCode
+      } catch (_: Exception) {
+        -1
+      } finally {
+        conn?.disconnect()
+      }
+    }
+
+    private fun refreshTokenStatic(apiBaseUrl: String, refreshToken: String): String? {
+      var conn: HttpURLConnection? = null
+      return try {
+        val body = JSONObject().put("refresh", refreshToken).toString()
+        conn = (URL("$apiBaseUrl/auth/refresh/").openConnection() as HttpURLConnection).apply {
+          requestMethod = "POST"
+          connectTimeout = 15000
+          readTimeout = 15000
+          doOutput = true
+          setRequestProperty("Content-Type", "application/json")
+        }
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+          writer.write(body)
+          writer.flush()
+        }
+        if (conn.responseCode in 200..299) {
+          val respText = conn.inputStream.bufferedReader().use { it.readText() }
+          val json = JSONObject(respText)
+          json.optString("access", "").takeIf { it.isNotEmpty() }
+        } else {
+          null
+        }
+      } catch (_: Exception) {
+        null
+      } finally {
+        conn?.disconnect()
+      }
+    }
 
     fun enqueueWhatsAppSync(context: Context) {
       val constraints = Constraints.Builder()
@@ -146,8 +259,8 @@ class CallSyncWorker(
       .trimEnd('/')
 
     // Isolated WhatsApp Business call-log queue flush (no audio recording, no READ_CALL_LOG required)
-    val (waSyncedOk, updatedToken) = flushWhatsAppQueue(prefs, apiBaseUrl, accessToken, refreshToken)
-    accessToken = updatedToken
+    val (waSyncedOk, _) = flushWhatsAppQueueNow(appContext)
+    accessToken = prefs.getString(KEY_ACCESS_TOKEN, accessToken) ?: accessToken
 
     val whatsappOnly = inputData.getBoolean(KEY_WHATSAPP_ONLY, false)
     if (whatsappOnly) {
@@ -347,48 +460,6 @@ class CallSyncWorker(
     return if (waSyncedOk) Result.success() else Result.retry()
   }
 
-  private fun flushWhatsAppQueue(
-    prefs: android.content.SharedPreferences,
-    apiBaseUrl: String,
-    initialAccessToken: String,
-    refreshToken: String?
-  ): Pair<Boolean, String> {
-    var accessToken = initialAccessToken
-    val queue = WhatsAppCallListenerService.popOrPeekQueue(appContext)
-    if (queue.length() == 0) {
-      return Pair(true, accessToken)
-    }
-
-    val batchSize = 50
-    val count = minOf(batchSize, queue.length())
-    val batch = JSONArray()
-    for (i in 0 until count) {
-      batch.put(queue.get(i))
-    }
-
-    val payload = JSONObject().put("call_logs", batch).toString()
-    var code = postJson("$apiBaseUrl/call-logs/sync/", payload, accessToken)
-
-    if (code == 401 && !refreshToken.isNullOrEmpty()) {
-      val refreshed = refreshAccessToken(apiBaseUrl, refreshToken)
-      if (!refreshed.isNullOrEmpty()) {
-        accessToken = refreshed
-        prefs.edit().putString(KEY_ACCESS_TOKEN, accessToken).apply()
-        code = postJson("$apiBaseUrl/call-logs/sync/", payload, accessToken)
-      }
-    }
-
-    if (code in 200..299) {
-      WhatsAppCallListenerService.removeSyncedCount(appContext, count)
-      if (queue.length() > count) {
-        return flushWhatsAppQueue(prefs, apiBaseUrl, accessToken, refreshToken)
-      }
-      return Pair(true, accessToken)
-    }
-
-    return Pair(false, accessToken)
-  }
-
   private data class NativeCallEntry(
     val phoneNumber: String,
     val callType: String,
@@ -441,59 +512,11 @@ class CallSyncWorker(
     return list
   }
 
-  private fun postJson(urlStr: String, body: String, token: String?): Int {
-    var conn: HttpURLConnection? = null
-    return try {
-      conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 15000
-        readTimeout = 20000
-        doOutput = true
-        setRequestProperty("Content-Type", "application/json")
-        if (!token.isNullOrEmpty()) {
-          setRequestProperty("Authorization", "Bearer $token")
-        }
-      }
-      OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-        writer.write(body)
-        writer.flush()
-      }
-      conn.responseCode
-    } catch (_: Exception) {
-      -1
-    } finally {
-      conn?.disconnect()
-    }
-  }
+  private fun postJson(urlStr: String, body: String, token: String?): Int =
+    postJsonStatic(urlStr, body, token)
 
-  private fun refreshAccessToken(apiBaseUrl: String, refreshToken: String): String? {
-    var conn: HttpURLConnection? = null
-    return try {
-      val body = JSONObject().put("refresh", refreshToken).toString()
-      conn = (URL("$apiBaseUrl/auth/refresh/").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 15000
-        readTimeout = 15000
-        doOutput = true
-        setRequestProperty("Content-Type", "application/json")
-      }
-      OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-        writer.write(body)
-        writer.flush()
-      }
-      if (conn.responseCode in 200..299) {
-        val respText = conn.inputStream.bufferedReader().use { it.readText() }
-        val json = JSONObject(respText)
-        json.optString("access", "").takeIf { it.isNotEmpty() }
-      } else {
-        null
-      }
-    } catch (_: Exception) {
-      null
-    } finally {
-      conn?.disconnect()
-    }
-  }
+  private fun refreshAccessToken(apiBaseUrl: String, refreshToken: String): String? =
+    refreshTokenStatic(apiBaseUrl, refreshToken)
 
   private fun isAudioFile(name: String): Boolean {
     val lower = name.lowercase()

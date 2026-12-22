@@ -108,6 +108,7 @@ class CallLogSyncView(APIView):
             CallLog(
                 user=user,
                 phone_number=entry["phone_number"],
+                normalized_phone=normalize_phone(entry["phone_number"]),
                 call_type=entry["call_type"],
                 duration=entry["duration"],
                 timestamp=entry["timestamp"],

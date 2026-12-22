@@ -527,11 +527,24 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun getWhatsAppListenerStatus(promise: Promise) {
     try {
+      val prefs = reactContext.getSharedPreferences(CallSyncWorker.PREFS_NAME, Context.MODE_PRIVATE)
       val map = Arguments.createMap()
       map.putBoolean("enabled", isWhatsAppNotificationAccessGranted())
       map.putInt(
         "pendingCount",
         WhatsAppCallListenerService.popOrPeekQueue(reactContext).length()
+      )
+      map.putString(
+        "lastEvent",
+        prefs.getString(WhatsAppCallListenerService.KEY_WA_LAST_EVENT, "") ?: ""
+      )
+      map.putString(
+        "lastSyncStatus",
+        prefs.getString(CallSyncWorker.KEY_WA_LAST_SYNC_STATUS, "") ?: ""
+      )
+      map.putBoolean(
+        "hasAuthToken",
+        !prefs.getString(CallSyncWorker.KEY_ACCESS_TOKEN, null).isNullOrEmpty()
       )
       promise.resolve(map)
     } catch (e: Exception) {
@@ -562,15 +575,36 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
-  fun syncWhatsAppLogsNow(promise: Promise) {
+  fun openAppInfoSettings(promise: Promise) {
     try {
-      val pendingCount = WhatsAppCallListenerService.popOrPeekQueue(reactContext).length()
-      if (pendingCount > 0) {
-        CallSyncWorker.enqueueWhatsAppSync(reactContext)
+      val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.parse("package:${reactContext.packageName}")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
-      promise.resolve(pendingCount)
-    } catch (e: Exception) {
-      promise.reject("WA_SYNC_ERROR", e.message, e)
+      reactContext.startActivity(intent)
+      promise.resolve(true)
+    } catch (_: Exception) {
+      promise.resolve(false)
     }
+  }
+
+  @ReactMethod
+  fun syncWhatsAppLogsNow(promise: Promise) {
+    Thread {
+      try {
+        val (ok, synced) = CallSyncWorker.flushWhatsAppQueueNow(reactContext)
+        val remaining = WhatsAppCallListenerService.popOrPeekQueue(reactContext).length()
+        if (!ok && remaining > 0) {
+          CallSyncWorker.enqueueWhatsAppSync(reactContext)
+        }
+        val map = Arguments.createMap()
+        map.putBoolean("ok", ok)
+        map.putInt("synced", synced)
+        map.putInt("pendingCount", remaining)
+        promise.resolve(map)
+      } catch (e: Exception) {
+        promise.reject("WA_SYNC_ERROR", e.message, e)
+      }
+    }.start()
   }
 }
