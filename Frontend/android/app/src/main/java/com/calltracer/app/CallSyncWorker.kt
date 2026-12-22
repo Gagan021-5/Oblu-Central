@@ -367,7 +367,7 @@ class CallSyncWorker(
     }
 
     val payload = JSONObject().put("call_logs", batch).toString()
-    var code = postJson("$apiBaseUrl/business-calls/sync/", payload, accessToken)
+    var code = postJson("$apiBaseUrl/call-logs/sync/", payload, accessToken)
 
     if (code == 401 && !refreshToken.isNullOrEmpty()) {
       val refreshed = refreshAccessToken(apiBaseUrl, refreshToken)
@@ -428,6 +428,7 @@ class CallSyncWorker(
           val callType = when (rawType) {
             CallLog.Calls.INCOMING_TYPE -> "incoming"
             CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+            CallLog.Calls.REJECTED_TYPE -> "rejected"
             else -> "missed"
           }
           val duration = maxOf(0L, cursor.getLong(durCol))

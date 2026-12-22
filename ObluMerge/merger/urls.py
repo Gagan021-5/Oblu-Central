@@ -27,7 +27,6 @@ urlpatterns = [
     path('logout/', LogoutView.as_view(), name='logout'),
     path('hrms/', include('hrms.urls')),
     path('call-tracking/', include('call_tracking.web_urls')),
-    path('business-calls/', include('business_calls.web_urls')),
     # 📱 Mobile App REST APIs
     path('api/auth/', include('access_control.urls')),
     path('api/access-control/', include('access_control.urls')),
@@ -37,7 +36,6 @@ urlpatterns = [
     path('api/hrms/', include('hrms.api_urls')),
     path('api/inventory/', include('inventory.api_urls')),
     path('api/proforma/', include('proforma_invoice.api_urls')),
-    path('api/business-calls/', include('business_calls.urls')),
     path('api/', include('call_tracking.urls')),
 
     # 🔐 Password reset

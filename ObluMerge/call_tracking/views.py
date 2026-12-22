@@ -111,6 +111,8 @@ class CallLogSyncView(APIView):
                 call_type=entry["call_type"],
                 duration=entry["duration"],
                 timestamp=entry["timestamp"],
+                source=entry.get("source") or "sim",
+                contact_label=(entry.get("contact_label") or "").strip(),
             )
             for entry in call_logs_data
         ]
@@ -129,6 +131,38 @@ class CallLogSyncView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class CallLogNoteView(APIView):
+    """
+    PATCH / POST /api/call-logs/<int:pk>/note/
+    Saves or updates a post-call note for a call log visible to the authenticated user.
+    """
+
+    permission_classes = [CanAccessCallTracking]
+
+    def _update_note(self, request, pk):
+        call_log = get_object_or_404(CallLog, pk=pk)
+        visible_users = _get_visible_call_users(request.user)
+        if call_log.user_id != request.user.id and not visible_users.filter(id=call_log.user_id).exists():
+            raise PermissionDenied("You do not have permission to update this call note.")
+
+        raw_note = request.data.get("note", "")
+        call_log.note = ("" if raw_note is None else str(raw_note)).strip()[:1000]
+        call_log.save(update_fields=["note"])
+        return Response(
+            {
+                "id": call_log.id,
+                "note": call_log.note,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def patch(self, request, pk):
+        return self._update_note(request, pk)
+
+    def post(self, request, pk):
+        return self._update_note(request, pk)
 
 
 class CallRecordingUploadView(APIView):
@@ -153,7 +187,7 @@ class CallRecordingUploadView(APIView):
         phone_number = (request.data.get("phone_number") or "").strip()
         raw_ts = request.data.get("timestamp")
         call_type = (request.data.get("call_type") or "outgoing").lower()
-        if call_type not in ("incoming", "outgoing", "missed"):
+        if call_type not in ("incoming", "outgoing", "missed", "rejected"):
             call_type = "outgoing"
         try:
             duration = max(0, int(request.data.get("duration") or 0))
@@ -533,6 +567,8 @@ class AdminCallLogView(generics.ListAPIView):
             search_q = (
                 Q(phone_number__icontains=search)
                 | Q(normalized_phone__icontains=search)
+                | Q(contact_label__icontains=search)
+                | Q(note__icontains=search)
                 | Q(user__username__icontains=search)
                 | Q(user__first_name__icontains=search)
                 | Q(user__last_name__icontains=search)
@@ -542,8 +578,12 @@ class AdminCallLogView(generics.ListAPIView):
                 search_q |= Q(normalized_phone__in=matched_norms)
             queryset = queryset.filter(search_q)
 
+        source_param = self.request.query_params.get("source")
+        if source_param in ("sim", "whatsapp_business"):
+            queryset = queryset.filter(source=source_param)
+
         call_type = self.request.query_params.get("call_type")
-        if call_type in ["incoming", "outgoing", "missed"]:
+        if call_type in ["incoming", "outgoing", "missed", "rejected"]:
             queryset = queryset.filter(call_type=call_type)
 
         queryset = _apply_date_range_filter(
@@ -585,6 +625,10 @@ class AdminStatsView(APIView):
             username = "Entire Team"
             uid = 0
 
+        source_param = request.query_params.get("source")
+        if source_param in ("sim", "whatsapp_business"):
+            logs = logs.filter(source=source_param)
+
         logs = _apply_date_range_filter(
             logs,
             request.query_params.get("start_date"),
@@ -599,6 +643,7 @@ class AdminStatsView(APIView):
             "incoming": logs.filter(call_type="incoming").count(),
             "outgoing": logs.filter(call_type="outgoing").count(),
             "missed": logs.filter(call_type="missed").count(),
+            "rejected": logs.filter(call_type="rejected").count(),
         }
 
         # Current-day (24h window: 12:00 AM to 11:59:59 PM local time) breakdown
@@ -614,11 +659,13 @@ class AdminStatsView(APIView):
             "incoming": today_counts.get("incoming", 0),
             "outgoing": today_counts.get("outgoing", 0),
             "missed": today_counts.get("missed", 0),
+            "rejected": today_counts.get("rejected", 0),
         }
         today_total_calls = (
             today_calls_by_type["incoming"]
             + today_calls_by_type["outgoing"]
             + today_calls_by_type["missed"]
+            + today_calls_by_type["rejected"]
         )
         today_total_duration = today_logs.aggregate(total=Sum("duration"))["total"] or 0
 
@@ -661,6 +708,7 @@ class AdminStatsView(APIView):
 
         return Response(
             {
+                "source": source_param or "all",
                 "user_id": uid,
                 "username": username,
                 "total_calls": total_calls,

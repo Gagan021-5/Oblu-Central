@@ -9,6 +9,7 @@ from .views import (
     AdminProfileView,
     AdminStatsView,
     AdminUserListView,
+    CallLogNoteView,
     CallLogSyncView,
     CallRecordingStreamView,
     CallRecordingUploadView,
@@ -25,6 +26,11 @@ urlpatterns = [
         "call-logs/sync/",
         CallLogSyncView.as_view(),
         name="call-logs-sync",
+    ),
+    path(
+        "call-logs/<int:pk>/note/",
+        CallLogNoteView.as_view(),
+        name="call-logs-note",
     ),
     path(
         "call-logs/upload-recording/",

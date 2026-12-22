@@ -95,6 +95,11 @@ class CallLog(models.Model):
         ("incoming", "Incoming"),
         ("outgoing", "Outgoing"),
         ("missed", "Missed"),
+        ("rejected", "Rejected"),
+    ]
+    SOURCE_CHOICES = [
+        ("sim", "SIM / Cellular"),
+        ("whatsapp_business", "WhatsApp Business"),
     ]
 
     user = models.ForeignKey(
@@ -103,16 +108,29 @@ class CallLog(models.Model):
         related_name="call_logs",
     )
     phone_number = models.CharField(
-        max_length=20,
+        max_length=100,
         db_index=True,
-        help_text="Phone number involved in the call.",
+        help_text="Phone number or WhatsApp contact identifier involved in the call.",
     )
     normalized_phone = models.CharField(
-        max_length=20,
+        max_length=100,
         blank=True,
         default="",
         db_index=True,
         help_text="E.164 normalized phone number for customer matching.",
+    )
+    source = models.CharField(
+        max_length=24,
+        choices=SOURCE_CHOICES,
+        default="sim",
+        db_index=True,
+        help_text="Origin channel of the call log (sim or whatsapp_business).",
+    )
+    contact_label = models.CharField(
+        max_length=150,
+        blank=True,
+        default="",
+        help_text="Optional contact display name captured from WhatsApp notification.",
     )
     call_type = models.CharField(
         max_length=10,
@@ -150,6 +168,11 @@ class CallLog(models.Model):
         blank=True,
         default="",
         help_text="Original filename of the uploaded recording.",
+    )
+    note = models.TextField(
+        blank=True,
+        default="",
+        help_text="Post-call note added by salesperson/employee or admin.",
     )
 
     class Meta:

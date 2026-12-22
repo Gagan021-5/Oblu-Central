@@ -38,9 +38,13 @@ def build_contact_lookup():
 
     customer_exact = {}
     customer_tail = {}
-    for name, phone in Customer.objects.exclude(phone="").values_list("name", "phone"):
+    customer_by_name = {}
+    for name, phone in Customer.objects.values_list("name", "phone"):
         clean_name = (name or "").strip()
         if not clean_name:
+            continue
+        customer_by_name.setdefault(clean_name.lower(), clean_name)
+        if not phone:
             continue
         exact_keys, tail_keys = _extract_phone_keys(phone)
         for k in exact_keys:
@@ -50,11 +54,15 @@ def build_contact_lookup():
 
     employee_exact = {}
     employee_tail = {}
-    for first_name, last_name, phone in Employee.objects.exclude(phone="").values_list(
+    employee_by_name = {}
+    for first_name, last_name, phone in Employee.objects.values_list(
         "first_name", "last_name", "phone"
     ):
         full_name = f"{first_name or ''} {last_name or ''}".strip()
         if not full_name:
+            continue
+        employee_by_name.setdefault(full_name.lower(), full_name)
+        if not phone:
             continue
         exact_keys, tail_keys = _extract_phone_keys(phone)
         for k in exact_keys:
@@ -80,14 +88,22 @@ def build_contact_lookup():
     return {
         "customer_exact": customer_exact,
         "customer_tail": customer_tail,
+        "customer_by_name": customer_by_name,
         "employee_exact": employee_exact,
         "employee_tail": employee_tail,
+        "employee_by_name": employee_by_name,
     }
 
 
-def resolve_contact(phone_number: str, normalized_phone: str = "", lookup=None, customer_obj=None):
+def resolve_contact(
+    phone_number: str,
+    normalized_phone: str = "",
+    lookup=None,
+    customer_obj=None,
+    contact_label: str = "",
+):
     """
-    Resolve a call's phone number to (contact_type, contact_name).
+    Resolve a call's phone number or contact label to (contact_type, contact_name).
     Priority: Customer -> Employee -> (None, None).
     """
     if customer_obj is not None and getattr(customer_obj, "name", None):
@@ -109,6 +125,15 @@ def resolve_contact(phone_number: str, normalized_phone: str = "", lookup=None, 
         return "employee", lookup["employee_exact"][norm]
     if tail and tail in lookup["employee_tail"]:
         return "employee", lookup["employee_tail"][tail]
+
+    for raw_label in (contact_label, phone_number):
+        clean_label = (raw_label or "").strip().lower()
+        if not clean_label or clean_label.isdigit():
+            continue
+        if clean_label in lookup["customer_by_name"]:
+            return "customer", lookup["customer_by_name"][clean_label]
+        if clean_label in lookup["employee_by_name"]:
+            return "employee", lookup["employee_by_name"][clean_label]
 
     return None, None
 
@@ -207,10 +232,21 @@ class AdminProfileUpdateSerializer(serializers.Serializer):
 class CallLogItemSerializer(serializers.Serializer):
     """Validates individual call log entries inside a sync batch."""
 
-    phone_number = serializers.CharField(max_length=20)
+    phone_number = serializers.CharField(max_length=100)
     call_type = serializers.ChoiceField(choices=CallLog.CALL_TYPE_CHOICES)
     duration = serializers.IntegerField(min_value=0)
     timestamp = serializers.DateTimeField()
+    source = serializers.ChoiceField(
+        choices=CallLog.SOURCE_CHOICES,
+        required=False,
+        default="sim",
+    )
+    contact_label = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
 
 
 class CallLogSyncSerializer(serializers.Serializer):
@@ -242,8 +278,11 @@ class CallLogSerializer(serializers.ModelSerializer):
             "duration",
             "timestamp",
             "synced_at",
+            "source",
+            "contact_label",
             "audio_url",
             "recording_filename",
+            "note",
             "contact_name",
             "contact_type",
         ]
@@ -267,6 +306,7 @@ class CallLogSerializer(serializers.ModelSerializer):
             obj.normalized_phone,
             lookup=lookup,
             customer_obj=getattr(obj, "customer", None),
+            contact_label=getattr(obj, "contact_label", ""),
         )
         cache[obj.pk] = resolved
         return resolved

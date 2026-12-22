@@ -298,7 +298,8 @@
       background: var(--blue-soft);
     }
 
-    .kpi.selected-missed {
+    .kpi.selected-missed,
+    .kpi.selected-rejected {
       border-color: var(--danger);
       background: var(--danger-soft);
     }
@@ -419,7 +420,8 @@
       color: var(--blue);
     }
 
-    .badge.missed {
+    .badge.missed,
+    .badge.rejected {
       background: var(--danger-soft);
       color: var(--danger);
     }
@@ -573,6 +575,15 @@
       {% endif %}
 
       <div class="field">
+        <label>Channel</label>
+        <div class="chips" id="sourceChips">
+          <button class="chip active" data-source="all" onclick="setSource('all')">All Calls</button>
+          <button class="chip" data-source="sim" onclick="setSource('sim')">SIM</button>
+          <button class="chip" data-source="whatsapp_business" onclick="setSource('whatsapp_business')">WhatsApp</button>
+        </div>
+      </div>
+
+      <div class="field">
         <label>Date Range</label>
         <div class="chips" id="dateChips">
           <button class="chip active" data-preset="today" onclick="setPreset('today')">Today</button>
@@ -619,6 +630,10 @@
       <div class="kpi red" id="cardMissed" onclick="setCallType('missed')">
         <div class="lbl">Missed</div>
         <div class="val" id="kpiMissed">-</div>
+      </div>
+      <div class="kpi red" id="cardRejected" onclick="setCallType('rejected')">
+        <div class="lbl">Rejected</div>
+        <div class="val" id="kpiRejected">-</div>
       </div>
       <div class="kpi">
         <div class="lbl">Talk Time</div>
@@ -704,6 +719,7 @@
     const CURRENT_USER_ID = "{{ current_user_id }}";
     let activeTab = "timeline";
     let scope = HAS_TEAM ? "team" : "me";
+    let sourceFilter = "all";
     let preset = "today";
     let callType = "all";
     let page = 1;
@@ -783,6 +799,12 @@
       onFilterChange();
     }
 
+    function setSource(next) {
+      sourceFilter = next;
+      document.querySelectorAll("#sourceChips .chip").forEach(c => c.classList.toggle("active", c.dataset.source === next));
+      onFilterChange();
+    }
+
     function setPreset(next) {
       preset = next;
       document.querySelectorAll("#dateChips .chip").forEach(c => c.classList.toggle("active", c.dataset.preset === next));
@@ -799,6 +821,7 @@
       document.getElementById("cardIn").classList.toggle("selected-incoming", callType === "incoming");
       document.getElementById("cardOut").classList.toggle("selected-outgoing", callType === "outgoing");
       document.getElementById("cardMissed").classList.toggle("selected-missed", callType === "missed");
+      document.getElementById("cardRejected").classList.toggle("selected-rejected", callType === "rejected");
       page = 1;
       loadLogs();
     }
@@ -842,15 +865,21 @@
       return String(str || "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
     }
 
-    function renderContactLabel(item) {
+    function renderContactLabel(item, channelMap) {
+      const displayRaw = escapeHtml(item.contact_label || item.phone_number || "-");
       const phone = escapeHtml(item.phone_number || "-");
+      const key = String(item.contact_name || item.contact_label || item.phone_number || "").trim().toLowerCase();
+      const ch = channelMap && key ? channelMap[key] : null;
+      const dualBadge = (ch && ch.sim && ch.wa)
+        ? ` <span title="Active on both SIM & WhatsApp" style="font-size:11px;margin-left:4px;opacity:0.85;">📞💬</span>`
+        : "";
       if (item.contact_type === "customer" && item.contact_name) {
-        return `<span title="${phone}" style="color:#059669;font-weight:700;">${escapeHtml(item.contact_name)}</span>`;
+        return `<span title="${phone}" style="color:#059669;font-weight:700;">${escapeHtml(item.contact_name)}</span>${dualBadge}`;
       }
       if (item.contact_type === "employee" && item.contact_name) {
-        return `<span title="${phone}" style="color:#4f46e5;font-weight:700;">${escapeHtml(item.contact_name)}</span>`;
+        return `<span title="${phone}" style="color:#4f46e5;font-weight:700;">${escapeHtml(item.contact_name)}</span>${dualBadge}`;
       }
-      return phone;
+      return `${displayRaw}${dualBadge}`;
     }
 
     function renderAnalytics(d, range) {
@@ -859,6 +888,7 @@
       const inc = Number(d.calls_by_type?.incoming || 0);
       const out = Number(d.calls_by_type?.outgoing || 0);
       const mis = Number(d.calls_by_type?.missed || 0);
+      const rej = Number(d.calls_by_type?.rejected || 0);
       const connPct = total > 0 ? Math.round(((inc + out) / total) * 100) : 0;
       document.getElementById("connectRatePill").textContent = `${connPct}% Connected`;
 
@@ -867,6 +897,7 @@
         { label: "Incoming", count: inc, p: pct(inc), color: "var(--primary)" },
         { label: "Outgoing", count: out, p: pct(out), color: "var(--blue)" },
         { label: "Missed", count: mis, p: pct(mis), color: "var(--danger)" },
+        { label: "Rejected", count: rej, p: pct(rej), color: "var(--danger)" },
       ].map(b => `
         <div class="breakdown-item">
           <div class="breakdown-top">
@@ -948,6 +979,7 @@
     async function loadStats() {
       const range = getDateRange();
       const params = new URLSearchParams({ start_date: range.start, end_date: range.end });
+      if (sourceFilter !== "all") params.set("source", sourceFilter);
       const empSel = document.getElementById("employeeSelect");
       let endpoint = "/api/admin/stats/";
       if (scope === "me") {
@@ -967,6 +999,7 @@
       document.getElementById("kpiIn").textContent = d.calls_by_type?.incoming || 0;
       document.getElementById("kpiOut").textContent = d.calls_by_type?.outgoing || 0;
       document.getElementById("kpiMissed").textContent = d.calls_by_type?.missed || 0;
+      document.getElementById("kpiRejected").textContent = d.calls_by_type?.rejected || 0;
       document.getElementById("kpiDuration").textContent = fmtDuration(dur);
       document.getElementById("kpiAvg").textContent = total > 0 ? fmtDuration(Math.round(dur / total)) : "0s";
       renderAnalytics(d, range);
@@ -980,6 +1013,7 @@
         start_date: range.start,
         end_date: range.end,
       });
+      if (sourceFilter !== "all") params.set("source", sourceFilter);
       const empSel = document.getElementById("employeeSelect");
       if (scope === "me") {
         params.set("user_id", CURRENT_USER_ID);
@@ -1011,17 +1045,31 @@
         return;
       }
 
+      const channelMap = {};
+      rows.forEach(r => {
+        const k = String(r.contact_name || r.contact_label || r.phone_number || "").trim().toLowerCase();
+        if (!k) return;
+        if (!channelMap[k]) channelMap[k] = { sim: false, wa: false };
+        if (r.source === "whatsapp_business") channelMap[k].wa = true;
+        else channelMap[k].sim = true;
+      });
+
       body.innerHTML = rows.map(r => {
         const name = r.username || "-";
         const initials = name.slice(0, 2).toUpperCase();
         const dt = r.timestamp ? new Date(r.timestamp).toLocaleString() : "-";
-        const recHtml = r.audio_url
-          ? `<audio controls preload="none" src="/api/call-logs/${r.id}/audio/"></audio>`
-          : `<span style="color:var(--muted);font-size:12px;">No audio</span>`;
+        const recHtml = r.source === "whatsapp_business"
+          ? `<span class="badge incoming">WhatsApp Business</span>`
+          : r.audio_url
+            ? `<audio controls preload="none" src="/api/call-logs/${r.id}/audio/"></audio>`
+            : `<span style="color:var(--muted);font-size:12px;">SIM (No audio)</span>`;
+        const noteHtml = r.note
+          ? `<div style="font-size:11.5px;color:var(--muted);margin-top:3px;">📝 ${escapeHtml(r.note)}</div>`
+          : "";
         return `
           <tr>
             <td><div class="emp-cell"><span class="avatar">${initials}</span><strong>${escapeHtml(name)}</strong></div></td>
-            <td>${renderContactLabel(r)}</td>
+            <td>${renderContactLabel(r, channelMap)}${noteHtml}</td>
             <td><span class="badge ${r.call_type}">${r.call_type}</span></td>
             <td>${fmtDuration(r.duration)}</td>
             <td>${dt}</td>
