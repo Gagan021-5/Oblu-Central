@@ -829,7 +829,7 @@ export default function CallLogsScreen() {
   const [syncingWaNow, setSyncingWaNow] = useState(false);
 
   const refreshWaListenerStatus = useCallback(async (autoFlush = false) => {
-    if (Platform.OS !== "android") return;
+    if (Platform.OS !== "android" || isAdm) return;
     try {
       const mod = NativeModules.CallRecordingScanner;
       if (!mod?.getWhatsAppListenerStatus) return;
@@ -849,10 +849,10 @@ export default function CallLogsScreen() {
     } catch {
       // Ignore on unsupported environments
     }
-  }, []);
+  }, [isAdm]);
 
   useEffect(() => {
-    if (Platform.OS !== "android") return;
+    if (Platform.OS !== "android" || isAdm) return;
     refreshWaListenerStatus(true);
     const sub = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") {
@@ -860,7 +860,7 @@ export default function CallLogsScreen() {
       }
     });
     return () => sub.remove();
-  }, [refreshWaListenerStatus]);
+  }, [refreshWaListenerStatus, isAdm]);
 
   useEffect(() => {
     if (!selectedCall) {
@@ -1451,6 +1451,7 @@ export default function CallLogsScreen() {
 
           {/* ── WhatsApp Call Tracker Status / Setup (Android) ───── */}
           {Platform.OS === "android" &&
+            !isAdm &&
             sourceFilter === "whatsapp_business" &&
             waListenerStatus &&
             !waBannerDismissed &&
