@@ -66,6 +66,7 @@ from reportlab.pdfgen import canvas
 
 class DashboardHomeView(RBACViewMixin, TemplateView):
     template_name = "customers/home_page.html"
+    rbac_permission = "customer.view"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -3787,8 +3788,14 @@ class CrossSellingMatrixView(RBACViewMixin, TemplateView):
         remark_text = request.POST.get("remark", "").strip()
         delete_id = request.POST.get("delete_remark_id")
 
-        # Handle Delete Remark (accountant/admin only)
-        if delete_id and request.user.is_accountant:
+        # Handle Delete Remark (RBAC Gated: Admin & Users with customer.edit)
+        if delete_id:
+            if not (request.user.is_superuser or can(request.user, "customer.edit") or getattr(request.user, "is_accountant", False)):
+                if is_ajax:
+                    return JsonResponse({"success": False, "error": "You do not have permission to delete remarks."}, status=403)
+                messages.error(request, "You do not have permission to delete remarks.")
+                return redirect(request.get_full_path())
+
             remark = get_object_or_404(CrossSellingRemark, id=delete_id)
             remark.delete()
             if is_ajax:
@@ -3805,6 +3812,12 @@ class CrossSellingMatrixView(RBACViewMixin, TemplateView):
             return redirect(request.get_full_path())
 
         customer = get_object_or_404(Customer, id=customer_id)
+
+        if not can(request.user, "customer.view", customer):
+            if is_ajax:
+                return JsonResponse({"success": False, "error": "Unauthorized to access this customer."}, status=403)
+            messages.error(request, "Unauthorized to access this customer.")
+            return redirect(request.get_full_path())
 
         # Determine the user / salesperson saving the remark
         salesperson = None

@@ -10,11 +10,8 @@ from customer_dashboard.models import SalesPerson
 User = get_user_model()
 
 
-def get_user_effective_permissions(user):
-    """Returns {permission_key: set_of_granted_scopes}."""
-    if not user.is_authenticated:
-        return {}
-
+def _resolve_effective_permissions_uncached(user):
+    """Resolves {permission_key: set_of_granted_scopes} for an authenticated user."""
     from access_control.roles import is_admin
     # 1. Superuser or Admin gets global access
     if user.is_superuser or is_admin(user):
@@ -96,8 +93,23 @@ def get_user_effective_permissions(user):
     return {}
 
 
+def get_user_effective_permissions(user):
+    """Returns {permission_key: set_of_granted_scopes} with request-level caching."""
+    if not user or not user.is_authenticated:
+        return {}
+
+    if hasattr(user, "_effective_perms_cache"):
+        return user._effective_perms_cache
+
+    perms = _resolve_effective_permissions_uncached(user)
+    user._effective_perms_cache = perms
+    return perms
+
+
 def get_object_owner_user_id(obj):
     """Accurately extracts the Django User ID owner from any model instance."""
+    if not obj:
+        return None
     if hasattr(obj, "user_id") and obj.user_id:
         return obj.user_id
     if hasattr(obj, "created_by_id") and obj.created_by_id:
@@ -109,17 +121,17 @@ def get_object_owner_user_id(obj):
         if owner_u:
             return owner_u
 
-    if hasattr(obj, "salesperson") and obj.salesperson:
+    if hasattr(obj, "salesperson") and obj.salesperson and obj.salesperson.user_id:
         return obj.salesperson.user_id
 
-    if hasattr(obj, "customer") and obj.customer and obj.customer.salesperson:
+    if hasattr(obj, "customer") and obj.customer and obj.customer.salesperson and obj.customer.salesperson.user_id:
         return obj.customer.salesperson.user_id
 
     return None
 
 
 def can(user, permission_key, obj=None):
-    if not user.is_authenticated:
+    if not user or not user.is_authenticated:
         return False
     if user.is_superuser or is_admin(user):
         return True
@@ -135,8 +147,9 @@ def can(user, permission_key, obj=None):
     if obj is None or "all" in granted_scopes:
         return True
 
-    emp = getattr(user, "employee_profile", None)
     owner_user_id = get_object_owner_user_id(obj)
+    if not owner_user_id:
+        return False
 
     if "self" in granted_scopes and owner_user_id == user.id:
         return True
