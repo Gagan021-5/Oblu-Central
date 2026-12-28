@@ -402,6 +402,42 @@
     min-width: 2px;
   }
 
+  .cat-sub-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 14px 0 6px;
+  }
+  .cat-sub-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: #f1f5f9;
+    color: #334155;
+    font-size: 11.5px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all .15s ease;
+    border: 1px solid rgba(226,232,240,.7);
+  }
+  .cat-sub-chip:hover {
+    background: var(--oblu-teal);
+    color: #fff;
+    border-color: var(--oblu-teal-dark);
+    transform: translateY(-1px);
+    text-decoration: none;
+  }
+  .cat-sub-chip-count {
+    background: rgba(15,23,42,.07);
+    color: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 6px;
+  }
+
   .cat-card-actions {
     display: flex;
     align-items: center;
@@ -600,50 +636,123 @@
   {# ── Category Card Grid ───────────────────────────────────────────── #}
   <div class="cat-grid cat-anim-4" id="catGrid">
 
-    {% if category_list|length == 0 %}
-    <div class="cat-empty-state">
-      <i class="bi bi-folder-x"></i>
-      <strong>No categories yet</strong>
-      <span>Create product categories to organize your inventory catalog.</span>
-    </div>
+    {% if parent_categories %}
+      {# ── 1. Master Brand / Parent Categories ────────────────────────── #}
+      {% for parent in parent_categories %}
+      <div class="cat-card" data-name="{{ parent.name|lower }}" data-count="{{ parent.total_products_count }}">
+        <div class="cat-card-header">
+          <span class="cat-card-id-tag">BRAND / MASTER</span>
+          <div class="cat-card-icon-wrap" style="background:rgba(120,194,173,.15);color:var(--oblu-teal-dark)">
+            <i class="bi bi-box-seam-fill"></i>
+          </div>
+        </div>
+
+        <div class="cat-card-body">
+          <h3 class="cat-card-name">{{ parent.name }}</h3>
+          <div class="cat-card-meta">
+            <span class="cat-prod-pill">
+              <i class="bi bi-collection"></i>
+              {{ parent.subcategories.count }} Sub-categor{{ parent.subcategories.count|pluralize:"y,ies" }}
+            </span>
+            <span class="cat-prod-pill" style="background:rgba(120,194,173,.1);color:var(--oblu-teal-dark)">
+              <i class="bi bi-box-seam"></i>
+              {{ parent.total_products_count }} Products
+            </span>
+          </div>
+
+          {# Subcategories Chips List #}
+          {% if parent.subcategories.all %}
+          <div class="cat-sub-chips">
+            {% for sub in parent.subcategories.all %}
+            <a href="{% url 'category_products' sub.id %}" class="cat-sub-chip" title="Click to view products in {{ sub.name }}">
+              {{ sub.name }}
+              <span class="cat-sub-chip-count">{{ sub.inventoryitem_set.count }}</span>
+            </a>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+
+        <div class="cat-card-actions">
+          <a href="{% url 'products' %}?parent={{ parent.id }}" class="btn-cat-primary">
+            <i class="bi bi-eye"></i> View All Products
+          </a>
+          <a href="{% url 'purchase_order' %}" class="btn-cat-ghost" title="Purchase Order Planner">
+            <i class="bi bi-clipboard-data"></i> PO Planner
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+
+      {# ── 2. Standalone Categories (without parent) ────────────────────── #}
+      {% for category in standalone_categories %}
+      <div class="cat-card" data-name="{{ category.name|lower }}" data-count="{{ category.product_count }}">
+        <div class="cat-card-header">
+          <span class="cat-card-id-tag">STANDALONE</span>
+          <div class="cat-card-icon-wrap" style="background:#f1f5f9;color:#64748b">
+            <i class="bi bi-folder2-open"></i>
+          </div>
+        </div>
+
+        <div class="cat-card-body">
+          <h3 class="cat-card-name">{{ category.name }}</h3>
+          <div class="cat-card-meta">
+            <span class="cat-prod-pill">
+              <i class="bi bi-box-seam"></i>
+              {{ category.product_count }} product{{ category.product_count|pluralize }}
+            </span>
+          </div>
+          <div class="cat-prod-bar-wrap" title="{{ category.product_count }} products">
+            <div class="cat-prod-bar" data-width="{{ category.product_count }}"></div>
+          </div>
+        </div>
+
+        <div class="cat-card-actions">
+          <a href="{% url 'category_products' category.id %}" class="btn-cat-primary">
+            <i class="bi bi-eye"></i> View Products
+          </a>
+          <a href="{% url 'purchase_order' %}?category={{ category.id }}" class="btn-cat-ghost" title="Purchase Order Planner">
+            <i class="bi bi-clipboard-data"></i> PO Planner
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+
+    {% else %}
+      {# ── Fallback if no parent categories defined yet ───────────────── #}
+      {% for category in category_list %}
+      <div class="cat-card" data-name="{{ category.name|lower }}" data-count="{{ category.product_count }}">
+        <div class="cat-card-header">
+          <span class="cat-card-id-tag">ID {{ category.id }}</span>
+          <div class="cat-card-icon-wrap" style="background:rgba(120,194,173,.1);color:var(--oblu-teal-dark)">
+            <i class="bi bi-folder2-open"></i>
+          </div>
+        </div>
+
+        <div class="cat-card-body">
+          <h3 class="cat-card-name">{{ category.name }}</h3>
+          <div class="cat-card-meta">
+            <span class="cat-prod-pill">
+              <i class="bi bi-box-seam"></i>
+              {{ category.product_count }} product{{ category.product_count|pluralize }}
+            </span>
+          </div>
+          <div class="cat-prod-bar-wrap" title="{{ category.product_count }} products">
+            <div class="cat-prod-bar" data-width="{{ category.product_count }}"></div>
+          </div>
+        </div>
+
+        <div class="cat-card-actions">
+          <a href="{% url 'category_products' category.id %}" class="btn-cat-primary">
+            <i class="bi bi-eye"></i> View Products
+          </a>
+          <a href="{% url 'purchase_order' %}?category={{ category.id }}" class="btn-cat-ghost" title="Purchase Order Planner">
+            <i class="bi bi-clipboard-data"></i> PO Planner
+          </a>
+        </div>
+      </div>
+      {% endfor %}
     {% endif %}
-
-    {% for category in category_list %}
-    <div class="cat-card" data-name="{{ category.name|lower }}" data-count="{{ category.product_count }}">
-      <div class="cat-card-header">
-        <span class="cat-card-id-tag">ID {{ category.id }}</span>
-        <div class="cat-card-icon-wrap" style="background:rgba(120,194,173,.1);color:var(--oblu-teal-dark)">
-          <i class="bi bi-folder2-open"></i>
-        </div>
-      </div>
-
-      <div class="cat-card-body">
-        <h3 class="cat-card-name">{{ category.name }}</h3>
-        <div class="cat-card-meta">
-          <span class="cat-prod-pill">
-            <i class="bi bi-box-seam"></i>
-            {{ category.product_count }} product{{ category.product_count|pluralize }}
-          </span>
-        </div>
-        <div class="cat-prod-bar-wrap" title="{{ category.product_count }} products">
-          <div class="cat-prod-bar" data-width="{{ category.product_count }}"></div>
-        </div>
-      </div>
-
-      <div class="cat-card-actions">
-        <a href="{% url 'category_products' category.id %}" class="btn-cat-primary">
-          <i class="bi bi-eye"></i> View Products
-        </a>
-        <a href="{% url 'purchase_order' %}?category={{ category.id }}" class="btn-cat-ghost" title="Purchase Order Planner">
-          <i class="bi bi-clipboard-data"></i> PO Planner
-        </a>
-        <a href="{% url 'category_products' category.id %}" class="cat-card-open">
-          Open
-          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l5 5-5 5"/></svg>
-        </a>
-      </div>
-    </div>
-    {% endfor %}
 
     <div class="cat-no-match" id="catNoMatch">
       <i class="bi bi-search" style="font-size:20px;color:#cbd5e1;margin-bottom:8px;display:block"></i>

@@ -1,4 +1,4 @@
-{% load static %}
+{% load static rbac_tags %}
 
 <html lang="en">
 
@@ -6,65 +6,26 @@
 
     <meta charset="UTF-8">
 
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>
         {% block title %}
-            Oblu Inventory
+        Oblu Inventory
         {% endblock %}
     </title>
 
-    <link rel="icon" type="image/png" href="https://oblu-static-media.s3.ap-south-1.amazonaws.com/vector_panda_logo.png">
+    <link rel="icon" type="image/png"
+        href="https://oblu-static-media.s3.ap-south-1.amazonaws.com/vector_panda_logo.png">
 
     <!-- =========================================================
          FONTS & ICONS
          ========================================================= -->
 
-    <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-        rel="stylesheet"
-    >
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link
-        rel="stylesheet"
-        href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css"
-    >
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
 
-    <link
-        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
-        rel="stylesheet"
-    >
-
-    <!-- =========================================================
-         TAILWIND CSS CDN (with preflight disabled to preserve existing layouts)
-         ========================================================= -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            corePlugins: {
-                preflight: false,
-            },
-            theme: {
-                extend: {
-                    colors: {
-                        oblu: {
-                            50: '#f0fdf9',
-                            100: '#ccfbef',
-                            500: '#14b8a6',
-                            600: '#0d9488',
-                            700: '#0f766e',
-                            teal: '#78c2ad',
-                            'teal-dark': '#469680',
-                            'teal-deep': '#2e6958',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
 
     <!-- =========================================================
          SPA ENGINE: HOTWIRED TURBO & HTMX & CHART.JS
@@ -77,17 +38,16 @@
     {% endblock %}
 
     <script>
-        (function() {
-            try {
-                if (localStorage.getItem('oblu_sidebar_collapsed') === 'true' && window.innerWidth > 992) {
-                    document.documentElement.classList.add('sidebar-collapsed');
-                }
-            } catch (e) {}
-        })();
+            (function () {
+                try {
+                    if (localStorage.getItem('oblu_sidebar_collapsed') === 'true' && window.innerWidth > 992) {
+                        document.documentElement.classList.add('sidebar-collapsed');
+                    }
+                } catch (e) { }
+            })();
     </script>
 
     <style>
-
         /* =========================================================
            ROOT
            ========================================================= */
@@ -215,7 +175,8 @@
             width: var(--sidebar-width);
             height: 100vh;
             height: 100dvh;
-            background-color: #f1f5f9 !important; /* Premium clean subtle grey canvas */
+            background-color: #f1f5f9 !important;
+            /* Premium clean subtle grey canvas */
             border-right: 1px solid #e2e8f0 !important;
             z-index: 1100;
             display: flex;
@@ -227,6 +188,8 @@
             overflow: hidden;
             backface-visibility: hidden;
             -webkit-backface-visibility: hidden;
+            user-select: none;
+            -webkit-user-select: none;
         }
 
         /* Strict Reset: Remove all native browser button borders, shadows, and backgrounds */
@@ -269,8 +232,9 @@
             border-radius: 10px;
             font-size: 13.5px !important;
             font-weight: 600 !important;
-            color: #1e293b !important; /* Deep slate-800 for maximum readability */
-            transition: all 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+            color: #1e293b !important;
+            /* Deep slate-800 for maximum readability */
+            transition: background-color 0.16s cubic-bezier(0.4, 0, 0.2, 1), color 0.16s cubic-bezier(0.4, 0, 0.2, 1);
             text-decoration: none !important;
             line-height: 1.35;
         }
@@ -318,7 +282,7 @@
             font-size: 13.5px;
             flex-shrink: 0;
             box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-            transition: all 0.16s ease;
+            transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
         }
 
         /* Sidebar Badges */
@@ -335,6 +299,29 @@
         }
 
         /* Dropdown Submenu Tree */
+        .sidebar-dropdown-menu {
+            position: relative;
+            padding: 4px 4px 4px 28px;
+        }
+
+        .sidebar-dropdown-menu::before {
+            content: '';
+            position: absolute;
+            left: 20px;
+            top: 8px;
+            bottom: 8px;
+            width: 2px;
+            background-color: #cbd5e1;
+        }
+
+        .sidebar-dropdown-menu.hidden {
+            display: none !important;
+        }
+
+        .sidebar-dropdown-menu > * + * {
+            margin-top: 4px;
+        }
+
         .sidebar-sublink {
             display: flex;
             align-items: center;
@@ -343,9 +330,10 @@
             border-radius: 8px;
             font-size: 12.5px !important;
             font-weight: 500 !important;
-            color: #334155 !important; /* Crisp slate-700 */
+            color: #334155 !important;
+            /* Crisp slate-700 */
             text-decoration: none !important;
-            transition: all 0.15s ease;
+            transition: background-color 0.15s ease, color 0.15s ease;
             line-height: 1.3;
         }
 
@@ -375,6 +363,142 @@
         .dropdown-arrow.rotate-180 {
             transform: rotate(180deg);
         }
+
+        /* Scoped Sidebar & Navbar Layout Utilities (replaces Tailwind Play CDN runtime) */
+        #sidebar-wrapper .flex,
+        .top-navbar .flex { display: flex; }
+        #sidebar-wrapper .flex-col { flex-direction: column; }
+        #sidebar-wrapper .flex-1 { flex: 1 1 0%; }
+        #sidebar-wrapper .items-center,
+        .top-navbar .items-center { align-items: center; }
+        #sidebar-wrapper .justify-between { justify-content: space-between; }
+        #sidebar-wrapper .justify-center,
+        .top-navbar .justify-center { justify-content: center; }
+        #sidebar-wrapper .shrink-0,
+        .top-navbar .shrink-0 { flex-shrink: 0; }
+        #sidebar-wrapper .min-w-0,
+        .top-navbar .min-w-0 { min-width: 0; }
+        #sidebar-wrapper .overflow-hidden,
+        .top-navbar .overflow-hidden { overflow: hidden; }
+        #sidebar-wrapper .overflow-y-auto { overflow-y: auto; }
+        #sidebar-wrapper .object-cover,
+        .top-navbar .object-cover { object-fit: cover; }
+        #sidebar-wrapper .w-full,
+        .top-navbar .w-full { width: 100%; }
+        #sidebar-wrapper .h-full,
+        .top-navbar .h-full { height: 100%; }
+        #sidebar-wrapper .w-fit { width: fit-content; }
+        #sidebar-wrapper .w-10 { width: 40px; }
+        #sidebar-wrapper .h-10 { height: 40px; }
+        #sidebar-wrapper .w-8 { width: 32px; }
+        #sidebar-wrapper .h-8 { height: 32px; }
+        #sidebar-wrapper .w-2 { width: 8px; }
+        #sidebar-wrapper .h-2 { height: 8px; }
+        #sidebar-wrapper .h-\[70px\] { height: 70px; }
+        .top-navbar .w-7 { width: 28px; }
+        .top-navbar .h-7 { height: 28px; }
+
+        #sidebar-wrapper .px-4 { padding-left: 16px; padding-right: 16px; }
+        #sidebar-wrapper .px-3 { padding-left: 12px; padding-right: 12px; }
+        #sidebar-wrapper .py-2 { padding-top: 8px; padding-bottom: 8px; }
+        #sidebar-wrapper .py-2\.5 { padding-top: 10px; padding-bottom: 10px; }
+        #sidebar-wrapper .px-1\.5 { padding-left: 6px; padding-right: 6px; }
+        #sidebar-wrapper .py-0\.5 { padding-top: 2px; padding-bottom: 2px; }
+        #sidebar-wrapper .p-3 { padding: 12px; }
+        #sidebar-wrapper .p-1\.5 { padding: 6px; }
+        #sidebar-wrapper .m-0 { margin: 0; }
+
+        #sidebar-wrapper .gap-3 { gap: 12px; }
+        #sidebar-wrapper .gap-2\.5 { gap: 10px; }
+        #sidebar-wrapper .gap-2 { gap: 8px; }
+        #sidebar-wrapper .gap-1\.5,
+        .top-navbar .gap-1\.5 { gap: 6px; }
+        #sidebar-wrapper .space-y-1 > * + * { margin-top: 4px; }
+
+        #sidebar-wrapper .rounded { border-radius: 4px; }
+        #sidebar-wrapper .rounded-lg,
+        .top-navbar .rounded-lg { border-radius: 8px; }
+        #sidebar-wrapper .rounded-xl { border-radius: 12px; }
+        #sidebar-wrapper .rounded-full { border-radius: 9999px; }
+
+        #sidebar-wrapper .border { border-width: 1px; border-style: solid; }
+        #sidebar-wrapper .border-b { border-bottom-width: 1px; border-bottom-style: solid; }
+        #sidebar-wrapper .border-t { border-top-width: 1px; border-top-style: solid; }
+        #sidebar-wrapper .border-slate-200,
+        .top-navbar .border-slate-200 { border-color: #e2e8f0; }
+        #sidebar-wrapper .border-slate-200\/80 { border-color: rgba(226, 232, 240, 0.8); }
+        #sidebar-wrapper .border-slate-800,
+        .top-navbar .border-slate-800 { border-color: #1e293b; }
+        #sidebar-wrapper .border-teal-200\/60 { border-color: rgba(153, 246, 228, 0.6); }
+        #sidebar-wrapper .border-sky-200 { border-color: #bae6fd; }
+        #sidebar-wrapper .border-purple-200 { border-color: #e9d5ff; }
+
+        #sidebar-wrapper .bg-\[\#f1f5f9\] { background-color: #f1f5f9; }
+        #sidebar-wrapper .bg-\[\#e9eef5\] { background-color: #e9eef5; }
+        #sidebar-wrapper .bg-slate-950,
+        .top-navbar .bg-slate-950 { background-color: #020617; }
+        #sidebar-wrapper .bg-slate-900 { background-color: #0f172a; }
+        #sidebar-wrapper .bg-teal-500 { background-color: #14b8a6; }
+        #sidebar-wrapper .bg-teal-50\/90 { background-color: rgba(240, 253, 250, 0.9); }
+        #sidebar-wrapper .bg-emerald-500 { background-color: #10b981; }
+        #sidebar-wrapper .bg-sky-50 { background-color: #f0f9ff; }
+        #sidebar-wrapper .bg-purple-50 { background-color: #faf5ff; }
+        #sidebar-wrapper .bg-white,
+        .top-navbar .bg-white { background-color: #ffffff; }
+        #sidebar-wrapper .bg-white\/70 { background-color: rgba(255, 255, 255, 0.7); }
+        #sidebar-wrapper .hover\:bg-white:hover { background-color: #ffffff; }
+        #sidebar-wrapper .hover\:bg-slate-200\/60:hover { background-color: rgba(226, 232, 240, 0.6); }
+        #sidebar-wrapper .hover\:bg-rose-50:hover { background-color: #fff1f2; }
+
+        #sidebar-wrapper .text-base { font-size: 16px; line-height: 24px; }
+        #sidebar-wrapper .text-xs,
+        .top-navbar .text-xs { font-size: 12px; line-height: 16px; }
+        #sidebar-wrapper .text-\[13px\] { font-size: 13px; }
+        #sidebar-wrapper .text-\[10px\] { font-size: 10px; line-height: 14px; }
+        #sidebar-wrapper .font-extrabold { font-weight: 800; }
+        #sidebar-wrapper .font-black,
+        .top-navbar .font-black { font-weight: 900; }
+        #sidebar-wrapper .font-bold { font-weight: 700; }
+        #sidebar-wrapper .font-semibold { font-weight: 600; }
+        #sidebar-wrapper .font-medium { font-weight: 500; }
+        #sidebar-wrapper .uppercase { text-transform: uppercase; }
+        #sidebar-wrapper .tracking-tight,
+        .top-navbar .tracking-tight { letter-spacing: -0.025em; }
+        #sidebar-wrapper .tracking-wider { letter-spacing: 0.05em; }
+        #sidebar-wrapper .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #sidebar-wrapper .no-underline { text-decoration: none; }
+
+        #sidebar-wrapper .text-white { color: #ffffff; }
+        #sidebar-wrapper .text-slate-900 { color: #0f172a; }
+        #sidebar-wrapper .text-slate-800,
+        .top-navbar .text-slate-800 { color: #1e293b; }
+        #sidebar-wrapper .text-slate-500 { color: #64748b; }
+        #sidebar-wrapper .text-slate-400 { color: #94a3b8; }
+        #sidebar-wrapper .text-teal-700 { color: #0f766e; }
+        #sidebar-wrapper .text-sky-700 { color: #0369a1; }
+        #sidebar-wrapper .text-purple-700 { color: #7e22ce; }
+        #sidebar-wrapper .text-amber-600 { color: #d97706; }
+        #sidebar-wrapper .text-amber-800 { color: #92400e; }
+        #sidebar-wrapper .text-rose-600 { color: #e11d48; }
+        #sidebar-wrapper .text-rose-800 { color: #9f1239; }
+
+        #sidebar-wrapper .group:hover .group-hover\:text-teal-700 { color: #0f766e; }
+        #sidebar-wrapper .group:hover .group-hover\:text-slate-950 { color: #020617; }
+        #sidebar-wrapper .group:hover .group-hover\:scale-105 { transform: scale(1.05); }
+        #sidebar-wrapper .hover\:text-slate-700:hover { color: #334155; }
+        #sidebar-wrapper .hover\:text-rose-600:hover { color: #e11d48; }
+        #sidebar-wrapper .hover\:border-slate-300:hover { border-color: #cbd5e1; }
+        #sidebar-wrapper .hover\:border-rose-200:hover { border-color: #fecdd3; }
+
+        #sidebar-wrapper .shadow-xs,
+        .top-navbar .shadow-xs { box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.05); }
+        #sidebar-wrapper .shadow-2xs { box-shadow: 0 1px 1px 0 rgba(15, 23, 42, 0.04); }
+        #sidebar-wrapper .shadow-md { box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.1), 0 2px 4px -2px rgba(15, 23, 42, 0.1); }
+        #sidebar-wrapper .transition-transform { transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+        #sidebar-wrapper .transition-colors { transition: color 0.15s ease; }
+        #sidebar-wrapper .transition-all { transition: all 0.15s ease; }
+        #sidebar-wrapper .cursor-pointer { cursor: pointer; }
+        .top-navbar .text-nowrap { white-space: nowrap; }
 
 
         /* =========================================================
@@ -416,7 +540,7 @@
 
             top: 0;
 
-            z-index: 900;
+            z-index: 1050;
         }
 
 
@@ -507,28 +631,18 @@
 
 
         /* =========================================================
-           MOBILE BUTTON
-        /* =========================================================
            PROFESSIONAL COLLAPSIBLE SIDEBAR & TOGGLE BUTTON
            ========================================================= */
 
         /* Desktop Collapsed Full View State - GPU Accelerated & Smooth Continuous Flow */
-        html.sidebar-collapsed #sidebar-wrapper,
-        body.sidebar-collapsed #sidebar-wrapper {
+        html.sidebar-collapsed #sidebar-wrapper {
             transform: translate3d(-100%, 0, 0);
             box-shadow: none;
             pointer-events: none;
         }
 
-        html.sidebar-collapsed #page-content-wrapper,
-        body.sidebar-collapsed #page-content-wrapper {
+        html.sidebar-collapsed #page-content-wrapper {
             margin-left: 0 !important;
-        }
-
-        /* Suppress all internal child transitions during sidebar toggle to prevent lag & slow crawling */
-        html.sidebar-animating #page-content-wrapper *,
-        body.sidebar-animating #page-content-wrapper * {
-            transition: none !important;
         }
 
         /* Sidebar Toggle Button in Navbar */
@@ -546,7 +660,7 @@
             color: #64748b;
             cursor: pointer;
             font-size: 16px;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), color 0.2s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
             box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
             flex-shrink: 0;
         }
@@ -562,8 +676,7 @@
             transform: translateY(0);
         }
 
-        html.sidebar-collapsed .sidebar-toggle-btn,
-        body.sidebar-collapsed .sidebar-toggle-btn {
+        html.sidebar-collapsed .sidebar-toggle-btn {
             background: rgba(120, 194, 173, 0.14);
             border-color: #78c2ad;
             color: #2e6958;
@@ -582,25 +695,13 @@
             color: #94a3b8;
             cursor: pointer;
             font-size: 14px;
-            transition: all 0.18s ease;
+            transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
         }
 
         .sidebar-collapse-btn:hover {
             background: var(--hover-bg);
             border-color: #cbd5e1;
             color: #1e293b;
-        }
-
-        .top-navbar {
-            min-height: 64px;
-            padding: 0 24px;
-            display: flex;
-            align-items: center;
-            background: rgba(255, 255, 255, .96);
-            border-bottom: 1px solid var(--border);
-            position: sticky;
-            top: 0;
-            z-index: 1050;
         }
 
         /* Mobile Backdrop */
@@ -685,7 +786,6 @@
                 overflow-x: hidden;
             }
         }
-
     </style>
 
 </head>
@@ -694,974 +794,983 @@
 <body>
 
 
-<div id="wrapper">
+    <div id="wrapper">
 
 
-    <!-- =========================================================
-         STATE-OF-THE-ART SIDEBAR (TAILWIND HTML UI WITH DROPDOWNS)
+        <!-- =========================================================
+         STATE-OF-THE-ART SIDEBAR
          ========================================================= -->
-    <aside id="sidebar-wrapper" data-turbo-permanent class="w-[285px] bg-[#f1f5f9] border-r border-slate-200 flex flex-col h-screen fixed top-0 left-0 z-[1100] select-none shadow-xs">
+        <aside id="sidebar-wrapper" data-turbo-permanent data-turbo-prefetch="false"
+            class="w-[285px] bg-[#f1f5f9] border-r border-slate-200 flex flex-col h-screen fixed top-0 left-0 z-[1100] select-none shadow-xs">
 
-        <!-- 1. BRAND HEADER -->
-        <div class="h-[70px] px-4 flex items-center justify-between border-b border-slate-200/80 shrink-0 bg-[#f1f5f9]">
-            <a href="{% url 'dashboard' %}" class="flex items-center gap-3 no-underline group">
-                <div class="w-10 h-10 rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center shadow-md shadow-slate-900/15 group-hover:scale-105 transition-transform duration-200 border border-slate-800 shrink-0">
-                        <img src="https://oblu-static-media.s3.ap-south-1.amazonaws.com/vactor_panda_logo_aa.png" alt="OBLU" class="w-full h-full object-cover">
+            <!-- 1. BRAND HEADER -->
+            <div
+                class="h-[70px] px-4 flex items-center justify-between border-b border-slate-200/80 shrink-0 bg-[#f1f5f9]">
+                {% if request.user|can:"inventory.view" or user.is_superuser %}
+                <a href="{% url 'dashboard' %}" class="flex items-center gap-3 no-underline group" title="Oblu Inventory Home">
+                {% else %}
+                <a href="{% url 'po_tracking_list' %}" class="flex items-center gap-3 no-underline group" title="Oblu Inventory Procurement">
+                {% endif %}
+                    <div
+                        class="w-10 h-10 rounded-xl overflow-hidden bg-white flex items-center justify-center shadow-md shadow-slate-900/15 group-hover:scale-105 transition-transform duration-200 border border-slate-200 shrink-0"
+                        style="padding: 4px;">
+                        <img src="https://oblu-static-media.s3.ap-south-1.amazonaws.com/vector_panda_logo.png"
+                            alt="OBLU" width="32" height="32" class="w-full h-full object-cover">
 
-                </div>
-                <div class="flex flex-col min-w-0">
-                    <div class="flex items-center gap-1.5">
-                        <span class="text-base font-extrabold tracking-tight text-slate-900 group-hover:text-teal-700 transition-colors">OBLU</span>
-                        <span class="w-2 h-2 rounded-full bg-teal-500 animate-pulse"></span>
-                    </div>
-                    <span class="text-[10px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50/90 px-1.5 py-0.5 rounded border border-teal-200/60 w-fit">Inventory</span>
-                </div>
-            </a>
-
-            <button
-                type="button"
-                class="sidebar-collapse-btn w-8 h-8 rounded-lg border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 hover:border-slate-300 flex items-center justify-center transition-all cursor-pointer"
-                id="sidebarCollapseInside"
-                title="Collapse Sidebar (Ctrl + B)"
-                aria-label="Collapse Sidebar"
-            >
-                <i class="bi bi-chevron-left text-xs"></i>
-            </button>
-        </div>
-
-        <!-- 2. SCROLLABLE NAVIGATION TREE -->
-        <div class="sidebar-nav flex-1 overflow-y-auto px-3 py-2 space-y-1" style="scrollbar-width: thin;">
-
-            <!-- SECTION: MAIN -->
-            <div class="sidebar-section-label">
-                Core Operations
-            </div>
-
-            <!-- DASHBOARD -->
-            <a
-                href="{% url 'dashboard' %}"
-                class="sidebar-nav-link flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl no-underline group cursor-pointer"
-                data-nav-href="{% url 'dashboard' %}"
-                style="border: 0 !important; outline: none !important;"
-            >
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="nav-icon-box">
-                        <i class="bi bi-speedometer2"></i>
-                    </div>
-                    <span class="truncate font-semibold text-[13px] text-slate-800 group-hover:text-slate-950">Dashboard</span>
-                </div>
-                <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-            </a>
-
-            <!-- DROPDOWN 1: PRODUCTS & CATALOG -->
-            <div class="sidebar-dropdown-group" data-dropdown="products">
-                <button
-                    type="button"
-                    class="sidebar-dropdown-btn flex items-center justify-between w-full px-3 py-2.5 rounded-xl text-left group cursor-pointer"
-                    aria-expanded="false"
-                    style="border: 0 !important; outline: none !important; background: transparent;"
-                >
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="nav-icon-box">
-                            <i class="bi bi-boxes"></i>
-                        </div>
-                        <span class="truncate font-semibold text-[13px] text-slate-800 group-hover:text-slate-950">Catalog & Stock</span>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <span class="sidebar-badge">740+</span>
-                        <i class="bi bi-chevron-down dropdown-arrow"></i>
-                    </div>
-                </button>
-
-                <div class="sidebar-dropdown-menu hidden pl-7 pr-1 py-1 space-y-1 relative before:content-[''] before:absolute before:left-5 before:top-2 before:bottom-2 before:w-[2px] before:bg-slate-300">
-                    <a href="{% url 'products' %}" class="sidebar-sublink" data-nav-href="{% url 'products' %}">
-                        <i class="bi bi-collection text-xs"></i>
-                        <span>All Products</span>
-                    </a>
-                    <a href="{% url 'categories' %}" class="sidebar-sublink" data-nav-href="{% url 'categories' %}">
-                        <i class="bi bi-grid text-xs"></i>
-                        <span>Categories</span>
-                    </a>
-                    <a href="{% url 'add-item' %}" class="sidebar-sublink" data-nav-href="{% url 'add-item' %}">
-                        <i class="bi bi-plus-circle text-xs"></i>
-                        <span>Add New Item</span>
-                    </a>
-                    <a href="{% url 'low_stock_report' %}" class="sidebar-sublink" data-nav-href="{% url 'low_stock_report' %}">
-                        <i class="bi bi-exclamation-triangle text-amber-600 text-xs"></i>
-                        <span class="text-amber-800 font-semibold">Low Stock Alerts</span>
-                    </a>
-                    <a href="{% url 'dead_stock' %}" class="sidebar-sublink" data-nav-href="{% url 'dead_stock' %}">
-                        <i class="bi bi-hourglass-bottom text-rose-600 text-xs"></i>
-                        <span class="text-rose-800 font-semibold">Dead Stock</span>
-                    </a>
-                </div>
-            </div>
-
-            <!-- SECTION: PROCUREMENT -->
-            <div class="sidebar-section-label">
-                Procurement & Supply
-            </div>
-
-            <!-- DROPDOWN 2: PURCHASE ORDERS -->
-            <div class="sidebar-dropdown-group" data-dropdown="purchase_orders">
-                <button
-                    type="button"
-                    class="sidebar-dropdown-btn flex items-center justify-between w-full px-3 py-2.5 rounded-xl text-left group cursor-pointer"
-                    aria-expanded="false"
-                    style="border: 0 !important; outline: none !important; background: transparent;"
-                >
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="nav-icon-box">
-                            <i class="bi bi-cart-check"></i>
-                        </div>
-                        <span class="truncate font-semibold text-[13px] text-slate-800 group-hover:text-slate-950">Purchase Orders</span>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <span class="sidebar-badge text-sky-700 bg-sky-50 border-sky-200">PO</span>
-                        <i class="bi bi-chevron-down dropdown-arrow"></i>
-                    </div>
-                </button>
-
-                <div class="sidebar-dropdown-menu hidden pl-7 pr-1 py-1 space-y-1 relative before:content-[''] before:absolute before:left-5 before:top-2 before:bottom-2 before:w-[2px] before:bg-slate-300">
-                    <a href="{% url 'purchase_order' %}" class="sidebar-sublink" data-nav-href="{% url 'purchase_order' %}">
-                        <i class="bi bi-clipboard-data text-xs"></i>
-                        <span>PO Planner</span>
-                    </a>
-                    <a href="{% url 'tally_po_list' %}" class="sidebar-sublink" data-nav-href="{% url 'tally_po_list' %}">
-                        <i class="bi bi-journal-text text-xs"></i>
-                        <span>Tally Purchase Orders</span>
-                    </a>
-                    <a href="{% url 'po_tracking_list' %}" class="sidebar-sublink" data-nav-href="{% url 'po_tracking_list' %}">
-                        <i class="bi bi-truck text-xs"></i>
-                        <span>Tracked Shipments</span>
-                    </a>
-                    <a href="{% url 'po_stage_list' %}" class="sidebar-sublink" data-nav-href="{% url 'po_stage_list' %}">
-                        <i class="bi bi-diagram-3 text-xs"></i>
-                        <span>Pipeline Stages</span>
-                    </a>
-                </div>
-            </div>
-
-            <!-- SECTION: ANALYTICS -->
-            <div class="sidebar-section-label">
-                Intelligence & Reports
-            </div>
-
-            <!-- DROPDOWN 3: ANALYTICS & BI -->
-            <div class="sidebar-dropdown-group" data-dropdown="analytics">
-                <button
-                    type="button"
-                    class="sidebar-dropdown-btn flex items-center justify-between w-full px-3 py-2.5 rounded-xl text-left group cursor-pointer"
-                    aria-expanded="false"
-                    style="border: 0 !important; outline: none !important; background: transparent;"
-                >
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="nav-icon-box">
-                            <i class="bi bi-graph-up-arrow"></i>
-                        </div>
-                        <span class="truncate font-semibold text-[13px] text-slate-800 group-hover:text-slate-950">Analytics & BI</span>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <span class="sidebar-badge text-purple-700 bg-purple-50 border-purple-200">BI</span>
-                        <i class="bi bi-chevron-down dropdown-arrow"></i>
-                    </div>
-                </button>
-
-                <div class="sidebar-dropdown-menu hidden pl-7 pr-1 py-1 space-y-1 relative before:content-[''] before:absolute before:left-5 before:top-2 before:bottom-2 before:w-[2px] before:bg-slate-300">
-                    <a href="{% url 'product_contribution_summary' %}" class="sidebar-sublink" data-nav-href="{% url 'product_contribution_summary' %}">
-                        <i class="bi bi-pie-chart text-xs"></i>
-                        <span>Sales Contribution</span>
-                    </a>
-                    <a href="{% url 'product_analytics_category' %}" class="sidebar-sublink" data-nav-href="{% url 'product_analytics_category' %}">
-                        <i class="bi bi-bar-chart-steps text-xs"></i>
-                        <span>Category Analytics</span>
-                    </a>
-                    <a href="{% url 'sales_comparison' %}" class="sidebar-sublink" data-nav-href="{% url 'sales_comparison' %}">
-                        <i class="bi bi-arrow-left-right text-xs"></i>
-                        <span>Sales Comparison</span>
-                    </a>
-                    <a href="{% url 'inventory_report' %}" class="sidebar-sublink" data-nav-href="{% url 'inventory_report' %}">
-                        <i class="bi bi-file-earmark-bar-graph text-xs"></i>
-                        <span>Inventory Report</span>
-                    </a>
-                </div>
-            </div>
-
-        </div>
-
-        <!-- 4. SIDEBAR USER PROFILE FOOTER -->
-        <div class="sidebar-bottom p-3 border-t border-slate-200 shrink-0 bg-[#e9eef5]">
-            <div class="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-white/70 hover:bg-white transition-all border border-slate-200/80 shadow-2xs">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-8 h-8 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shadow-xs shrink-0">
-                        {{ user.username|default:"A"|slice:":2"|upper }}
                     </div>
                     <div class="flex flex-col min-w-0">
-                        <span class="text-xs font-bold text-slate-800 truncate">{{ user.username|default:"Admin" }}</span>
-                        <span class="text-[10px] font-medium text-slate-500">
-                            {% if user.is_superuser %}Superadmin{% elif "admin" in user_roles %}Admin{% elif role_display_name and role_display_name != "User" %}{{ role_display_name }}{% elif user.is_accountant %}Accountant{% else %}Manager{% endif %}
-                        </span>
+                        <div class="flex items-center gap-1.5">
+                            <span
+                                class="text-base font-extrabold tracking-tight text-slate-900 group-hover:text-teal-700 transition-colors">OBLU</span>
+                            <span class="w-2 h-2 rounded-full bg-teal-500"></span>
+                        </div>
+                        <span
+                            class="text-[10px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50/90 px-1.5 py-0.5 rounded border border-teal-200/60 w-fit">Inventory</span>
                     </div>
+                </a>
+
+                <button type="button"
+                    class="sidebar-collapse-btn w-8 h-8 rounded-lg border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 hover:border-slate-300 flex items-center justify-center transition-all cursor-pointer"
+                    id="sidebarCollapseInside" title="Collapse Sidebar (Ctrl + B)" aria-label="Collapse Sidebar">
+                    <i class="bi bi-chevron-left text-xs"></i>
+                </button>
+            </div>
+
+            <!-- 2. SCROLLABLE NAVIGATION TREE -->
+            <div class="sidebar-nav flex-1 overflow-y-auto px-3 py-2 space-y-1" style="scrollbar-width: thin;">
+
+                {% if request.user|can:"inventory.view" or user.is_superuser %}
+                <!-- SECTION: MAIN -->
+                <div class="sidebar-section-label">
+                    Core Operations
                 </div>
 
-                <form action="{% url 'logout' %}" method="POST" class="m-0">
-                    {% csrf_token %}
-                    <button
-                        type="submit"
-                        class="w-8 h-8 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center transition-all cursor-pointer"
-                        title="Sign Out"
-                        aria-label="Logout"
-                        style="border: 1px solid #e2e8f0 !important;"
-                    >
-                        <i class="bi bi-box-arrow-right text-xs"></i>
+                <!-- DASHBOARD -->
+                <a href="{% url 'dashboard' %}"
+                    class="sidebar-nav-link flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl no-underline group cursor-pointer"
+                    data-nav-href="{% url 'dashboard' %}" style="border: 0 !important; outline: none !important;">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="nav-icon-box">
+                            <i class="bi bi-speedometer2"></i>
+                        </div>
+                        <span
+                            class="truncate font-semibold text-[13px] text-slate-800 group-hover:text-slate-950">Dashboard</span>
+                    </div>
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                </a>
+
+                <!-- DROPDOWN 1: PRODUCTS & CATALOG -->
+                <div class="sidebar-dropdown-group" data-dropdown="products">
+                    <button type="button"
+                        class="sidebar-dropdown-btn flex items-center justify-between w-full px-3 py-2.5 rounded-xl text-left group cursor-pointer"
+                        aria-expanded="false"
+                        style="border: 0 !important; outline: none !important; background: transparent;">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="nav-icon-box">
+                                <i class="bi bi-boxes"></i>
+                            </div>
+                            <span
+                                class="truncate font-semibold text-[13px] text-slate-800 group-hover:text-slate-950">Catalog
+                                & Stock</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="sidebar-badge">740+</span>
+                            <i class="bi bi-chevron-down dropdown-arrow"></i>
+                        </div>
                     </button>
-                </form>
+
+                    <div
+                        class="sidebar-dropdown-menu hidden pl-7 pr-1 py-1 space-y-1 relative before:content-[''] before:absolute before:left-5 before:top-2 before:bottom-2 before:w-[2px] before:bg-slate-300">
+                        <a href="{% url 'products' %}" class="sidebar-sublink" data-nav-href="{% url 'products' %}">
+                            <i class="bi bi-collection text-xs"></i>
+                            <span>All Products</span>
+                        </a>
+                        <a href="{% url 'categories' %}" class="sidebar-sublink" data-nav-href="{% url 'categories' %}">
+                            <i class="bi bi-grid text-xs"></i>
+                            <span>Categories</span>
+                        </a>
+                        {% if request.user|can:"inventory.manage" or user.is_superuser %}
+                        <a href="{% url 'add-item' %}" class="sidebar-sublink" data-nav-href="{% url 'add-item' %}">
+                            <i class="bi bi-plus-circle text-xs"></i>
+                            <span>Add New Item</span>
+                        </a>
+                        {% endif %}
+<!--                        <a href="{% url 'low_stock_report' %}" class="sidebar-sublink"-->
+<!--                            data-nav-href="{% url 'low_stock_report' %}">-->
+<!--                            <i class="bi bi-exclamation-triangle text-amber-600 text-xs"></i>-->
+<!--                            <span class="text-amber-800 font-semibold">Low Stock Alerts</span>-->
+<!--                        </a>-->
+<!--                        <a href="{% url 'dead_stock' %}" class="sidebar-sublink" data-nav-href="{% url 'dead_stock' %}">-->
+<!--                            <i class="bi bi-hourglass-bottom text-rose-600 text-xs"></i>-->
+<!--                            <span class="text-rose-800 font-semibold">Dead Stock</span>-->
+<!--                        </a>-->
+                    </div>
+                </div>
+                {% endif %}
+
+                {% if request.user|can:"inventory.po_view" or user.is_superuser %}
+                <!-- SECTION: PROCUREMENT -->
+                <div class="sidebar-section-label">
+                    Procurement & Supply
+                </div>
+
+                <!-- DROPDOWN 2: PURCHASE ORDERS -->
+                <div class="sidebar-dropdown-group" data-dropdown="purchase_orders">
+                    <button type="button"
+                        class="sidebar-dropdown-btn flex items-center justify-between w-full px-3 py-2.5 rounded-xl text-left group cursor-pointer"
+                        aria-expanded="false"
+                        style="border: 0 !important; outline: none !important; background: transparent;">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="nav-icon-box">
+                                <i class="bi bi-cart-check"></i>
+                            </div>
+                            <span
+                                class="truncate font-semibold text-[13px] text-slate-800 group-hover:text-slate-950">Purchase
+                                Orders</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="sidebar-badge text-sky-700 bg-sky-50 border-sky-200">PO</span>
+                            <i class="bi bi-chevron-down dropdown-arrow"></i>
+                        </div>
+                    </button>
+
+                    <div
+                        class="sidebar-dropdown-menu hidden pl-7 pr-1 py-1 space-y-1 relative before:content-[''] before:absolute before:left-5 before:top-2 before:bottom-2 before:w-[2px] before:bg-slate-300">
+                        <a href="{% url 'purchase_order' %}" class="sidebar-sublink"
+                            data-nav-href="{% url 'purchase_order' %}">
+                            <i class="bi bi-clipboard-data text-xs"></i>
+                            <span>PO Planner</span>
+                        </a>
+                        <a href="{% url 'tally_po_list' %}" class="sidebar-sublink"
+                            data-nav-href="{% url 'tally_po_list' %}">
+                            <i class="bi bi-journal-text text-xs"></i>
+                            <span>Tally Purchase Orders</span>
+                        </a>
+                        <a href="{% url 'po_tracking_list' %}" class="sidebar-sublink"
+                            data-nav-href="{% url 'po_tracking_list' %}">
+                            <i class="bi bi-truck text-xs"></i>
+                            <span>Tracked Shipments</span>
+                        </a>
+                        <a href="{% url 'po_stage_list' %}" class="sidebar-sublink"
+                            data-nav-href="{% url 'po_stage_list' %}">
+                            <i class="bi bi-diagram-3 text-xs"></i>
+                            <span>Pipeline Stages</span>
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
+
+                {% if request.user|can:"inventory.analytics" or user.is_superuser %}
+                <!-- SECTION: ANALYTICS -->
+                <div class="sidebar-section-label">
+                    Intelligence & Reports
+                </div>
+
+                <!-- DROPDOWN 3: ANALYTICS & BI -->
+                <div class="sidebar-dropdown-group" data-dropdown="analytics">
+                    <button type="button"
+                        class="sidebar-dropdown-btn flex items-center justify-between w-full px-3 py-2.5 rounded-xl text-left group cursor-pointer"
+                        aria-expanded="false"
+                        style="border: 0 !important; outline: none !important; background: transparent;">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="nav-icon-box">
+                                <i class="bi bi-graph-up-arrow"></i>
+                            </div>
+                            <span
+                                class="truncate font-semibold text-[13px] text-slate-800 group-hover:text-slate-950">Analytics
+                                & BI</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="sidebar-badge text-purple-700 bg-purple-50 border-purple-200">BI</span>
+                            <i class="bi bi-chevron-down dropdown-arrow"></i>
+                        </div>
+                    </button>
+
+                    <div
+                        class="sidebar-dropdown-menu hidden pl-7 pr-1 py-1 space-y-1 relative before:content-[''] before:absolute before:left-5 before:top-2 before:bottom-2 before:w-[2px] before:bg-slate-300">
+                        <a href="{% url 'product_contribution_summary' %}" class="sidebar-sublink"
+                            data-nav-href="{% url 'product_contribution_summary' %}">
+                            <i class="bi bi-pie-chart text-xs"></i>
+                            <span>Sales Contribution</span>
+                        </a>
+                        <a href="{% url 'product_analytics_category' %}" class="sidebar-sublink"
+                            data-nav-href="{% url 'product_analytics_category' %}">
+                            <i class="bi bi-bar-chart-steps text-xs"></i>
+                            <span>Category Analytics</span>
+                        </a>
+                        <a href="{% url 'sales_comparison' %}" class="sidebar-sublink"
+                            data-nav-href="{% url 'sales_comparison' %}">
+                            <i class="bi bi-arrow-left-right text-xs"></i>
+                            <span>Sales Comparison</span>
+                        </a>
+                        <a href="{% url 'inventory_report' %}" class="sidebar-sublink"
+                            data-nav-href="{% url 'inventory_report' %}">
+                            <i class="bi bi-file-earmark-bar-graph text-xs"></i>
+                            <span>Inventory Report</span>
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
+
             </div>
-        </div>
 
-    </aside>
+            <!-- 4. SIDEBAR USER PROFILE FOOTER -->
+            <div class="sidebar-bottom p-3 border-t border-slate-200 shrink-0 bg-[#e9eef5]">
+                <div
+                    class="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-white/70 hover:bg-white transition-all border border-slate-200/80 shadow-2xs">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div
+                            class="w-8 h-8 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shadow-xs shrink-0">
+                            {{ user.username|default:"A"|slice:":2"|upper }}
+                        </div>
+                        <div class="flex flex-col min-w-0">
+                            <span class="text-xs font-bold text-slate-800 truncate">{{ user.username|default:"Admin" }}</span>
+                            <span class="text-[10px] font-medium text-slate-500">
+                                {% if user.is_superuser %}Superadmin{% elif "admin" in user_roles %}Admin{% elif role_display_name and role_display_name != "User" %}{{ role_display_name }}{% elif user.is_accountant %}Accountant{% else %}Manager{% endif %}
+                            </span>
+                        </div>
+                    </div>
+
+                    <form action="{% url 'logout' %}" method="POST" class="m-0">
+                        {% csrf_token %}
+                        <button type="submit"
+                            class="w-8 h-8 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center transition-all cursor-pointer"
+                            title="Sign Out" aria-label="Logout" style="border: 1px solid #e2e8f0 !important;">
+                            <i class="bi bi-box-arrow-right text-xs"></i>
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+        </aside>
 
 
-    <!-- =========================================================
+        <!-- =========================================================
          PAGE CONTENT
          ========================================================= -->
 
-    <main id="page-content-wrapper">
+        <main id="page-content-wrapper">
 
 
-        <!-- TOP NAVBAR -->
+            <!-- TOP NAVBAR -->
 
-        <nav class="top-navbar">
-
-
-            <div class="d-flex align-items-center flex-grow-1 min-w-0 me-2">
-
-                <button
-                    type="button"
-                    class="sidebar-toggle-btn"
-                    id="sidebarToggle"
-                    title="Toggle Navigation (Ctrl + B)"
-                    aria-label="Toggle Navigation"
-                >
-                    <i class="bi bi-layout-sidebar-inset"></i>
-                </button>
-
-                <!-- Mobile Brand Emblem (Visible on small screens) -->
-                <a href="{% url 'dashboard' %}" class="d-inline-flex d-md-none align-items-center gap-1.5 me-2.5 text-decoration-none shrink-0" title="Oblu Inventory">
-                    <div class="w-7 h-7 rounded-lg overflow-hidden bg-slate-950 flex items-center justify-center shadow-xs border border-slate-800">
-                        <img src="https://oblu-static-media.s3.ap-south-1.amazonaws.com/vactor_panda_logo_aa.png" alt="OBLU" class="w-full h-full object-cover">                    </div>
-                    <span class="text-xs font-black tracking-tight text-slate-800">OBLU</span>
-                </a>
-
-                <nav aria-label="breadcrumb" class="min-w-0 overflow-hidden text-nowrap">
-
-                    <ol class="breadcrumb mb-0 flex-nowrap text-truncate">
-
-                        <li class="breadcrumb-item shrink-0">
-
-                            <a href="/">
-                                Home
-                            </a>
-
-                        </li>
+            <nav class="top-navbar">
 
 
-                        <li class="breadcrumb-item active text-truncate">
+                <div class="d-flex align-items-center flex-grow-1 min-w-0 me-2">
 
-                            {% block breadcrumb %}
+                    <button type="button" class="sidebar-toggle-btn" id="sidebarToggle"
+                        title="Toggle Navigation (Ctrl + B)" aria-label="Toggle Navigation">
+                        <i class="bi bi-layout-sidebar-inset"></i>
+                    </button>
+
+                    <!-- Mobile Brand Emblem (Visible on small screens) -->
+                    <a href="{% url 'dashboard' %}"
+                        class="d-inline-flex d-md-none align-items-center gap-1.5 me-2.5 text-decoration-none shrink-0"
+                        title="Oblu Inventory">
+                        <div
+                            class="w-7 h-7 rounded-lg overflow-hidden bg-white flex items-center justify-center shadow-xs border border-slate-200"
+                            style="padding: 3px;">
+                            <img src="https://oblu-static-media.s3.ap-south-1.amazonaws.com/vector_panda_logo.png"
+                                alt="OBLU" width="22" height="22" class="w-full h-full object-cover">
+                        </div>
+                        <span class="text-xs font-black tracking-tight text-slate-800">OBLU</span>
+                    </a>
+
+                    <nav aria-label="breadcrumb" class="min-w-0 overflow-hidden text-nowrap">
+
+                        <ol class="breadcrumb mb-0 flex-nowrap text-truncate">
+
+                            <li class="breadcrumb-item shrink-0">
+
+                                <a href="/">
+                                    Home
+                                </a>
+
+                            </li>
+
+
+                            <li class="breadcrumb-item active text-truncate">
+
+                                {% block breadcrumb %}
                                 Inventory
-                            {% endblock %}
+                                {% endblock %}
 
-                        </li>
+                            </li>
 
-                    </ol>
+                        </ol>
 
-                </nav>
-
-            </div>
-
-
-            <!-- USER -->
-
-            <div class="top-user ms-auto shrink-0">
-
-                <span class="top-user-name">
-
-                    Welcome,
-
-                    <strong>
-                        {{ user.username }}
-                    </strong>
-
-                </span>
-
-
-                <div class="user-avatar" title="{{ user.username }}">
-
-                    {{ user.username|first|upper }}
+                    </nav>
 
                 </div>
 
+
+                <!-- USER -->
+
+                <div class="top-user ms-auto shrink-0">
+
+                    <span class="top-user-name">
+
+                        Welcome,
+
+                        <strong>
+                            {{ user.username }}
+                        </strong>
+
+                    </span>
+
+
+                    <div class="user-avatar" title="{{ user.username }}">
+
+                        {{ user.username|first|upper }}
+
+                    </div>
+
+                </div>
+
+
+            </nav>
+
+
+            <!-- MAIN CONTENT -->
+
+            <div class="inventory-content">
+
+                {% block content %}
+                {% endblock content %}
+
             </div>
 
 
-        </nav>
+        </main>
 
 
-        <!-- MAIN CONTENT -->
-
-        <div class="inventory-content">
-
-            {% block content %}
-            {% endblock content %}
-
-        </div>
+    </div>
 
 
-    </main>
-
-
-</div>
-
-
-<!-- ============================================================
+    <!-- ============================================================
      BOOTSTRAP
      ============================================================ -->
 
-<script
-    src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js">
-</script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js">
+    </script>
 
 
-<script>
+    <script>
 
-document.addEventListener(
-    "DOMContentLoaded",
-    function () {
-
-
-        /* =====================================================
-           ELEMENTS
-           ===================================================== */
-
-        const poToggle =
-            document.getElementById(
-                "poNavToggle"
-            );
+        document.addEventListener(
+            "DOMContentLoaded",
+            function () {
 
 
-        const poSubmenu =
-            document.getElementById(
-                "poSubmenu"
-            );
+                /* =====================================================
+                   ELEMENTS
+                   ===================================================== */
 
-
-        const poLinks =
-            document.querySelectorAll(
-                ".po-sub-link"
-            );
-
-
-        const mainLinks =
-            document.querySelectorAll(
-                ".sidebar-link"
-            );
-
-
-        const currentPath =
-            window.location.pathname;
-
-
-        /* =====================================================
-           PURCHASE ORDER URL DETECTION
-           ===================================================== */
-
-        const isPurchaseOrderPage =
-            currentPath.includes(
-                "/purchase-order/"
-            ) ||
-            currentPath.includes(
-                "/purchase-orders/"
-            );
-
-
-        /* =====================================================
-           OPEN/CLOSE PO DROPDOWN
-           ===================================================== */
-
-        function openPONav() {
-
-            if (!poToggle || !poSubmenu) {
-                return;
-            }
-
-            poToggle.classList.add("open");
-
-            poSubmenu.classList.add("open");
-        }
-
-
-        function closePONav() {
-
-            if (!poToggle || !poSubmenu) {
-                return;
-            }
-
-            poToggle.classList.remove("open");
-
-            poSubmenu.classList.remove("open");
-        }
-
-
-        /* =====================================================
-           AUTOMATICALLY OPEN ON PO PAGES
-           ===================================================== */
-
-        if (isPurchaseOrderPage) {
-
-            openPONav();
-
-        }
-
-
-        /* =====================================================
-           PO TOGGLE CLICK
-           ===================================================== */
-
-        if (poToggle) {
-
-            poToggle.addEventListener(
-                "click",
-                function () {
-
-                    poToggle.classList.toggle(
-                        "open"
+                const poToggle =
+                    document.getElementById(
+                        "poNavToggle"
                     );
 
-                    poSubmenu.classList.toggle(
-                        "open"
+
+                const poSubmenu =
+                    document.getElementById(
+                        "poSubmenu"
+                    );
+
+
+                const poLinks =
+                    document.querySelectorAll(
+                        ".po-sub-link"
+                    );
+
+
+                const mainLinks =
+                    document.querySelectorAll(
+                        ".sidebar-link"
+                    );
+
+
+                const currentPath =
+                    window.location.pathname;
+
+
+                /* =====================================================
+                   PURCHASE ORDER URL DETECTION
+                   ===================================================== */
+
+                const isPurchaseOrderPage =
+                    currentPath.includes(
+                        "/purchase-order/"
+                    ) ||
+                    currentPath.includes(
+                        "/purchase-orders/"
+                    );
+
+
+                /* =====================================================
+                   OPEN/CLOSE PO DROPDOWN
+                   ===================================================== */
+
+                function openPONav() {
+
+                    if (!poToggle || !poSubmenu) {
+                        return;
+                    }
+
+                    poToggle.classList.add("open");
+
+                    poSubmenu.classList.add("open");
+                }
+
+
+                function closePONav() {
+
+                    if (!poToggle || !poSubmenu) {
+                        return;
+                    }
+
+                    poToggle.classList.remove("open");
+
+                    poSubmenu.classList.remove("open");
+                }
+
+
+                /* =====================================================
+                   AUTOMATICALLY OPEN ON PO PAGES
+                   ===================================================== */
+
+                if (isPurchaseOrderPage) {
+
+                    openPONav();
+
+                }
+
+
+                /* =====================================================
+                   PO TOGGLE CLICK
+                   ===================================================== */
+
+                if (poToggle) {
+
+                    poToggle.addEventListener(
+                        "click",
+                        function () {
+
+                            poToggle.classList.toggle(
+                                "open"
+                            );
+
+                            poSubmenu.classList.toggle(
+                                "open"
+                            );
+
+                        }
                     );
 
                 }
-            );
-
-        }
 
 
-        /* =====================================================
-           DETERMINE ACTIVE PO PAGE
-           ===================================================== */
+                /* =====================================================
+                   DETERMINE ACTIVE PO PAGE
+                   ===================================================== */
 
-        if (isPurchaseOrderPage) {
-
-
-            poLinks.forEach(
-                function (link) {
-
-                    const page =
-                        link.getAttribute(
-                            "data-po-page"
-                        );
+                if (isPurchaseOrderPage) {
 
 
-                    /*
-                     * Main PO planner
-                     */
+                    poLinks.forEach(
+                        function (link) {
 
-                    if (
-                        page ===
-                        "purchase_order" &&
-                        currentPath.includes(
-                            "/purchase-order/"
-                        )
-                    ) {
-
-                        link.classList.add(
-                            "active"
-                        );
-
-                    }
+                            const page =
+                                link.getAttribute(
+                                    "data-po-page"
+                                );
 
 
-                    /*
-                     * Tally PO pages
-                     */
+                            /*
+                             * Main PO planner
+                             */
 
-                    if (
-                        page ===
-                        "tally_po_list" &&
-                        (
-                            currentPath.includes(
-                                "/purchase-orders/tally/"
-                            ) ||
-                            currentPath.includes(
-                                "/purchase-orders/tally"
-                            )
-                        )
-                    ) {
+                            if (
+                                page ===
+                                "purchase_order" &&
+                                currentPath.includes(
+                                    "/purchase-order/"
+                                )
+                            ) {
 
-                        link.classList.add(
-                            "active"
-                        );
+                                link.classList.add(
+                                    "active"
+                                );
 
-                    }
+                            }
 
 
-                    /*
-                     * Tracked PO pages
-                     */
+                            /*
+                             * Tally PO pages
+                             */
 
-                    if (
-                        page ===
-                        "po_tracking_list" &&
-                        (
-                            currentPath.includes(
-                                "/purchase-orders/tracked/"
-                            ) ||
-                            currentPath.includes(
-                                "/purchase-orders/tracked"
-                            )
-                        )
-                    ) {
+                            if (
+                                page ===
+                                "tally_po_list" &&
+                                (
+                                    currentPath.includes(
+                                        "/purchase-orders/tally/"
+                                    ) ||
+                                    currentPath.includes(
+                                        "/purchase-orders/tally"
+                                    )
+                                )
+                            ) {
 
-                        link.classList.add(
-                            "active"
-                        );
+                                link.classList.add(
+                                    "active"
+                                );
 
-                    }
+                            }
 
 
-                    /*
-                     * Stage pages
-                     */
+                            /*
+                             * Tracked PO pages
+                             */
 
-                    if (
-                        page ===
-                        "po_stage_list" &&
-                        currentPath.includes(
-                            "/purchase-orders/stages"
-                        )
-                    ) {
+                            if (
+                                page ===
+                                "po_tracking_list" &&
+                                (
+                                    currentPath.includes(
+                                        "/purchase-orders/tracked/"
+                                    ) ||
+                                    currentPath.includes(
+                                        "/purchase-orders/tracked"
+                                    )
+                                )
+                            ) {
 
-                        link.classList.add(
-                            "active"
-                        );
+                                link.classList.add(
+                                    "active"
+                                );
 
-                    }
+                            }
+
+
+                            /*
+                             * Stage pages
+                             */
+
+                            if (
+                                page ===
+                                "po_stage_list" &&
+                                currentPath.includes(
+                                    "/purchase-orders/stages"
+                                )
+                            ) {
+
+                                link.classList.add(
+                                    "active"
+                                );
+
+                            }
+
+                        }
+                    );
 
                 }
-            );
-
-        }
 
 
-        /* =====================================================
-           MAIN NAVIGATION ACTIVE STATE
-           ===================================================== */
+                /* =====================================================
+                   MAIN NAVIGATION ACTIVE STATE
+                   ===================================================== */
 
-        if (!isPurchaseOrderPage) {
+                if (!isPurchaseOrderPage) {
 
-            mainLinks.forEach(
-                function (link) {
+                    mainLinks.forEach(
+                        function (link) {
 
-                    const target =
-                        link.getAttribute(
-                            "data-main-url"
-                        );
-
-
-                    /*
-                     * Dashboard
-                     */
-
-                    if (
-                        target ===
-                        "dashboard" &&
-                        (
-                            currentPath.includes(
-                                "/inventory/dashboard/"
-                            ) ||
-                            currentPath ===
-                                "/inventory/"
-                        )
-                    ) {
-
-                        link.classList.add(
-                            "active"
-                        );
-
-                    }
+                            const target =
+                                link.getAttribute(
+                                    "data-main-url"
+                                );
 
 
-                    /*
-                     * Products
-                     */
+                            /*
+                             * Dashboard
+                             */
 
-                    if (
-                        target ===
-                        "products" &&
-                        currentPath.includes(
-                            "/inventory/product"
-                        )
-                    ) {
+                            if (
+                                target ===
+                                "dashboard" &&
+                                (
+                                    currentPath.includes(
+                                        "/inventory/dashboard/"
+                                    ) ||
+                                    currentPath ===
+                                    "/inventory/"
+                                )
+                            ) {
 
-                        link.classList.add(
-                            "active"
-                        );
+                                link.classList.add(
+                                    "active"
+                                );
 
-                    }
-
-
-                    /*
-                     * Categories
-                     */
-
-                    if (
-                        target ===
-                        "categories" &&
-                        currentPath.includes(
-                            "/inventory/categories"
-                        )
-                    ) {
-
-                        link.classList.add(
-                            "active"
-                        );
-
-                    }
+                            }
 
 
-                    /*
-                     * Reports
-                     */
+                            /*
+                             * Products
+                             */
 
-                    if (
-                        target ===
-                        "inventory_report" &&
-                        currentPath.includes(
-                            "/inventory/report"
-                        )
-                    ) {
+                            if (
+                                target ===
+                                "products" &&
+                                currentPath.includes(
+                                    "/inventory/product"
+                                )
+                            ) {
 
-                        link.classList.add(
-                            "active"
-                        );
+                                link.classList.add(
+                                    "active"
+                                );
 
-                    }
-
-
-                    /*
-                     * Sales Analytics
-                     */
-
-                    if (
-                        target ===
-                        "product_contribution_summary" &&
-                        currentPath.includes(
-                            "/inventory/analytics"
-                        )
-                    ) {
-
-                        link.classList.add(
-                            "active"
-                        );
-
-                    }
+                            }
 
 
-                    /*
-                     * Dead Stock
-                     */
+                            /*
+                             * Categories
+                             */
 
-                    if (
-                        target ===
-                        "dead_stock" &&
-                        currentPath.includes(
-                            "/inventory/dead-stock"
-                        )
-                    ) {
+                            if (
+                                target ===
+                                "categories" &&
+                                currentPath.includes(
+                                    "/inventory/categories"
+                                )
+                            ) {
 
-                        link.classList.add(
-                            "active"
-                        );
+                                link.classList.add(
+                                    "active"
+                                );
 
-                    }
+                            }
+
+
+                            /*
+                             * Reports
+                             */
+
+                            if (
+                                target ===
+                                "inventory_report" &&
+                                currentPath.includes(
+                                    "/inventory/report"
+                                )
+                            ) {
+
+                                link.classList.add(
+                                    "active"
+                                );
+
+                            }
+
+
+                            /*
+                             * Sales Analytics
+                             */
+
+                            if (
+                                target ===
+                                "product_contribution_summary" &&
+                                currentPath.includes(
+                                    "/inventory/analytics"
+                                )
+                            ) {
+
+                                link.classList.add(
+                                    "active"
+                                );
+
+                            }
+
+
+                            /*
+                             * Dead Stock
+                             */
+
+                            if (
+                                target ===
+                                "dead_stock" &&
+                                currentPath.includes(
+                                    "/inventory/dead-stock"
+                                )
+                            ) {
+
+                                link.classList.add(
+                                    "active"
+                                );
+
+                            }
+
+                        }
+                    );
 
                 }
-            );
-
-        }
 
 
-        /* =====================================================
-           PROFESSIONAL SIDEBAR CONTROLLER (DESKTOP & MOBILE)
-           ===================================================== */
+                /* =====================================================
+                   PROFESSIONAL SIDEBAR CONTROLLER (DESKTOP & MOBILE)
+                   ===================================================== */
 
-        const BREAKPOINT = 992;
+                const BREAKPOINT = 992;
 
-        function getSidebar() {
-            return document.getElementById("sidebar-wrapper");
-        }
+                function getSidebar() {
+                    return document.getElementById("sidebar-wrapper");
+                }
 
-        function getSidebarBackdrop() {
-            return document.getElementById("sidebarBackdrop");
-        }
+                function getSidebarBackdrop() {
+                    return document.getElementById("sidebarBackdrop");
+                }
 
-        function isMobile() {
-            return window.innerWidth <= BREAKPOINT;
-        }
+                function isMobile() {
+                    return window.innerWidth <= BREAKPOINT;
+                }
 
-        function isCollapsed() {
-            return document.body.classList.contains("sidebar-collapsed") ||
-                   document.documentElement.classList.contains("sidebar-collapsed");
-        }
+                function isCollapsed() {
+                    return document.documentElement.classList.contains("sidebar-collapsed");
+                }
 
-        function updateToggleIcon() {
-            const mobile = isMobile();
-            const sidebarToggle = document.getElementById("sidebarToggle");
-            const sidebarCollapseInside = document.getElementById("sidebarCollapseInside");
-            const sidebar = getSidebar();
-            if (sidebarToggle) {
-                const icon = sidebarToggle.querySelector("i");
-                if (icon) {
-                    if (mobile) {
-                        const isOpen = sidebar && sidebar.classList.contains("mobile-open");
-                        icon.className = isOpen ? "bi bi-x-lg" : "bi bi-list";
-                        sidebarToggle.setAttribute("title", isOpen ? "Close Navigation" : "Open Navigation");
-                        sidebarToggle.setAttribute("aria-expanded", isOpen ? "true" : "false");
+                function updateToggleIcon() {
+                    const mobile = isMobile();
+                    const sidebarToggle = document.getElementById("sidebarToggle");
+                    const sidebarCollapseInside = document.getElementById("sidebarCollapseInside");
+                    const sidebar = getSidebar();
+                    if (sidebarToggle) {
+                        const icon = sidebarToggle.querySelector("i");
+                        if (icon) {
+                            if (mobile) {
+                                const isOpen = sidebar && sidebar.classList.contains("mobile-open");
+                                icon.className = isOpen ? "bi bi-x-lg" : "bi bi-list";
+                                sidebarToggle.setAttribute("title", isOpen ? "Close Navigation" : "Open Navigation");
+                                sidebarToggle.setAttribute("aria-expanded", isOpen ? "true" : "false");
+                            } else {
+                                const collapsed = isCollapsed();
+                                icon.className = collapsed ? "bi bi-layout-sidebar" : "bi bi-layout-sidebar-inset";
+                                sidebarToggle.setAttribute("title", collapsed ? "Expand Sidebar (Ctrl + B)" : "Collapse Sidebar (Ctrl + B)");
+                                sidebarToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+                            }
+                        }
+                    }
+
+                    if (sidebarCollapseInside) {
+                        const insideIcon = sidebarCollapseInside.querySelector("i");
+                        if (insideIcon) {
+                            if (mobile) {
+                                insideIcon.className = "bi bi-x-lg";
+                                sidebarCollapseInside.setAttribute("title", "Close Menu");
+                                sidebarCollapseInside.setAttribute("aria-label", "Close Menu");
+                            } else {
+                                insideIcon.className = "bi bi-chevron-left";
+                                sidebarCollapseInside.setAttribute("title", "Collapse Sidebar (Ctrl + B)");
+                                sidebarCollapseInside.setAttribute("aria-label", "Collapse Sidebar");
+                            }
+                        }
+                    }
+                }
+
+                function openMobileDrawer() {
+                    const sidebar = getSidebar();
+                    const sidebarBackdrop = getSidebarBackdrop();
+                    if (!sidebar) return;
+                    sidebar.classList.add("mobile-open");
+                    if (sidebarBackdrop) sidebarBackdrop.classList.add("active");
+                    document.body.style.overflow = "hidden";
+                    updateToggleIcon();
+                }
+
+                function closeMobileDrawer() {
+                    const sidebar = getSidebar();
+                    const sidebarBackdrop = getSidebarBackdrop();
+                    if (!sidebar) return;
+                    sidebar.classList.remove("mobile-open");
+                    if (sidebarBackdrop) sidebarBackdrop.classList.remove("active");
+                    document.body.style.overflow = "";
+                    updateToggleIcon();
+                }
+
+                function toggleSidebar() {
+                    const sidebar = getSidebar();
+                    if (isMobile()) {
+                        if (sidebar && sidebar.classList.contains("mobile-open")) {
+                            closeMobileDrawer();
+                        } else {
+                            openMobileDrawer();
+                        }
                     } else {
-                        const collapsed = isCollapsed();
-                        icon.className = collapsed ? "bi bi-layout-sidebar" : "bi bi-layout-sidebar-inset";
-                        sidebarToggle.setAttribute("title", collapsed ? "Expand Sidebar (Ctrl + B)" : "Collapse Sidebar (Ctrl + B)");
-                        sidebarToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+                        const willCollapse = !isCollapsed();
+                        document.documentElement.classList.toggle("sidebar-collapsed", willCollapse);
+                        try { localStorage.setItem("oblu_sidebar_collapsed", String(willCollapse)); } catch (e) { }
+                        updateToggleIcon();
                     }
                 }
-            }
 
-            if (sidebarCollapseInside) {
-                const insideIcon = sidebarCollapseInside.querySelector("i");
-                if (insideIcon) {
-                    if (mobile) {
-                        insideIcon.className = "bi bi-x-lg";
-                        sidebarCollapseInside.setAttribute("title", "Close Menu");
-                        sidebarCollapseInside.setAttribute("aria-label", "Close Menu");
-                    } else {
-                        insideIcon.className = "bi bi-chevron-left";
-                        sidebarCollapseInside.setAttribute("title", "Collapse Sidebar (Ctrl + B)");
-                        sidebarCollapseInside.setAttribute("aria-label", "Collapse Sidebar");
-                    }
-                }
-            }
-        }
+                function updateActiveSidebarLink() {
+                    const currentPath = window.location.pathname;
 
-        function openMobileDrawer() {
-            const sidebar = getSidebar();
-            const sidebarBackdrop = getSidebarBackdrop();
-            if (!sidebar) return;
-            sidebar.classList.add("mobile-open");
-            if (sidebarBackdrop) sidebarBackdrop.classList.add("active");
-            document.body.style.overflow = "hidden";
-            updateToggleIcon();
-        }
+                    // 1. Top-level links
+                    document.querySelectorAll(".sidebar-nav-link").forEach(link => {
+                        const href = link.getAttribute("data-nav-href") || link.getAttribute("href");
+                        if (href) {
+                            if (href === currentPath || (href === "/inventory/dashboard/" && (currentPath === "/" || currentPath === "/inventory/dashboard/"))) {
+                                link.classList.add("active-nav-link");
+                            } else {
+                                link.classList.remove("active-nav-link");
+                            }
+                        }
+                    });
 
-        function closeMobileDrawer() {
-            const sidebar = getSidebar();
-            const sidebarBackdrop = getSidebarBackdrop();
-            if (!sidebar) return;
-            sidebar.classList.remove("mobile-open");
-            if (sidebarBackdrop) sidebarBackdrop.classList.remove("active");
-            document.body.style.overflow = "";
-            updateToggleIcon();
-        }
+                    // 2. Submenu links
+                    let activeFoundInGroup = null;
+                    document.querySelectorAll(".sidebar-sublink").forEach(link => {
+                        const href = link.getAttribute("data-nav-href") || link.getAttribute("href");
+                        if (href && (href === currentPath || (href !== "/" && href !== "/inventory/" && currentPath.startsWith(href)))) {
+                            link.classList.add("active-sublink");
+                            activeFoundInGroup = link.closest(".sidebar-dropdown-group");
+                        } else {
+                            link.classList.remove("active-sublink");
+                        }
+                    });
 
-        function toggleSidebar() {
-            const sidebar = getSidebar();
-            if (isMobile()) {
-                if (sidebar && sidebar.classList.contains("mobile-open")) {
-                    closeMobileDrawer();
-                } else {
-                    openMobileDrawer();
-                }
-            } else {
-                document.documentElement.classList.add("sidebar-animating");
-                document.body.classList.add("sidebar-animating");
-
-                const willCollapse = !isCollapsed();
-                document.documentElement.classList.toggle("sidebar-collapsed", willCollapse);
-                document.body.classList.toggle("sidebar-collapsed", willCollapse);
-                try { localStorage.setItem("oblu_sidebar_collapsed", String(willCollapse)); } catch (e) {}
-                updateToggleIcon();
-
-                setTimeout(function() {
-                    document.documentElement.classList.remove("sidebar-animating");
-                    document.body.classList.remove("sidebar-animating");
-                    if (window.velocityChart && typeof window.velocityChart.resize === "function") {
-                        window.velocityChart.resize();
-                    }
-                }, 170);
-            }
-        }
-
-        function updateActiveSidebarLink() {
-            const currentPath = window.location.pathname;
-
-            // 1. Top-level links
-            document.querySelectorAll(".sidebar-nav-link").forEach(link => {
-                const href = link.getAttribute("data-nav-href") || link.getAttribute("href");
-                if (href) {
-                    if (href === currentPath || (href === "/inventory/dashboard/" && (currentPath === "/" || currentPath === "/inventory/dashboard/"))) {
-                        link.classList.add("active-nav-link");
-                    } else {
-                        link.classList.remove("active-nav-link");
-                    }
-                }
-            });
-
-            // 2. Submenu links
-            let activeFoundInGroup = null;
-            document.querySelectorAll(".sidebar-sublink").forEach(link => {
-                const href = link.getAttribute("data-nav-href") || link.getAttribute("href");
-                if (href && (href === currentPath || (href !== "/" && href !== "/inventory/" && currentPath.startsWith(href)))) {
-                    link.classList.add("active-sublink");
-                    activeFoundInGroup = link.closest(".sidebar-dropdown-group");
-                } else {
-                    link.classList.remove("active-sublink");
-                }
-            });
-
-            // If a child sublink is active, expand its parent dropdown
-            if (activeFoundInGroup) {
-                const menu = activeFoundInGroup.querySelector(".sidebar-dropdown-menu");
-                const arrow = activeFoundInGroup.querySelector(".dropdown-arrow");
-                const btn = activeFoundInGroup.querySelector(".sidebar-dropdown-btn");
-                if (menu) menu.classList.remove("hidden");
-                if (arrow) arrow.classList.add("rotate-180");
-                if (btn) btn.setAttribute("aria-expanded", "true");
-            }
-        }
-
-        // Initialize Dropdown Toggles
-        function initSidebarDropdowns() {
-            document.querySelectorAll(".sidebar-dropdown-btn").forEach(btn => {
-                btn.onclick = function(e) {
-                    e.preventDefault();
-                    const group = this.closest(".sidebar-dropdown-group");
-                    if (!group) return;
-                    const menu = group.querySelector(".sidebar-dropdown-menu");
-                    const arrow = this.querySelector(".dropdown-arrow");
-                    const isExpanded = this.getAttribute("aria-expanded") === "true";
-
-                    if (isExpanded) {
-                        menu.classList.add("hidden");
-                        if (arrow) arrow.classList.remove("rotate-180");
-                        this.setAttribute("aria-expanded", "false");
-                    } else {
-                        menu.classList.remove("hidden");
+                    // If a child sublink is active, expand its parent dropdown
+                    if (activeFoundInGroup) {
+                        const menu = activeFoundInGroup.querySelector(".sidebar-dropdown-menu");
+                        const arrow = activeFoundInGroup.querySelector(".dropdown-arrow");
+                        const btn = activeFoundInGroup.querySelector(".sidebar-dropdown-btn");
+                        if (menu) menu.classList.remove("hidden");
                         if (arrow) arrow.classList.add("rotate-180");
-                        this.setAttribute("aria-expanded", "true");
+                        if (btn) btn.setAttribute("aria-expanded", "true");
                     }
-                };
-            });
-        }
-
-        // Initialize state
-        if (!isMobile() && localStorage.getItem("oblu_sidebar_collapsed") === "true") {
-            document.body.classList.add("sidebar-collapsed");
-            document.documentElement.classList.add("sidebar-collapsed");
-        }
-        updateToggleIcon();
-        initSidebarDropdowns();
-        updateActiveSidebarLink();
-
-        // Robust Delegated Click Listener (Survives Turbo page transitions & DOM replacements)
-        document.addEventListener("click", function(e) {
-            const toggleBtn = e.target.closest("#sidebarToggle, .sidebar-toggle-btn");
-            if (toggleBtn) {
-                e.preventDefault();
-                e.stopPropagation();
-                toggleSidebar();
-                return;
-            }
-
-            const collapseBtn = e.target.closest("#sidebarCollapseInside, .sidebar-collapse-btn");
-            if (collapseBtn) {
-                e.preventDefault();
-                e.stopPropagation();
-                if (isMobile()) {
-                    closeMobileDrawer();
-                } else {
-                    toggleSidebar();
                 }
-                return;
-            }
 
-            if (e.target.closest("#sidebarBackdrop")) {
-                closeMobileDrawer();
-                return;
-            }
+                // Initialize Dropdown Toggles
+                function initSidebarDropdowns() {
+                    document.querySelectorAll(".sidebar-dropdown-btn").forEach(btn => {
+                        btn.onclick = function (e) {
+                            e.preventDefault();
+                            const group = this.closest(".sidebar-dropdown-group");
+                            if (!group) return;
+                            const menu = group.querySelector(".sidebar-dropdown-menu");
+                            const arrow = this.querySelector(".dropdown-arrow");
+                            const isExpanded = this.getAttribute("aria-expanded") === "true";
 
-            const sidebarAction = e.target.closest("#sidebar-wrapper a, #sidebar-wrapper button[type='submit']");
-            if (isMobile() && sidebarAction && !sidebarAction.classList.contains("sidebar-dropdown-btn")) {
-                closeMobileDrawer();
-                return;
-            }
+                            if (isExpanded) {
+                                menu.classList.add("hidden");
+                                if (arrow) arrow.classList.remove("rotate-180");
+                                this.setAttribute("aria-expanded", "false");
+                            } else {
+                                menu.classList.remove("hidden");
+                                if (arrow) arrow.classList.add("rotate-180");
+                                this.setAttribute("aria-expanded", "true");
+                            }
+                        };
+                    });
+                }
 
-            // Close mobile drawer if clicked outside
-            if (isMobile()) {
-                const sb = getSidebar();
-                if (sb && sb.classList.contains("mobile-open")) {
-                    if (!sb.contains(e.target) && !e.target.closest("#sidebarToggle, .sidebar-toggle-btn")) {
+                // Initialize state
+                if (!isMobile() && localStorage.getItem("oblu_sidebar_collapsed") === "true") {
+                    document.documentElement.classList.add("sidebar-collapsed");
+                }
+                updateToggleIcon();
+                initSidebarDropdowns();
+                updateActiveSidebarLink();
+
+                // Robust Delegated Click Listener (Survives Turbo page transitions & DOM replacements)
+                document.addEventListener("click", function (e) {
+                    const toggleBtn = e.target.closest("#sidebarToggle, .sidebar-toggle-btn");
+                    if (toggleBtn) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleSidebar();
+                        return;
+                    }
+
+                    const collapseBtn = e.target.closest("#sidebarCollapseInside, .sidebar-collapse-btn");
+                    if (collapseBtn) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (isMobile()) {
+                            closeMobileDrawer();
+                        } else {
+                            toggleSidebar();
+                        }
+                        return;
+                    }
+
+                    if (e.target.closest("#sidebarBackdrop")) {
+                        closeMobileDrawer();
+                        return;
+                    }
+
+                    const sidebarAction = e.target.closest("#sidebar-wrapper a, #sidebar-wrapper button[type='submit']");
+                    if (isMobile() && sidebarAction && !sidebarAction.classList.contains("sidebar-dropdown-btn")) {
+                        closeMobileDrawer();
+                        return;
+                    }
+
+                    // Close mobile drawer if clicked outside
+                    if (isMobile()) {
+                        const sb = getSidebar();
+                        if (sb && sb.classList.contains("mobile-open")) {
+                            if (!sb.contains(e.target) && !e.target.closest("#sidebarToggle, .sidebar-toggle-btn")) {
+                                closeMobileDrawer();
+                            }
+                        }
+                    }
+                });
+
+                // Keyboard shortcut: Ctrl + B or Cmd + B (toggle), Escape (close mobile drawer)
+                document.addEventListener("keydown", function (e) {
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+                        e.preventDefault();
+                        toggleSidebar();
+                    } else if (e.key === "Escape" && isMobile()) {
+                        const sb = getSidebar();
+                        if (sb && sb.classList.contains("mobile-open")) {
+                            closeMobileDrawer();
+                        }
+                    }
+                });
+
+                // Close mobile drawer on resize to desktop
+                window.addEventListener("resize", function () {
+                    if (!isMobile()) {
+                        const sb = getSidebar();
+                        const bd = getSidebarBackdrop();
+                        if (sb) sb.classList.remove("mobile-open");
+                        if (bd) bd.classList.remove("active");
+                        document.body.style.overflow = "";
+                    }
+                    updateToggleIcon();
+                });
+
+                // Re-run state & dropdown wiring on Turbo page navigations
+                document.addEventListener("turbo:load", function () {
+                    updateToggleIcon();
+                    initSidebarDropdowns();
+                    updateActiveSidebarLink();
+                    if (isMobile()) {
                         closeMobileDrawer();
                     }
-                }
+                });
+
+
             }
-        });
+        );
 
-        // Keyboard shortcut: Ctrl + B or Cmd + B (toggle), Escape (close mobile drawer)
-        document.addEventListener("keydown", function(e) {
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
-                e.preventDefault();
-                toggleSidebar();
-            } else if (e.key === "Escape" && isMobile()) {
-                const sb = getSidebar();
-                if (sb && sb.classList.contains("mobile-open")) {
-                    closeMobileDrawer();
-                }
-            }
-        });
+    </script>
 
-        // Close mobile drawer on resize to desktop
-        window.addEventListener("resize", function() {
-            if (!isMobile()) {
-                const sb = getSidebar();
-                const bd = getSidebarBackdrop();
-                if (sb) sb.classList.remove("mobile-open");
-                if (bd) bd.classList.remove("active");
-                document.body.style.overflow = "";
-            }
-            updateToggleIcon();
-        });
+    {% block extra_js %}
+    {% endblock %}
 
-        // Re-run state & dropdown wiring on Turbo page navigations
-        document.addEventListener("turbo:load", function() {
-            updateToggleIcon();
-            initSidebarDropdowns();
-            updateActiveSidebarLink();
-            if (isMobile()) {
-                closeMobileDrawer();
-            }
-        });
-
-
-    }
-);
-
-</script>
-
-{% block extra_js %}
-{% endblock %}
-
-<div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
 
 </body>
 

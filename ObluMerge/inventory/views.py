@@ -1,45 +1,65 @@
-import calendar
 from calendar import month
-import datetime
-from datetime import date, timedelta
-from dateutil.relativedelta import relativedelta
-from collections import defaultdict
-import json
-import logging
-import re
-from urllib.parse import quote
-from decimal import Decimal
 
-import pandas as pd
-import numpy as np
-from sklearn.linear_model import LinearRegression
-
-from django.shortcuts import render, redirect, reverse, get_object_or_404
+from django.shortcuts import render , redirect , reverse
 from django.urls import reverse_lazy
-from django.views.generic import TemplateView, View, CreateView, UpdateView, DeleteView, ListView
-from django.contrib.auth import authenticate, login, logout
+from django.views.generic import TemplateView, View, CreateView, UpdateView, DeleteView,ListView  # Imports TemplateView, a built-in Django view for rendering templates.
+from .forms import CustomUserCreationForm , InventoryItemForm,PurchaseOrderTrackingForm
+from django.contrib.auth import authenticate , login ,logout
 from django.contrib.auth.mixins import LoginRequiredMixin
+from .models import InventoryItem, Category, MonthlyStockData, DailyStockData, ParentCategory
+import pandas as pd
+import re
+import json
+from django.core.serializers.json import DjangoJSONEncoder
+from sklearn.linear_model import LinearRegression
+import numpy as np
+from django.shortcuts import get_object_or_404
+import calendar
+from access_control.mixins import RBACViewMixin
+from access_control.services import can
+from django.core.exceptions import PermissionDenied
+from inventory.mixins import AccountantRequiredMixin
+from .utils import fetch_tally_stock
+import logging
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
-from django.utils import timezone
-from django.core.paginator import Paginator
-from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Q, Sum, Max, F, Count
+from django.db.models import Q
+from django.db.models import Sum
 from django.db.models.functions import TruncMonth
-
-from inventory.mixins import AccountantRequiredMixin
-from tally_voucher.models import Voucher, VoucherStockItem
+import datetime
+from datetime import timedelta
+from dateutil.relativedelta import relativedelta
+from django.db.models import Sum, Max
+from tally_voucher.models import VoucherStockItem
+from collections import defaultdict
 from customer_dashboard.models import Customer
-from .models import InventoryItem, Category, MonthlyStockData, DailyStockData
-from .forms import CustomUserCreationForm, InventoryItemForm, PurchaseOrderTrackingForm
+from urllib.parse import quote
+from django.utils import timezone
+from decimal import Decimal
+
 from .utils import (
-    fetch_tally_stock,
     get_current_stage,
     get_expected_arrival_date,
     get_days_in_current_stage,
     get_remaining_days,
 )
 
+from django.db.models import Q, Sum, Max, F, Count
+from django.core.paginator import Paginator
+import calendar
+import json
+from collections import defaultdict
+from datetime import date
+
+from dateutil.relativedelta import relativedelta
+
+from django.shortcuts import render
+from django.views import View
+from django.contrib.auth.mixins import LoginRequiredMixin
+
+from .models import InventoryItem
+from tally_voucher.models import VoucherStockItem
+from django.db.models import Q, ProtectedError
 logger = logging.getLogger(__name__)
 
 
@@ -64,134 +84,131 @@ def format_inr(val):
     else:
         return f"₹{v:.2f}"
 
-class Index(AccountantRequiredMixin, TemplateView):
+class Index(RBACViewMixin, TemplateView):
+    rbac_permission = "inventory.view"
     template_name = "inventory/index.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         request = self.request
 
-        # ── 1. Global Date Filter & Custom Range ──
-        req_start = request.GET.get("start_date", "").strip()
-        req_end = request.GET.get("end_date", "").strip()
-        period = request.GET.get("period", "").strip().lower()
-
+        # ── 1. Global Date Filter & Anchor Mode ──
         max_daily_date = DailyStockData.objects.aggregate(m=Max("date"))["m"]
-        max_voucher_date = Voucher.objects.aggregate(m=Max("date"))["m"]
-        latest_db_date = max_voucher_date or max_daily_date
         today = timezone.now().date()
 
-        # Anchor reference date: default to latest DB transaction date (or today if live data is recent)
+        # Anchor mode: 'snapshot' (relative to latest DB entry) vs 'today' (relative to live current day)
         anchor_param = request.GET.get("anchor", "").strip().lower()
         if anchor_param == "today":
             anchor_mode = "today"
             ref_date = today
         elif anchor_param == "snapshot":
             anchor_mode = "snapshot"
-            ref_date = latest_db_date or today
+            ref_date = max_daily_date or today
         else:
-            # If latest DB transaction date is older than 3 days, anchor presets to latest DB date
-            # so that Full Month, 3 Months, 3 Weeks, and 3 Days display real data instead of zeros
-            if latest_db_date and (today - latest_db_date).days > 3:
+            # Smart default: if DB snapshot is older than 3 days, anchor to snapshot so data is visible
+            if max_daily_date and (today - max_daily_date).days > 3:
                 anchor_mode = "snapshot"
-                ref_date = latest_db_date
+                ref_date = max_daily_date
             else:
                 anchor_mode = "today"
                 ref_date = today
 
+        # Check for custom date range in GET parameters
+        start_date_param = request.GET.get("start_date", "").strip()
+        end_date_param = request.GET.get("end_date", "").strip()
         is_custom = False
+        start_date = None
+        end_date = None
 
-        # Support user-customizable date range lookup (e.g. start_date=2026-10-01&end_date=2026-10-31)
-        if req_start and req_end:
-            try:
-                parsed_start = datetime.datetime.strptime(req_start, "%Y-%m-%d").date()
-                parsed_end = datetime.datetime.strptime(req_end, "%Y-%m-%d").date()
-                if parsed_start <= parsed_end:
-                    start_date = parsed_start
-                    end_date = parsed_end
-                    duration_days = max((end_date - start_date).days + 1, 1)
-                    period = "custom"
-                    period_label = f"{start_date.strftime('%d %b %Y')} – {end_date.strftime('%d %b %Y')}"
-                    is_custom = True
-            except (ValueError, TypeError):
-                is_custom = False
+        if start_date_param and end_date_param:
+            def parse_date(d_str):
+                for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                    try:
+                        return datetime.datetime.strptime(d_str, fmt).date()
+                    except (ValueError, TypeError):
+                        pass
+                try:
+                    return datetime.date.fromisoformat(d_str)
+                except Exception:
+                    return None
+
+            s_date = parse_date(start_date_param)
+            e_date = parse_date(end_date_param)
+
+            if s_date and e_date:
+                if s_date > e_date:
+                    s_date, e_date = e_date, s_date
+                start_date = s_date
+                end_date = e_date
+                duration_days = max((end_date - start_date).days + 1, 1)
+                period_label = f"{start_date.strftime('%d %b %Y')} – {end_date.strftime('%d %b %Y')}"
+                period = "custom"
+                is_custom = True
 
         if not is_custom:
+            period = request.GET.get("period", "1m").strip().lower()
+            if period not in ["3d", "3w", "1m", "3m"]:
+                period = "1m"
+
             if period == "3d":
-                start_date = ref_date - timedelta(days=2)
-                end_date = ref_date
+                start_date = ref_date - timedelta(days=3)
                 period_label = "Last 3 Days"
                 duration_days = 3
             elif period == "3w":
-                start_date = ref_date - timedelta(days=20)
-                end_date = ref_date
+                start_date = ref_date - timedelta(days=21)
                 period_label = "Last 3 Weeks"
                 duration_days = 21
             elif period == "3m":
                 start_date = ref_date - timedelta(days=90)
-                end_date = ref_date
                 period_label = "Last 3 Months"
                 duration_days = 90
             else:
-                # DEFAULT: Full calendar month (1st to 30th/31st depending on the month)
                 period = "1m"
-                ref_year = ref_date.year
-                ref_month = ref_date.month
-                last_day = calendar.monthrange(ref_year, ref_month)[1]
-                start_date = date(ref_year, ref_month, 1)
-                end_date = date(ref_year, ref_month, last_day)
-                period_label = ref_date.strftime("%B %Y")
-                duration_days = max((end_date - start_date).days + 1, 1)
+                start_date = ref_date - timedelta(days=30)
+                period_label = "Last 1 Month"
+                duration_days = 30
 
-        last_day_of_month = calendar.monthrange(ref_date.year, ref_date.month)[1]
+            end_date = ref_date
 
         context["period"] = period
+        context["is_custom"] = is_custom
         context["period_label"] = period_label
         context["start_date"] = start_date
         context["end_date"] = end_date
         context["start_date_iso"] = start_date.strftime("%Y-%m-%d")
         context["end_date_iso"] = end_date.strftime("%Y-%m-%d")
-        context["is_custom"] = is_custom
         context["duration_days"] = duration_days
-        context["last_day_of_month"] = last_day_of_month
         context["date_range_display"] = f"{start_date.strftime('%d %b %Y')} – {end_date.strftime('%d %b %Y')}"
+        context["last_day_of_month"] = calendar.monthrange(ref_date.year, ref_date.month)[1]
         context["anchor_mode"] = anchor_mode
         context["is_snapshot_anchor"] = (anchor_mode == "snapshot")
-        context["max_daily_date"] = latest_db_date or max_daily_date
+        context["max_daily_date"] = max_daily_date
         context["today_date"] = today
-        context["days_behind"] = (today - latest_db_date).days if latest_db_date else 0
+        context["days_behind"] = (today - max_daily_date).days if max_daily_date else 0
 
         # ── 2. Executive KPIs & Previous Period Comparison ──
-        # sales_agg = DailyStockData.objects.filter(
-        #     date__gte=start_date, date__lte=end_date, outwards_quantity__gt=0
-        # ).aggregate(
-        #     total_val=Sum("outwards_value"),
-        #     total_qty=Sum("outwards_quantity")
-        # )
-        # amount and quality
         sales_agg = VoucherStockItem.objects.filter(
-            voucher__voucher_type__iexact="TAX INVOICE",
-            voucher__date__gte=start_date,
-            voucher__date__lte=end_date,
+        voucher__voucher_type__iexact="TAX INVOICE",
+        voucher__date__gte=start_date,
+        voucher__date__lte=end_date,
         ).aggregate(
             total_val=Sum("amount"),
             total_qty=Sum("quantity")
         )
-
         total_sales = float(sales_agg["total_val"] or 0)
         units_sold = int(round(sales_agg["total_qty"] or 0))
 
         # Previous period comparison for growth %
         prev_end_date = start_date - timedelta(days=1)
-        prev_start_date = prev_end_date - timedelta(days=max(duration_days - 1, 0))
+        prev_start_date = prev_end_date - timedelta(days=duration_days)
         prev_sales_agg = VoucherStockItem.objects.filter(
-            voucher__voucher_type__iexact="TAX INVOICE",
-            voucher__date__gte=prev_start_date,
-            voucher__date__lte=prev_end_date,
-        ).aggregate(
-            total_val=Sum("amount"),
-            total_qty=Sum("quantity")
-        )
+        voucher__voucher_type__iexact="TAX INVOICE",
+        voucher__date__gte=prev_start_date,
+        voucher__date__lte=prev_end_date,
+    ).aggregate(
+        total_val=Sum("amount"),
+        total_qty=Sum("quantity")
+    )
         prev_sales = float(prev_sales_agg["total_val"] or 0)
         prev_units = int(round(prev_sales_agg["total_qty"] or 0))
 
@@ -252,6 +269,7 @@ class Index(AccountantRequiredMixin, TemplateView):
         total_products = len(active_item_ids) or InventoryItem.objects.count()
 
         # ── 3. Sales Trend Data (Chart.js) ──
+       # To this:
         trend_qs = (
             VoucherStockItem.objects.filter(
                 voucher__voucher_type__iexact="TAX INVOICE",
@@ -264,7 +282,7 @@ class Index(AccountantRequiredMixin, TemplateView):
                 daily_qty=Sum("quantity")
             )
             .order_by("voucher__date")
-        )
+)
 
         # Daily dispatched orders mapping
         daily_orders_map = dict(
@@ -310,19 +328,19 @@ class Index(AccountantRequiredMixin, TemplateView):
 
         # ── 4. Top 5 Categories ──
         cat_qs = (
-            VoucherStockItem.objects.filter(
-                voucher__voucher_type__iexact="TAX INVOICE",
-                voucher__date__gte=start_date,
-                voucher__date__lte=end_date,
-                item__isnull=False,
-            )
-            .values("item__category__name")
-            .annotate(
-                cat_val=Sum("amount"),
-                cat_qty=Sum("quantity")
-            )
-            .order_by("-cat_val")[:5]   
-        )
+    VoucherStockItem.objects.filter(
+        voucher__voucher_type__iexact="TAX INVOICE",
+        voucher__date__gte=start_date,
+        voucher__date__lte=end_date,
+        item__isnull=False,
+    )
+    .values("item__category__name")
+    .annotate(
+        cat_val=Sum("amount"),
+        cat_qty=Sum("quantity")
+    )
+    .order_by("-cat_val")[:5]
+)
 
         category_colors = [
             {"bar": "#78c2ad", "bg": "rgba(120, 194, 173, 0.15)", "text": "#317865"},
@@ -353,28 +371,28 @@ class Index(AccountantRequiredMixin, TemplateView):
 
         # ── 5. Top 5 Products & Low Stock Alerts ──
         prod_qs = (
-            VoucherStockItem.objects.filter(
-                voucher__voucher_type__iexact="TAX INVOICE",
-                voucher__date__gte=start_date,
-                voucher__date__lte=end_date,
-                item__isnull=False,
-            )
-            .values(
-                "item__id",
-                "item__name",
-                "item__category__name",
-                "item__quantity",
-                "item__min_quantity_outwards",
-                "item__min_quantity_average",
-                "item__min_quantity",
-                "item__unit",
-            )
-            .annotate(
-                prod_val=Sum("amount"),
-                prod_qty=Sum("quantity")
-            )
-            .order_by("-prod_val")[:5]
+        VoucherStockItem.objects.filter(
+            voucher__voucher_type__iexact="TAX INVOICE",
+            voucher__date__gte=start_date,
+            voucher__date__lte=end_date,
+            item__isnull=False,
         )
+        .values(
+            "item__id",
+            "item__name",
+            "item__category__name",
+            "item__quantity",
+            "item__min_quantity_outwards",
+            "item__min_quantity_average",
+            "item__min_quantity",
+            "item__unit",
+        )
+        .annotate(
+            prod_val=Sum("amount"),
+            prod_qty=Sum("quantity")
+        )
+        .order_by("-prod_val")[:5]
+    )
 
         top_products = []
         smart_alerts = []
@@ -383,11 +401,8 @@ class Index(AccountantRequiredMixin, TemplateView):
         for idx, p in enumerate(prod_qs, 1):
             val = float(p["prod_val"] or 0)
             qty_sold = int(round(p["prod_qty"] or 0))
-            current_stock = p["item__quantity"]
-            if current_stock is None:
-                current_stock = 0
+            current_stock = p["item__quantity"] or 0
 
-            # Determine threshold
             threshold = (
                 p["item__min_quantity_outwards"]
                 if p["item__min_quantity_outwards"] and p["item__min_quantity_outwards"] > 0
@@ -400,35 +415,46 @@ class Index(AccountantRequiredMixin, TemplateView):
 
             is_running_low = False
             is_critical = False
+
             if current_stock <= 0:
                 is_running_low = True
                 is_critical = True
                 low_stock_fast_movers += 1
                 stock_ratio = 0
             elif threshold and threshold > 0:
-                stock_ratio = min(int(round((current_stock / threshold) * 100)), 100)
+                stock_ratio = min(
+                    int(round((current_stock / threshold) * 100)),
+                    100,
+                )
                 if current_stock < threshold:
                     is_running_low = True
                     low_stock_fast_movers += 1
             else:
                 stock_ratio = 100
 
-            # Initials for avatar
             p_name = p["item__name"] or "Item"
             p_words = [w for w in p_name.replace(",", " ").split() if w]
-            p_initials = (p_words[0][:2] if len(p_words) == 1 else p_words[0][0] + p_words[1][0]).upper()
+            p_initials = (
+                p_words[0][:2]
+                if len(p_words) == 1
+                else p_words[0][0] + p_words[1][0]
+            ).upper()
+
+            category = p["item__category__name"] or "Uncategorized"
 
             prod_dict = {
                 "rank": idx,
                 "id": p["item__id"],
                 "name": p_name,
                 "initials": p_initials,
-                "category": p["item__category__name"] or "Uncategorized",
+                "category": category,
                 "sales_value": val,
                 "sales_value_display": format_inr(val),
                 "units_sold": f"{qty_sold:,}",
                 "current_stock": current_stock,
-                "min_threshold": threshold if (threshold and threshold > 0) else "N/A",
+                "min_threshold": (
+                    threshold if threshold and threshold > 0 else "N/A"
+                ),
                 "stock_ratio": stock_ratio,
                 "is_running_low": is_running_low,
                 "is_critical": is_critical,
@@ -436,18 +462,23 @@ class Index(AccountantRequiredMixin, TemplateView):
             }
             top_products.append(prod_dict)
 
-            # Build smart alert if running low or out of stock
             if is_running_low:
                 smart_alerts.append({
                     "product_id": p["item__id"],
                     "product_name": p_name,
-                    "category": p["item__category__name"] or "Uncategorized",
+                    "category": category,
                     "current_stock": current_stock,
-                    "min_threshold": threshold if (threshold and threshold > 0) else "N/A",
+                    "min_threshold": (
+                        threshold if threshold and threshold > 0 else "N/A"
+                    ),
                     "units_sold": f"{qty_sold:,}",
                     "sales_value_display": format_inr(val),
                     "severity": "critical" if is_critical else "warning",
-                    "severity_label": "CRITICAL STOCKOUT" if is_critical else "HIGH DEMAND DEFICIT",
+                    "severity_label": (
+                        "CRITICAL STOCKOUT"
+                        if is_critical
+                        else "HIGH DEMAND DEFICIT"
+                    ),
                     "message": (
                         "Zero stock available! Top-selling SKU is completely out of stock."
                         if is_critical
@@ -637,12 +668,14 @@ class Index(AccountantRequiredMixin, TemplateView):
 
         return context
 
-class Dashboard(AccountantRequiredMixin, View):
+class Dashboard(RBACViewMixin, View):
+    rbac_permission = "inventory.view"
     def get(self,request):
         items = InventoryItem.objects.filter
         return render(request, 'inventory/dashboard.html',{'items':items})
 
-class Dashboard2(AccountantRequiredMixin, View):
+class Dashboard2(RBACViewMixin, View):
+    rbac_permission = "inventory.view"
     def get(self, request):
         tally_stock = fetch_tally_stock()
         names = tally_stock.keys()
@@ -665,21 +698,33 @@ class Dashboard2(AccountantRequiredMixin, View):
             'tally_stock': {'test': 'HELLO FROM VIEW'},
         })
 
-class CategoryDashboard(AccountantRequiredMixin, View):
-    def get(self,request,category):
-        items = InventoryItem.objects.filter(category=category)
-        return render(request, 'inventory/dashboard.html',{'items':items})
+class CategoryDashboard(RBACViewMixin, View):
+    rbac_permission = "inventory.view"
+    def get(self, request, category):
+        return redirect("category_products", category=category)
 
-class CategoryListView(AccountantRequiredMixin,ListView):
+class CategoryListView(RBACViewMixin, ListView):
+    rbac_permission = "inventory.view"
     queryset = Category.objects.annotate(
         product_count=Count('inventoryitem')
     ).order_by('name')
     template_name = 'inventory/category_list.html'
     context_object_name = 'category_list'
 
-    def get_context_data(self, kwargs):
-        context = super().get_context_data(kwargs)
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
         context['total_items'] = InventoryItem.objects.count()
+        context['parent_categories'] = (
+            ParentCategory.objects.filter(is_active=True)
+            .prefetch_related('subcategories__inventoryitem_set')
+            .annotate(annotated_products_count=Count('subcategories__inventoryitem'))
+            .order_by('name')
+        )
+        context['standalone_categories'] = (
+            Category.objects.filter(parent__isnull=True)
+            .annotate(product_count=Count('inventoryitem'))
+            .order_by('name')
+        )
         return context
 # This view handles both displaying the signup form and processing form submissions
 class SignUpView(CreateView):
@@ -696,7 +741,8 @@ class LogoutView(View):
         logout(request)  # Logs the user out
         return render(request, self.template_name)  # Shows the logout page
 
-class AddItem(AccountantRequiredMixin, CreateView):
+class AddItem(RBACViewMixin, CreateView):
+    rbac_permission = "inventory.manage"
     model = InventoryItem
     form_class = InventoryItemForm
     template_name = 'inventory/item_form.html'
@@ -709,13 +755,15 @@ class AddItem(AccountantRequiredMixin, CreateView):
         form.instance.user=self.request.user
         return super().form_valid(form)
 
-class EditItem(AccountantRequiredMixin, UpdateView):
+class EditItem(RBACViewMixin, UpdateView):
+    rbac_permission = "inventory.manage"
     model = InventoryItem
     form_class=InventoryItemForm
     template_name = 'inventory/item_form.html'
     success_url = reverse_lazy('dashboard')
 
-class DeleteItem(AccountantRequiredMixin, DeleteView):
+class DeleteItem(RBACViewMixin, DeleteView):
+    rbac_permission = "inventory.manage"
     model= InventoryItem
     template_name = 'inventory/delete_item.html'
     success_url = reverse_lazy('dashboard')
@@ -729,7 +777,10 @@ def extract_numeric(value):
     return value if pd.notna(value) else 0
 
 
+@login_required
 def stock_chart_view(request):
+    if not can(request.user, "inventory.analytics"):
+        raise PermissionDenied("You do not have permission to view stock analytics.")
     # Load Excel and clean
     df = pd.read_excel(r"C:\Users\abhij\OneDrive\Desktop\StkGrpSum.xlsx", skiprows=7)
     df.columns = ['Month', 'Inwards_Qty', 'Inwards_Value', 'Outwards_Qty', 'Outwards_Value', 'Closing_Qty',
@@ -755,7 +806,10 @@ def stock_chart_view(request):
     })
 
 
+@login_required
 def predict_min_stock_view(request):
+    if not can(request.user, "inventory.analytics"):
+        raise PermissionDenied("You do not have permission to view stock analytics.")
     # Load and clean Excel
     df = pd.read_excel(r"C:\Users\abhij\OneDrive\Desktop\StkGrpSum.xlsx", skiprows=7)
     df.columns = ['Month', 'Inwards_Qty', 'Inwards_Value', 'Outwards_Qty', 'Outwards_Value', 'Closing_Qty', 'Closing_Value']
@@ -798,7 +852,8 @@ def predict_min_stock_view(request):
     return render(request, 'inventory/predict_stock.html', context)
 
 
-class ShowProductData(AccountantRequiredMixin, ListView):
+class ShowProductData(RBACViewMixin, ListView):
+    rbac_permission = "inventory.view"
     template_name = 'inventory/show_product_data.html'
     context_object_name = 'historical_data'
 
@@ -833,7 +888,8 @@ class ShowProductData(AccountantRequiredMixin, ListView):
         context['sort'] = self.request.GET.get('sort', 'date_desc')
         return context
 
-class ShowProductStockHistory(AccountantRequiredMixin, ListView):      # for date model
+class ShowProductStockHistory(RBACViewMixin, ListView):      # for date model
+    rbac_permission = "inventory.view"
     template_name='inventory/product_stock_history.html'
     context_object_name = 'stock_data'
 
@@ -850,7 +906,10 @@ class ShowProductStockHistory(AccountantRequiredMixin, ListView):      # for dat
 
 
 
+@login_required
 def stock_chart_view_2(request, pk):
+    if not can(request.user, "inventory.analytics"):
+        raise PermissionDenied("You do not have permission to view stock analytics.")
     Monthly_Stock_Data=MonthlyStockData.objects.filter(product_id=pk)
     Month=[]
     Inwards_Qty=[]
@@ -897,7 +956,10 @@ def stock_chart_view_2(request, pk):
         'chart_data': json.dumps(chart_data, cls=DjangoJSONEncoder)
     })
 
+@login_required
 def stock_chart_view_3(request, pk):
+    if not can(request.user, "inventory.analytics"):
+        raise PermissionDenied("You do not have permission to view stock analytics.")
     Daily_Stock_Data=DailyStockData.objects.filter(product_id=pk)
     Dates=[]
     Inwards_Qty=[]
@@ -943,7 +1005,10 @@ def stock_chart_view_3(request, pk):
     return render(request, 'inventory/chartjs_stock.html', {
         'chart_data': json.dumps(chart_data, cls=DjangoJSONEncoder)
     })
+@login_required
 def predict_min_stock_2(request, pk):
+    if not can(request.user, "inventory.analytics"):
+        raise PermissionDenied("You do not have permission to view stock analytics.")
     Monthly_Stock_Data=MonthlyStockData.objects.filter(product_id=pk)
     Month=[]
     Inwards_Qty=[]
@@ -1021,6 +1086,8 @@ def predict_min_stock_2(request, pk):
 
 @login_required
 def predict_min_stock_from_daily(request, pk):
+    if not can(request.user, "inventory.analytics"):
+        raise PermissionDenied("You do not have permission to view stock analytics.")
     product = get_object_or_404(InventoryItem, pk=pk)
 
     # Query and annotate monthly summaries
@@ -1096,7 +1163,8 @@ def predict_min_stock_from_daily(request, pk):
     return render(request, 'inventory/predict_stock_daily.html', context)
 
 
-class PredictMinStockView(AccountantRequiredMixin,TemplateView):
+class PredictMinStockView(RBACViewMixin,TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/predict_stock_daily.html"
 
     def get_context_data(self, **kwargs):
@@ -1180,7 +1248,10 @@ class PredictMinStockView(AccountantRequiredMixin,TemplateView):
 
         return context
 
+@login_required
 def search_items(request):
+    if not (can(request.user, "inventory.view") or can(request.user, "inventory.po_view")):
+        raise PermissionDenied("You do not have permission to search inventory items.")
     query = request.GET.get('item', '').strip()
     payload = []
 
@@ -1216,8 +1287,8 @@ def search_items(request):
 
     return JsonResponse({'status': 200, 'data': payload})
 
-
-class InventoryReportView(AccountantRequiredMixin,TemplateView):
+class InventoryReportView(RBACViewMixin,TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = 'inventory/inventory_report.html'
 
     def get_context_data(self, **kwargs):
@@ -1231,7 +1302,8 @@ class InventoryReportView(AccountantRequiredMixin,TemplateView):
 
 
 
-class MonthlyStockChartView(AccountantRequiredMixin,TemplateView):
+class MonthlyStockChartView(RBACViewMixin,TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/chartjs_stock_month.html"
 
     def get_context_data(self, **kwargs):
@@ -1287,7 +1359,8 @@ class MonthlyStockChartView(AccountantRequiredMixin,TemplateView):
 
 
 
-class LowStockReportView(TemplateView):
+class LowStockReportView(RBACViewMixin, TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/low_stock_report.html"
 
     def get_context_data(self, **kwargs):
@@ -1298,7 +1371,8 @@ class LowStockReportView(TemplateView):
 
 
 
-class DailyStockChartView(AccountantRequiredMixin, TemplateView):
+class DailyStockChartView(RBACViewMixin, TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/chartjs_stock_day.html"
 
     def get_context_data(self, **kwargs):
@@ -1336,7 +1410,8 @@ class DailyStockChartView(AccountantRequiredMixin, TemplateView):
         return context
 
 
-class DeadStockDashboardView(AccountantRequiredMixin, TemplateView):
+class DeadStockDashboardView(RBACViewMixin, TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/dead_stock_dashboard.html"
 
     def get(self, request):
@@ -1459,7 +1534,8 @@ class DeadStockDashboardView(AccountantRequiredMixin, TemplateView):
         return render(request, self.template_name, context)
 
 
-class SalesComparisonDashboardView(AccountantRequiredMixin, View):
+class SalesComparisonDashboardView(RBACViewMixin, View):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/sales_comparison_dashboard.html"
 
     def get(self, request):
@@ -1538,14 +1614,18 @@ class SalesComparisonDashboardView(AccountantRequiredMixin, View):
 
 
 
+@login_required
 def get_inventory_by_category(request):
+    if not (can(request.user, "inventory.view") or can(request.user, "inventory.po_view")):
+        raise PermissionDenied("You do not have permission to access category inventory.")
     category_id = request.GET.get("category_id")
     items = InventoryItem.objects.filter(category_id=category_id).values("id", "name")
     return JsonResponse({"products": list(items)})
 
 
 # it is getting all data from tally vouchers for time being we have removed all use of dailystcokdata model
-class DeadStockDashboardView(AccountantRequiredMixin, TemplateView):
+class DeadStockDashboardView(RBACViewMixin, TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/dead_stock_dashboard2.html"
 
     def get(self, request):
@@ -1740,7 +1820,8 @@ class DeadStockDashboardView(AccountantRequiredMixin, TemplateView):
 
 
 # this dead stock view is same as above but with ability to send mail
-class DeadStockDashboardView(AccountantRequiredMixin, TemplateView):
+class DeadStockDashboardView(RBACViewMixin, TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/dead_stock_dashboard_3mail.html"
 
     def get(self, request):
@@ -2001,7 +2082,8 @@ from inventory.mixins import AccountantRequiredMixin   # adjust import as needed
 # ─────────────────────────────────────────────────────────────────────────────
 # API: Top-5 customers for a product  (called by modal via fetch)
 # ─────────────────────────────────────────────────────────────────────────────
-class TopCustomersAPIView(AccountantRequiredMixin, View):
+class TopCustomersAPIView(RBACViewMixin, View):
+    rbac_permission = "inventory.po_view"
     """
     GET /inventory/purchase-order/top-customers/?item_id=<id>
 
@@ -2067,6476 +2149,10 @@ class TopCustomersAPIView(AccountantRequiredMixin, View):
 # ─────────────────────────────────────────────────────────────────────────────
 # Main Purchase Order View
 # ─────────────────────────────────────────────────────────────────────────────
-class PurchaseOrderView(AccountantRequiredMixin, View):
-    template_name = "inventory/purchase_order.html"
 
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load ALL voucher data once, slice it per item in the loop
-    # ─────────────────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _preload_voucher_data():
-        """
-        Returns three dicts keyed by item_id (int):
-          sales_rows   : list of {"date": date, "qty": float}   — TAX INVOICE
-          po_rows      : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — PURCHASE ORDER vouchers
-          gst_rows     : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — GST PURCHASE (received stock)
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-
-        sales_map = defaultdict(list)
-        po_map    = defaultdict(list)
-        gst_map   = defaultdict(list)
-
-        # ── All TAX INVOICE stock rows (from April 2025 onwards for sales calc)
-        # We also need older data for 1-year growth, so pull everything and filter in Python
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="TAX INVOICE")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            sales_map[iid].append({
-                "date": row["voucher__date"],
-                "qty":  float(row["quantity"] or 0),
-            })
-
-        # ── PURCHASE ORDER vouchers (PO we make, from Dec 2024 onward)
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="PURCHASE ORDER")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            po_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        # ── GST PURCHASE (received/booked into stock)
-        for row in (
-            VoucherStockItem.objects
-            .filter(
-                voucher__voucher_type__in=[
-                    "GST PURCHASE", "Purchase", "gst purchase", "purchase"
-                ]
-            )
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            gst_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        return sales_map, po_map, gst_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Monthly sales aggregation (from tally data)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _monthly_sales(sales_rows, from_date=None):
-        """
-        Returns sorted list of {"month": "YYYY-MM", "qty": float}
-        Optional from_date to filter.
-        """
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            if from_date and d < from_date:
-                continue
-            by_month[d.strftime("%Y-%m")] += row["qty"]
-        return [{"month": m, "qty": q} for m, q in sorted(by_month.items())]
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Average daily sales (tally data, from April 2025)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _avg_daily_from_tally(sales_rows):
-        """
-        Avg daily = total qty sold since April 2025 / number of days since April 2025.
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-        today      = datetime.date.today()
-        total_qty  = sum(
-            row["qty"] for row in sales_rows
-            if row["date"] and row["date"] >= APRIL_2025
-        )
-        days_elapsed = (today - APRIL_2025).days or 1
-        return round(total_qty / days_elapsed, 4)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Growth windows
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _growth_windows(sales_rows):
-        """
-        growth_1y : last 12 months total vs previous 12 months total (all tally data)
-        growth_3m : last  3 months total vs previous  3 months total (tally data)
-
-        Returns (growth_1y, growth_3m) as % floats or None.
-        """
-        if not sales_rows:
-            return None, None
-
-        today   = datetime.date.today()
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            if row["date"]:
-                by_month[row["date"].strftime("%Y-%m")] += row["qty"]
-
-        def _sum_window(offset_start, count):
-            total = 0.0
-            for i in range(offset_start, offset_start + count):
-                key = (today.replace(day=1) - relativedelta(months=i)).strftime("%Y-%m")
-                total += by_month.get(key, 0)
-            return total
-
-        r1y = _sum_window(0,  12);  p1y = _sum_window(12, 12)
-        r3m = _sum_window(0,   3);  p3m = _sum_window(3,   3)
-
-        growth_1y = round((r1y - p1y) / p1y * 100, 1) if p1y else None
-        growth_3m = round((r3m - p3m) / p3m * 100, 1) if p3m else None
-        return growth_1y, growth_3m
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Sales forecast (growth-adjusted)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _forecast_next_3_months(avg_daily, growth_1y, growth_3m, is_dead):
-        """
-        Blended monthly growth = average of growth_1y/12 (monthly equiv) and growth_3m/3.
-        Apply compounding to avg_daily → project M+1, M+2, M+3 monthly totals.
-        Returns (pred_m1, pred_m2, pred_m3) or (None, None, None).
-        """
-        if is_dead or avg_daily <= 0:
-            return None, None, None
-
-        # Convert annual / 3-month growth to per-month growth rates
-        rates = []
-        if growth_1y is not None:
-            rates.append(growth_1y / 12 / 100)   # monthly equiv of yearly growth
-        if growth_3m is not None:
-            rates.append(growth_3m / 3 / 100)    # monthly equiv of 3-month growth
-
-        if not rates:
-            # No growth data — flat forecast
-            base = round(avg_daily * 30)
-            return base, base, base
-
-        monthly_growth = sum(rates) / len(rates)  # blended rate
-
-        base_monthly = avg_daily * 30
-        m1 = max(0, round(base_monthly * (1 + monthly_growth)))
-        m2 = max(0, round(base_monthly * (1 + monthly_growth) ** 2))
-        m3 = max(0, round(base_monthly * (1 + monthly_growth) ** 3))
-        return m1, m2, m3
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Order calculation
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _calc_order(
-        current_stock,
-        avg_daily,
-        delivery_days,
-        incoming_qty,          # from open PO (purchase order voucher)
-        incoming_date,         # expected arrival date of that PO
-        pred_m1, pred_m2, pred_m3,
-        monthly_growth_rate,   # decimal e.g. 0.03 for 3%
-        moq,
-        is_dead,
-    ):
-        """
-        ALGORITHM
-        ─────────
-        Inputs:
-          • current_stock
-          • incoming_qty / incoming_date  (open PO, if any within delivery window)
-          • avg_daily                     (from tally, April 2025 onwards)
-          • monthly_growth_rate           (blended from 1y + 3m growth)
-          • delivery_days                 (lead time for this product)
-          • pred_m1/m2/m3                 (growth-adjusted monthly forecast)
-          • 20% buffer stock (hardcoded)
-          • moq
-
-        Steps:
-          1. Project daily consumption with growth for each future day.
-          2. Stack current_stock + incoming_qty (if arriving before new batch).
-          3. Find the day stock (with buffer) runs out → "runway".
-          4. Reorder point = runway_day − delivery_days.
-             If reorder_point <= 0 → order NOW.
-          5. Calculate qty needed to cover 3 months from the reorder-arrival date,
-             adjusted for growth, plus 20% buffer, minus incoming (if arriving after).
-          6. Round up to MOQ if needed.
-
-        Returns a dict with all intermediate values for template rendering + graphing.
-        """
-        BUFFER = 1.20   # 20% safety buffer
-
-        today = datetime.date.today()
-
-        if is_dead:
-            return {
-                "is_dead":           True,
-                "order_recommended": 0,
-                "order_final":       0,
-                "order_urgency":     "dead",
-                "moq_note":          None,
-                "order_lasts_months": None,
-                "runway_days":       None,
-                "reorder_point_days": None,
-                "graph_data":        [],
-                "calc_steps":        {"note": "Product is dead stock — no order recommended."},
-            }
-
-        # ── Step 1: daily growth-adjusted demand projection (180 days horizon)
-        horizon = 180
-        daily_demand = []
-        for day in range(horizon):
-            month_offset = day // 30
-            rate = (1 + monthly_growth_rate) ** month_offset
-            daily_demand.append(avg_daily * rate)
-
-        # ── Step 2: determine when incoming PO arrives relative to today
-        incoming_arrives_in = None   # days from today
-        if incoming_qty > 0 and incoming_date:
-            incoming_arrives_in = max(0, (incoming_date - today).days)
-
-        # ── Step 3: simulate stock level day-by-day to find runway
-        stock = float(current_stock)
-        runway_days = None
-
-        graph_data = []   # for chart: day → {stock, demand_per_day}
-        incoming_added = False
-
-        for day in range(horizon):
-            # Add incoming stock on its arrival day
-            if (
-                not incoming_added and
-                incoming_arrives_in is not None and
-                day >= incoming_arrives_in
-            ):
-                stock += incoming_qty
-                incoming_added = True
-
-            demand = daily_demand[day]
-            stock -= demand
-            buffer_threshold = demand * 30 * 3 * BUFFER  # 3-month buffered demand
-
-            graph_data.append({
-                "day":         day,
-                "stock":       round(max(0, stock), 1),
-                "buffer_line": round(buffer_threshold, 1),
-                "demand":      round(demand, 2),
-            })
-
-            # Runway = first day stock goes below 0 (without buffer first)
-            if runway_days is None and stock <= 0:
-                runway_days = day
-                break
-
-        if runway_days is None:
-            runway_days = horizon  # Stock lasts beyond horizon
-
-        # ── Step 4: reorder point (days from today)
-        reorder_point_days = runway_days - delivery_days
-
-        # ── Step 5: should we order now?
-        order_now = reorder_point_days <= 0
-
-        # Arrival date of NEW batch if ordered today
-        new_batch_arrival_day = delivery_days
-
-        # Stock on hand when new batch would arrive (simulate without new order)
-        stock_at_arrival = float(current_stock)
-        for d in range(new_batch_arrival_day):
-            if (
-                incoming_arrives_in is not None and
-                d == incoming_arrives_in and
-                incoming_qty > 0
-            ):
-                stock_at_arrival += incoming_qty
-            stock_at_arrival -= daily_demand[d] if d < len(daily_demand) else avg_daily
-        stock_at_arrival = max(0, stock_at_arrival)
-
-        # Demand for 3 months AFTER new batch arrives (with buffer)
-        demand_3m_after = 0.0
-        if pred_m1 is not None:
-            demand_3m_after = (pred_m1 + pred_m2 + pred_m3) * BUFFER
-            demand_source = f"forecast {pred_m1}+{pred_m2}+{pred_m3} × 1.20 buffer"
-        else:
-            demand_3m_after = avg_daily * 90 * BUFFER
-            demand_source = f"flat avg {round(avg_daily,2)}/day × 90 × 1.20 buffer"
-
-        demand_3m_after = round(demand_3m_after)
-
-        # Incoming that arrives AFTER new batch (still helps)
-        incoming_after_new_batch = 0
-        if (
-            incoming_qty > 0 and
-            incoming_arrives_in is not None and
-            incoming_arrives_in > new_batch_arrival_day and
-            not incoming_added
-        ):
-            incoming_after_new_batch = incoming_qty
-
-        shortfall = max(0, demand_3m_after - stock_at_arrival - incoming_after_new_batch)
-
-        # ── Step 6: urgency
-        if not order_now and shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        elif shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        else:
-            order_recommended = shortfall
-            order_urgency     = "urgent" if reorder_point_days <= 0 else "warn"
-
-        # ── MOQ check
-        moq_note    = None
-        order_final = order_recommended
-        if moq and order_recommended > 0 and order_recommended < moq:
-            moq_note    = moq
-            order_final = moq   # round up to MOQ
-
-        # ── How long will order last (months)
-        order_lasts_months = None
-        if avg_daily > 0 and order_final > 0:
-            total_after = stock_at_arrival + order_final + incoming_after_new_batch
-            order_lasts_months = round(total_after / (avg_daily * 30), 1)
-
-        # ── Runway in months (current trajectory)
-        runway_months = round(runway_days / 30, 1) if runway_days < horizon else None
-
-        calc_steps = {
-            "current_stock":          current_stock,
-            "avg_daily":              avg_daily,
-            "delivery_days":          delivery_days,
-            "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-            "incoming_qty":           incoming_qty,
-            "incoming_arrives_in":    incoming_arrives_in,
-            "incoming_date":          incoming_date,
-            "stock_at_arrival":       stock_at_arrival,
-            "demand_3m_after":        demand_3m_after,
-            "demand_source":          demand_source,
-            "shortfall":              shortfall,
-            "order_urgency":          order_urgency,
-            "moq":                    moq,
-            "moq_note":               moq_note,
-            "order_final":            order_final,
-            "order_lasts_months":     order_lasts_months,
-            "runway_days":            runway_days,
-            "runway_months":          runway_months,
-            "reorder_point_days":     reorder_point_days,
-            "order_now":              order_now,
-            "pred_m1":                pred_m1,
-            "pred_m2":                pred_m2,
-            "pred_m3":                pred_m3,
-            "buffer_pct":             20,
-            "incoming_after_new_batch": incoming_after_new_batch,
-        }
-
-        return {
-            "is_dead":            False,
-            "order_recommended":  order_recommended,
-            "order_final":        order_final,
-            "order_urgency":      order_urgency,
-            "moq_note":           moq_note,
-            "order_lasts_months": order_lasts_months,
-            "runway_days":        runway_days,
-            "runway_months":      runway_months,
-            "reorder_point_days": reorder_point_days,
-            "graph_data":         graph_data[:90],  # send 90 days to template
-            "calc_steps":         calc_steps,
-        }
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # GET
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def get(self, request):
-        today            = datetime.date.today()
-        ninety_days_ago  = today - timedelta(days=90)
-        APRIL_2025       = datetime.date(2025, 4, 1)
-
-        categories           = Category.objects.all().order_by("name")
-        selected_category_id = request.GET.get("category")
-        hide_dead            = request.GET.get("hide_dead") == "1"
-
-        if not selected_category_id:
-            return render(request, self.template_name, {
-                "categories": categories, "products": None,
-                "selected_category_id": None,
-            })
-
-        # ── Pre-load all voucher data (one DB hit per type)
-        sales_map, po_map, gst_map = PurchaseOrderView._preload_voucher_data()
-
-        items = (
-            InventoryItem.objects
-            .filter(category_id=selected_category_id)
-            .select_related("category")
-            .order_by("name")
-        )
-
-        products_data = []
-
-        for item in items:
-            iid           = item.id
-            current_stock = float(item.quantity or 0)
-
-            # ── Tally sales rows for this item
-            item_sales = sales_map.get(iid, [])
-
-            # Dead stock = no TAX INVOICE sale in last 90 days
-            is_dead = not any(
-                row["date"] and row["date"] >= ninety_days_ago
-                for row in item_sales
-            )
-
-            if hide_dead and is_dead:
-                continue
-
-            # ── Avg daily (tally, April 2025 onwards)
-            avg_daily = PurchaseOrderView._avg_daily_from_tally(item_sales)
-
-            # ── Growth
-            growth_1y, growth_3m = PurchaseOrderView._growth_windows(item_sales)
-
-            # Blended monthly growth rate (decimal)
-            rates = []
-            if growth_1y is not None:
-                rates.append(growth_1y / 12 / 100)
-            if growth_3m is not None:
-                rates.append(growth_3m / 3 / 100)
-            monthly_growth_rate = sum(rates) / len(rates) if rates else 0.0
-
-            # ── Forecast
-            pred_m1, pred_m2, pred_m3 = PurchaseOrderView._forecast_next_3_months(
-                avg_daily, growth_1y, growth_3m, is_dead
-            )
-
-            # ── PO data (purchase order vouchers we made)
-            item_po_rows = sorted(
-                po_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_po   = item_po_rows[0] if item_po_rows else None
-
-            # Incoming stock: latest PO where expected delivery is still in future
-            incoming_qty  = 0.0
-            incoming_date = None
-            if latest_po and item.expected_delivery_days:
-                expected_dt = latest_po["date"] + timedelta(days=item.expected_delivery_days)
-                if expected_dt > today:
-                    incoming_qty  = latest_po["qty"]
-                    incoming_date = expected_dt
-
-            # ── GST purchase data (received stock)
-            item_gst_rows = sorted(
-                gst_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_gst = item_gst_rows[0] if item_gst_rows else None
-
-            # ── Core order calculation
-            delivery_days = item.expected_delivery_days or 30
-            calc = PurchaseOrderView._calc_order(
-                current_stock       = current_stock,
-                avg_daily           = avg_daily,
-                delivery_days       = delivery_days,
-                incoming_qty        = incoming_qty,
-                incoming_date       = incoming_date,
-                pred_m1             = pred_m1,
-                pred_m2             = pred_m2,
-                pred_m3             = pred_m3,
-                monthly_growth_rate = monthly_growth_rate,
-                moq                 = item.minimum_order_quantity,
-                is_dead             = is_dead,
-            )
-
-            # ── Stock runway (months current stock lasts at flat avg)
-            months_of_stock = (
-                round(current_stock / (avg_daily * 30), 1)
-                if avg_daily > 0 else None
-            )
-            is_overstocked = months_of_stock is not None and months_of_stock >= 9
-
-            products_data.append({
-                "id":                     iid,
-                "name":                   item.name,
-                "unit":                   item.unit or "",
-                "category":               item.category.name if item.category else "—",
-                "current_stock":          current_stock,
-                "avg_daily":              round(avg_daily, 2),
-                "growth_1y":              growth_1y,
-                "growth_3m":              growth_3m,
-                "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-                "pred_m1":                pred_m1,
-                "pred_m2":                pred_m2,
-                "pred_m3":                pred_m3,
-                "is_dead":                is_dead,
-                # PO data
-                "po_rows":                item_po_rows,        # all POs (for modal)
-                "latest_po_qty":          latest_po["qty"]  if latest_po else None,
-                "latest_po_date":         latest_po["date"] if latest_po else None,
-                "latest_po_number":       latest_po["voucher_number"] if latest_po else None,
-                # GST purchase data
-                "gst_rows":               item_gst_rows,       # all GST purchases (for modal)
-                "latest_gst_qty":         latest_gst["qty"]  if latest_gst else None,
-                "latest_gst_date":        latest_gst["date"] if latest_gst else None,
-                # Transit
-                "incoming_qty":           incoming_qty,
-                "incoming_date":          incoming_date,
-                "expected_delivery_days": item.expected_delivery_days,
-                # Order calc
-                "order_recommended":      calc["order_recommended"],
-                "order_final":            calc["order_final"],
-                "order_urgency":          calc["order_urgency"],
-                "moq_note":               calc["moq_note"],
-                "moq":                    item.minimum_order_quantity,
-                "order_lasts_months":     calc["order_lasts_months"],
-                "runway_days":            calc.get("runway_days"),
-                "runway_months":          calc.get("runway_months"),
-                "reorder_point_days":     calc.get("reorder_point_days"),
-                "graph_data":             calc.get("graph_data", []),
-                "calc_steps":             calc["calc_steps"],
-                # Overstock
-                "months_of_stock":        months_of_stock,
-                "is_overstocked":         is_overstocked,
-                "graph_data_json": json.dumps(calc.get("graph_data", [])),
-                "graph_meta_json": json.dumps({
-                    "reorder_point": calc["calc_steps"].get("reorder_point_days"),
-                    "delivery_days": calc["calc_steps"].get("delivery_days"),
-                    "incoming_arrives_in": calc["calc_steps"].get("incoming_arrives_in"),
-                    "has_incoming": int(incoming_qty or 0),
-                }),
-            })
-
-        return render(request, self.template_name, {
-            "categories":           categories,
-            "selected_category_id": int(selected_category_id),
-            "products":             products_data,
-            "today":                today,
-            "hide_dead":            hide_dead,
-        })
-
-# with blended average weight growth and passing
-class PurchaseOrderView(AccountantRequiredMixin, View):
-    template_name = "inventory/purchase_order.html"
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load ALL voucher data once, slice it per item in the loop
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_voucher_data():
-        """
-        Returns three dicts keyed by item_id (int):
-          sales_rows   : list of {"date": date, "qty": float}   — TAX INVOICE
-          po_rows      : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — PURCHASE ORDER vouchers
-          gst_rows     : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — GST PURCHASE (received stock)
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-
-        sales_map = defaultdict(list)
-        po_map    = defaultdict(list)
-        gst_map   = defaultdict(list)
-
-        # ── All TAX INVOICE stock rows (from April 2025 onwards for sales calc)
-        # We also need older data for 1-year growth, so pull everything and filter in Python
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="TAX INVOICE")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            sales_map[iid].append({
-                "date": row["voucher__date"],
-                "qty":  float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        # ── PURCHASE ORDER vouchers (PO we make, from Dec 2024 onward)
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="PURCHASE ORDER")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            po_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        # ── GST PURCHASE (received/booked into stock)
-        for row in (
-            VoucherStockItem.objects
-            .filter(
-                voucher__voucher_type__in=[
-                    "GST PURCHASE", "Purchase", "gst purchase", "purchase"
-                ]
-            )
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            gst_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        return sales_map, po_map, gst_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Monthly sales aggregation (from tally data)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _monthly_sales(sales_rows, from_date=None):
-        """
-        Returns sorted list of {"month": "YYYY-MM", "qty": float}
-        Optional from_date to filter.
-        """
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            if from_date and d < from_date:
-                continue
-            by_month[d.strftime("%Y-%m")] += row["qty"]
-        return [{"month": m, "qty": q} for m, q in sorted(by_month.items())]
-
-    @staticmethod
-    def _daily_sales(sales_rows):
-        """
-        Returns dict keyed by "YYYY-MM" → list of {"date": "YYYY-MM-DD", "qty": float, "party": str}
-        sorted by date, for the drill-down modal.
-        """
-        by_month = defaultdict(list)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            month_key = d.strftime("%Y-%m")
-            by_month[month_key].append({
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party") or "Unknown",
-            })
-        # sort each month's rows by date
-        for key in by_month:
-            by_month[key].sort(key=lambda x: x["date"])
-        return dict(by_month)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Average daily sales (tally data, from April 2025)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _avg_daily_from_tally(sales_rows):
-        """
-        Avg daily = total qty sold since April 2025 / number of days since April 2025.
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-        today      = datetime.date.today()
-        total_qty  = sum(
-            row["qty"] for row in sales_rows
-            if row["date"] and row["date"] >= APRIL_2025
-        )
-        days_elapsed = (today - APRIL_2025).days or 1
-        return round(total_qty / days_elapsed, 4)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Growth windows
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _growth_windows(sales_rows):
-        """
-        growth_1y : last 12 months total vs previous 12 months total (all tally data)
-        growth_3m : last  3 months total vs previous  3 months total (tally data)
-
-        Returns (growth_1y, growth_3m) as % floats or None.
-        """
-        if not sales_rows:
-            return None, None
-
-        today   = datetime.date.today()
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            if row["date"]:
-                by_month[row["date"].strftime("%Y-%m")] += row["qty"]
-
-        def _sum_window(offset_start, count):
-            total = 0.0
-            for i in range(offset_start, offset_start + count):
-                key = (today.replace(day=1) - relativedelta(months=i)).strftime("%Y-%m")
-                total += by_month.get(key, 0)
-            return total
-
-        r1y = _sum_window(0,  12);  p1y = _sum_window(12, 12)
-        r3m = _sum_window(0,   3);  p3m = _sum_window(3,   3)
-
-        growth_1y = round((r1y - p1y) / p1y * 100, 1) if p1y else None
-        growth_3m = round((r3m - p3m) / p3m * 100, 1) if p3m else None
-        return growth_1y, growth_3m
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Sales forecast (growth-adjusted)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _forecast_next_3_months(avg_daily, growth_1y, growth_3m, is_dead):
-        """
-        Blended monthly growth = average of growth_1y/12 (monthly equiv) and growth_3m/3.
-        Apply compounding to avg_daily → project M+1, M+2, M+3 monthly totals.
-        Returns (pred_m1, pred_m2, pred_m3) or (None, None, None).
-        """
-        if is_dead or avg_daily <= 0:
-            return None, None, None
-
-        # Convert annual / 3-month growth to per-month growth rates
-        rates = []
-
-        rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-        rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-        if rate_1y is not None and rate_3m is not None:
-            monthly_growth = 0.20 * rate_1y + 0.80 * rate_3m
-        elif rate_3m is not None:
-            monthly_growth = rate_3m  # only 3m available
-        elif rate_1y is not None:
-            monthly_growth = rate_1y  # only 1y available
-        else:
-            monthly_growth = 0.0
-        # adding max 40% growth to
-        monthly_growth = min(monthly_growth, 0.40)
-        # ---------
-        base_monthly = avg_daily * 30
-        m1 = max(0, round(base_monthly * (1 + monthly_growth)))
-        m2 = max(0, round(base_monthly * (1 + monthly_growth) ** 2))
-        m3 = max(0, round(base_monthly * (1 + monthly_growth) ** 3))
-        return m1, m2, m3
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Order calculation
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _calc_order(
-        current_stock,
-        avg_daily,
-        delivery_days,
-        incoming_qty,          # from open PO (purchase order voucher)
-        incoming_date,         # expected arrival date of that PO
-        pred_m1, pred_m2, pred_m3,
-        monthly_growth_rate,   # decimal e.g. 0.03 for 3%
-        moq,
-        is_dead,
-    ):
-        """
-        ALGORITHM
-        ─────────
-        Inputs:
-          • current_stock
-          • incoming_qty / incoming_date  (open PO, if any within delivery window)
-          • avg_daily                     (from tally, April 2025 onwards)
-          • monthly_growth_rate           (blended from 1y + 3m growth)
-          • delivery_days                 (lead time for this product)
-          • pred_m1/m2/m3                 (growth-adjusted monthly forecast)
-          • 20% buffer stock (hardcoded)
-          • moq
-
-        Steps:
-          1. Project daily consumption with growth for each future day.
-          2. Stack current_stock + incoming_qty (if arriving before new batch).
-          3. Find the day stock (with buffer) runs out → "runway".
-          4. Reorder point = runway_day − delivery_days.
-             If reorder_point <= 0 → order NOW.
-          5. Calculate qty needed to cover 3 months from the reorder-arrival date,
-             adjusted for growth, plus 20% buffer, minus incoming (if arriving after).
-          6. Round up to MOQ if needed.
-
-        Returns a dict with all intermediate values for template rendering + graphing.
-        """
-        BUFFER = 1.20   # 20% safety buffer
-
-        today = datetime.date.today()
-
-        if is_dead:
-            return {
-                "is_dead":           True,
-                "order_recommended": 0,
-                "order_final":       0,
-                "order_urgency":     "dead",
-                "moq_note":          None,
-                "order_lasts_months": None,
-                "runway_days":       None,
-                "reorder_point_days": None,
-                "graph_data":        [],
-                "calc_steps":        {"note": "Product is dead stock — no order recommended."},
-            }
-
-        # ── Step 1: daily growth-adjusted demand projection (180 days horizon)
-        horizon = 180
-        daily_demand = []
-        for day in range(horizon):
-            month_offset = day // 30
-            rate = (1 + monthly_growth_rate) ** month_offset
-            daily_demand.append(avg_daily * rate)
-
-        # ── Step 2: determine when incoming PO arrives relative to today
-        incoming_arrives_in = None   # days from today
-        if incoming_qty > 0 and incoming_date:
-            incoming_arrives_in = max(0, (incoming_date - today).days)
-
-        # ── Step 3: simulate stock level day-by-day to find runway
-        stock = float(current_stock)
-        runway_days = None
-
-        graph_data = []   # for chart: day → {stock, demand_per_day}
-        incoming_added = False
-
-        for day in range(horizon):
-            # Add incoming stock on its arrival day
-            if (
-                not incoming_added and
-                incoming_arrives_in is not None and
-                day >= incoming_arrives_in
-            ):
-                stock += incoming_qty
-                incoming_added = True
-
-            demand = daily_demand[day]
-            stock -= demand
-            buffer_threshold = demand * 30 * 3 * BUFFER  # 3-month buffered demand
-
-            graph_data.append({
-                "day":         day,
-                "stock":       round(max(0, stock), 1),
-                "buffer_line": round(buffer_threshold, 1),
-                "demand":      round(demand, 2),
-            })
-
-            # Runway = first day stock goes below 0 (without buffer first)
-            if runway_days is None and stock <= 0:
-                runway_days = day
-                break
-
-        if runway_days is None:
-            runway_days = horizon  # Stock lasts beyond horizon
-
-        # ── Step 4: reorder point (days from today)
-        reorder_point_days = runway_days - delivery_days
-
-        # ── Step 5: should we order now?
-        order_now = reorder_point_days <= 0
-
-        # Arrival date of NEW batch if ordered today
-        new_batch_arrival_day = delivery_days
-
-        # Stock on hand when new batch would arrive (simulate without new order)
-        stock_at_arrival = float(current_stock)
-        for d in range(new_batch_arrival_day):
-            if (
-                incoming_arrives_in is not None and
-                d == incoming_arrives_in and
-                incoming_qty > 0
-            ):
-                stock_at_arrival += incoming_qty
-            stock_at_arrival -= daily_demand[d] if d < len(daily_demand) else avg_daily
-        stock_at_arrival = max(0, stock_at_arrival)
-
-        # Demand for 3 months AFTER new batch arrives (with buffer)
-        demand_3m_after = 0.0
-        if pred_m1 is not None:
-            demand_3m_after = (pred_m1 + pred_m2 + pred_m3) * BUFFER
-            demand_source = f"forecast {pred_m1}+{pred_m2}+{pred_m3} × 1.20 buffer"
-        else:
-            demand_3m_after = avg_daily * 90 * BUFFER
-            demand_source = f"flat avg {round(avg_daily,2)}/day × 90 × 1.20 buffer"
-
-        demand_3m_after = round(demand_3m_after)
-
-        # Incoming that arrives AFTER new batch (still helps)
-        incoming_after_new_batch = 0
-        if (
-            incoming_qty > 0 and
-            incoming_arrives_in is not None and
-            incoming_arrives_in > new_batch_arrival_day and
-            not incoming_added
-        ):
-            incoming_after_new_batch = incoming_qty
-
-        shortfall = max(0, demand_3m_after - stock_at_arrival - incoming_after_new_batch)
-
-        # ── Step 6: urgency
-        if not order_now and shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        elif shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        else:
-            order_recommended = shortfall
-            order_urgency     = "urgent" if reorder_point_days <= 0 else "warn"
-
-        # ── MOQ check
-        moq_note    = None
-        order_final = order_recommended
-        if moq and order_recommended > 0 and order_recommended < moq:
-            moq_note    = moq
-            order_final = moq   # round up to MOQ
-
-        # ── How long will order last (months)
-        order_lasts_months = None
-        if avg_daily > 0 and order_final > 0:
-            total_after = stock_at_arrival + order_final + incoming_after_new_batch
-            order_lasts_months = round(total_after / (avg_daily * 30), 1)
-
-
-        # ── Runway in months (current trajectory)
-        runway_months = round(runway_days / 30, 1) if runway_days < horizon else None
-
-        calc_steps = {
-            "current_stock":          current_stock,
-            "avg_daily":              avg_daily,
-            "delivery_days":          delivery_days,
-            "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-            "incoming_qty":           incoming_qty,
-            "incoming_arrives_in":    incoming_arrives_in,
-            "incoming_date":          incoming_date,
-            "stock_at_arrival":       stock_at_arrival,
-            "demand_3m_after":        demand_3m_after,
-            "demand_source":          demand_source,
-            "shortfall":              shortfall,
-            "order_urgency":          order_urgency,
-            "moq":                    moq,
-            "moq_note":               moq_note,
-            "order_final":            order_final,
-            "order_lasts_months":     order_lasts_months,
-            "runway_days":            runway_days,
-            "runway_months":          runway_months,
-            "reorder_point_days":     reorder_point_days,
-            "order_now":              order_now,
-            "pred_m1":                pred_m1,
-            "pred_m2":                pred_m2,
-            "pred_m3":                pred_m3,
-            "buffer_pct":             20,
-            "incoming_after_new_batch": incoming_after_new_batch,
-        }
-
-        return {
-            "is_dead":            False,
-            "order_recommended":  order_recommended,
-            "order_final":        order_final,
-            "order_urgency":      order_urgency,
-            "moq_note":           moq_note,
-            "order_lasts_months": order_lasts_months,
-            "runway_days":        runway_days,
-            "runway_months":      runway_months,
-            "reorder_point_days": reorder_point_days,
-            "graph_data":         graph_data[:90],  # send 90 days to template
-            "calc_steps":         calc_steps,
-        }
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # GET
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def get(self, request):
-        today            = datetime.date.today()
-        ninety_days_ago  = today - timedelta(days=90)
-        APRIL_2025       = datetime.date(2025, 4, 1)
-
-        categories           = Category.objects.all().order_by("name")
-        selected_category_id = request.GET.get("category")
-        hide_dead            = request.GET.get("hide_dead") == "1"
-
-        if not selected_category_id:
-            return render(request, self.template_name, {
-                "categories": categories, "products": None,
-                "selected_category_id": None,
-            })
-
-        # ── Pre-load all voucher data (one DB hit per type)
-        sales_map, po_map, gst_map = PurchaseOrderView._preload_voucher_data()
-
-        items = (
-            InventoryItem.objects
-            .filter(category_id=selected_category_id)
-            .select_related("category")
-            .order_by("name")
-        )
-
-        products_data = []
-
-        for item in items:
-            iid           = item.id
-            current_stock = float(item.quantity or 0)
-
-            # ── Tally sales rows for this item
-            item_sales = sales_map.get(iid, [])
-
-            # abhijay change to make modal that shows monthly rpoduct sales
-            monthly_sales_breakdown = PurchaseOrderView._monthly_sales(item_sales)
-            daily_sales_breakdown = PurchaseOrderView._daily_sales(item_sales)
-
-            # Dead stock = no TAX INVOICE sale in last 90 days
-            is_dead = not any(
-                row["date"] and row["date"] >= ninety_days_ago
-                for row in item_sales
-            )
-
-            if hide_dead and is_dead:
-                continue
-
-            # ── Avg daily (tally, April 2025 onwards)
-            avg_daily = PurchaseOrderView._avg_daily_from_tally(item_sales)
-
-            # ── Growth
-            growth_1y, growth_3m = PurchaseOrderView._growth_windows(item_sales)
-
-            # Blended monthly growth rate (decimal)
-            rates = []
-            # NEW — weighted: 20% YoY, 80% last-3m
-            rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-            rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-            if rate_1y is not None and rate_3m is not None:
-                monthly_growth_rate = 0.20 * rate_1y + 0.80 * rate_3m
-            elif rate_3m is not None:
-                monthly_growth_rate = rate_3m  # only 3m available
-            elif rate_1y is not None:
-                monthly_growth_rate = rate_1y  # only 1y available
-            else:
-                monthly_growth_rate = 0.0
-            # adding 40% cap on growth
-            monthly_growth_rate = min(monthly_growth_rate, 0.4)
-            # -------
-            # ── Forecast
-            pred_m1, pred_m2, pred_m3 = PurchaseOrderView._forecast_next_3_months(
-                avg_daily, growth_1y, growth_3m, is_dead
-            )
-
-            # ── PO data (purchase order vouchers we made)
-            item_po_rows = sorted(
-                po_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_po   = item_po_rows[0] if item_po_rows else None
-
-            # Incoming stock: latest PO where expected delivery is still in future
-            incoming_qty  = 0.0
-            incoming_date = None
-            if latest_po and item.expected_delivery_days:
-                expected_dt = latest_po["date"] + timedelta(days=item.expected_delivery_days)
-                if expected_dt > today:
-                    incoming_qty  = latest_po["qty"]
-                    incoming_date = expected_dt
-
-            # ── GST purchase data (received stock)
-            item_gst_rows = sorted(
-                gst_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_gst = item_gst_rows[0] if item_gst_rows else None
-
-            # ── Core order calculation
-            delivery_days = item.expected_delivery_days or 30
-            calc = PurchaseOrderView._calc_order(
-                current_stock       = current_stock,
-                avg_daily           = avg_daily,
-                delivery_days       = delivery_days,
-                incoming_qty        = incoming_qty,
-                incoming_date       = incoming_date,
-                pred_m1             = pred_m1,
-                pred_m2             = pred_m2,
-                pred_m3             = pred_m3,
-                monthly_growth_rate = monthly_growth_rate,
-                moq                 = item.minimum_order_quantity,
-                is_dead             = is_dead,
-            )
-
-            # ── Stock runway (months current stock lasts at flat avg)
-            months_of_stock = (
-                round(current_stock / (avg_daily * 30), 1)
-                if avg_daily > 0 else None
-            )
-            is_overstocked = months_of_stock is not None and months_of_stock >= 9
-
-            products_data.append({
-                "id":                     iid,
-                "name":                   item.name,
-                "unit":                   item.unit or "",
-                "category":               item.category.name if item.category else "—",
-                "current_stock":          current_stock,
-                "avg_daily":              round(avg_daily, 2),
-                "growth_1y":              growth_1y,
-                "growth_3m":              growth_3m,
-                "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-                "pred_m1":                pred_m1,
-                "pred_m2":                pred_m2,
-                "pred_m3":                pred_m3,
-                "is_dead":                is_dead,
-                #product monthly sales modal
-                "monthly_sales_json": json.dumps(monthly_sales_breakdown),
-                "daily_sales_json": json.dumps(daily_sales_breakdown),
-                # PO data
-                "po_rows":                item_po_rows,        # all POs (for modal)
-                "latest_po_qty":          latest_po["qty"]  if latest_po else None,
-                "latest_po_date":         latest_po["date"] if latest_po else None,
-                "latest_po_number":       latest_po["voucher_number"] if latest_po else None,
-                # GST purchase data
-                "gst_rows":               item_gst_rows,       # all GST purchases (for modal)
-                "latest_gst_qty":         latest_gst["qty"]  if latest_gst else None,
-                "latest_gst_date":        latest_gst["date"] if latest_gst else None,
-                # Transit
-                "incoming_qty":           incoming_qty,
-                "incoming_date":          incoming_date,
-                "expected_delivery_days": item.expected_delivery_days,
-                # Order calc
-                "order_recommended":      calc["order_recommended"],
-                "order_final":            calc["order_final"],
-                "order_urgency":          calc["order_urgency"],
-                "moq_note":               calc["moq_note"],
-                "moq":                    item.minimum_order_quantity,
-                "order_lasts_months":     calc["order_lasts_months"],
-                "runway_days":            calc.get("runway_days"),
-                "runway_months":          calc.get("runway_months"),
-                "reorder_point_days":     calc.get("reorder_point_days"),
-                "graph_data":             calc.get("graph_data", []),
-                "calc_steps":             calc["calc_steps"],
-                # Overstock
-                "months_of_stock":        months_of_stock,
-                "is_overstocked":         is_overstocked,
-                "graph_data_json": json.dumps(calc.get("graph_data", [])),
-                "graph_meta_json": json.dumps({
-                    "reorder_point": calc["calc_steps"].get("reorder_point_days"),
-                    "delivery_days": calc["calc_steps"].get("delivery_days"),
-                    "incoming_arrives_in": calc["calc_steps"].get("incoming_arrives_in"),
-                    "has_incoming": int(incoming_qty or 0),
-                }),
-            })
-
-        return render(request, self.template_name, {
-            "categories":           categories,
-            "selected_category_id": int(selected_category_id),
-            "products":             products_data,
-            "today":                today,
-            "hide_dead":            hide_dead,
-        })
-
-#kashissh version
-class PurchaseOrderViewPrev(AccountantRequiredMixin, View):
-    template_name = "inventory/purchase_order.html"
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load ALL voucher data once, slice it per item in the loop
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_voucher_data():
-        """
-        Returns three dicts keyed by item_id (int):
-          sales_rows   : list of {"date": date, "qty": float}   — TAX INVOICE
-          po_rows      : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — PURCHASE ORDER vouchers
-          gst_rows     : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — GST PURCHASE (received stock)
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-
-        sales_map = defaultdict(list)
-        po_map    = defaultdict(list)
-        gst_map   = defaultdict(list)
-
-        # ── All TAX INVOICE stock rows (from April 2025 onwards for sales calc)
-        # We also need older data for 1-year growth, so pull everything and filter in Python
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="TAX INVOICE")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            sales_map[iid].append({
-                "date": row["voucher__date"],
-                "qty":  float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        # ── PURCHASE ORDER vouchers (PO we make, from Dec 2024 onward)
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="PURCHASE ORDER")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            po_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        # ── GST PURCHASE (received/booked into stock)
-        for row in (
-            VoucherStockItem.objects
-            .filter(
-                voucher__voucher_type__in=[
-                    "GST PURCHASE", "Purchase", "gst purchase", "purchase"
-                ]
-            )
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            gst_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        return sales_map, po_map, gst_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load Purchase Order Tracking data
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_tracking_data():
-        """
-        Returns dict keyed by InventoryItem.id
-
-        {
-            item_id: PurchaseOrderTrackingItem
-        }
-        """
-
-        print("ACTIVE:",
-              PurchaseOrderTrackingItem.objects.filter(
-                  purchase_order__status="active"
-              ).count())
-
-        print("ARRIVED:",
-              PurchaseOrderTrackingItem.objects.filter(
-                  purchase_order__status="arrived"
-              ).count())
-
-        from collections import defaultdict
-
-        tracking_map = defaultdict(list)
-
-        tracking_items = (
-            PurchaseOrderTrackingItem.objects
-            .filter(purchase_order__status="active")
-            .select_related(
-                "purchase_order",
-                "inventory_item",
-            )
-            .prefetch_related(
-                "purchase_order__stage_logs__stage"
-            )
-        )
-
-        for tracking_item in tracking_items:
-
-            if tracking_item.inventory_item_id:
-                tracking_map[tracking_item.inventory_item_id].append(tracking_item)
-
-        return tracking_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Monthly sales aggregation (from tally data)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _monthly_sales(sales_rows, from_date=None):
-        """
-        Returns sorted list of {"month": "YYYY-MM", "qty": float}
-        Optional from_date to filter.
-        """
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            if from_date and d < from_date:
-                continue
-            by_month[d.strftime("%Y-%m")] += row["qty"]
-        return [{"month": m, "qty": q} for m, q in sorted(by_month.items())]
-
-    @staticmethod
-    def _daily_sales(sales_rows):
-        """
-        Returns dict keyed by "YYYY-MM" → list of {"date": "YYYY-MM-DD", "qty": float, "party": str}
-        sorted by date, for the drill-down modal.
-        """
-        by_month = defaultdict(list)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            month_key = d.strftime("%Y-%m")
-            by_month[month_key].append({
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party") or "Unknown",
-            })
-        # sort each month's rows by date
-        for key in by_month:
-            by_month[key].sort(key=lambda x: x["date"])
-        return dict(by_month)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Average daily sales (tally data, from April 2025)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _avg_daily_from_tally(sales_rows):
-        """
-        Avg daily = total qty sold since April 2025 / number of days since April 2025.
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-        today      = datetime.date.today()
-        total_qty  = sum(
-            row["qty"] for row in sales_rows
-            if row["date"] and row["date"] >= APRIL_2025
-        )
-        days_elapsed = (today - APRIL_2025).days or 1
-        return round(total_qty / days_elapsed, 4)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Growth windows
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _growth_windows(sales_rows):
-        """
-        growth_1y : last 12 months total vs previous 12 months total (all tally data)
-        growth_3m : last  3 months total vs previous  3 months total (tally data)
-
-        Returns (growth_1y, growth_3m) as % floats or None.
-        """
-        if not sales_rows:
-            return None, None
-
-        today   = datetime.date.today()
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            if row["date"]:
-                by_month[row["date"].strftime("%Y-%m")] += row["qty"]
-
-        def _sum_window(offset_start, count):
-            total = 0.0
-            for i in range(offset_start, offset_start + count):
-                key = (today.replace(day=1) - relativedelta(months=i)).strftime("%Y-%m")
-                total += by_month.get(key, 0)
-            return total
-
-        r1y = _sum_window(0,  12);  p1y = _sum_window(12, 12)
-        r3m = _sum_window(0,   3);  p3m = _sum_window(3,   3)
-
-        growth_1y = round((r1y - p1y) / p1y * 100, 1) if p1y else None
-        growth_3m = round((r3m - p3m) / p3m * 100, 1) if p3m else None
-        return growth_1y, growth_3m
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Sales forecast (growth-adjusted)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _forecast_next_3_months(avg_daily, growth_1y, growth_3m, is_dead):
-        """
-        Blended monthly growth = average of growth_1y/12 (monthly equiv) and growth_3m/3.
-        Apply compounding to avg_daily → project M+1, M+2, M+3 monthly totals.
-        Returns (pred_m1, pred_m2, pred_m3) or (None, None, None).
-        """
-        if is_dead or avg_daily <= 0:
-            return None, None, None
-
-        # Convert annual / 3-month growth to per-month growth rates
-        rates = []
-
-        rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-        rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-        if rate_1y is not None and rate_3m is not None:
-            monthly_growth = 0.20 * rate_1y + 0.80 * rate_3m
-        elif rate_3m is not None:
-            monthly_growth = rate_3m  # only 3m available
-        elif rate_1y is not None:
-            monthly_growth = rate_1y  # only 1y available
-        else:
-            monthly_growth = 0.0
-        # adding max 40% growth to
-        monthly_growth = min(monthly_growth, 0.40)
-        # ---------
-        base_monthly = avg_daily * 30
-        m1 = max(0, round(base_monthly * (1 + monthly_growth)))
-        m2 = max(0, round(base_monthly * (1 + monthly_growth) ** 2))
-        m3 = max(0, round(base_monthly * (1 + monthly_growth) ** 3))
-        return m1, m2, m3
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Order calculation
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _calc_order(
-        current_stock,
-        avg_daily,
-        delivery_days,
-        incoming_shipments,
-        pred_m1, pred_m2, pred_m3,
-        monthly_growth_rate,   # decimal e.g. 0.03 for 3%
-        moq,
-        is_dead,
-    ):
-        """
-        ALGORITHM
-        ─────────
-        Inputs:
-          • current_stock
-          • incoming_qty / incoming_date  (open PO, if any within delivery window)
-          • avg_daily                     (from tally, April 2025 onwards)
-          • monthly_growth_rate           (blended from 1y + 3m growth)
-          • delivery_days                 (lead time for this product)
-          • pred_m1/m2/m3                 (growth-adjusted monthly forecast)
-          • 20% buffer stock (hardcoded)
-          • moq
-
-        Steps:
-          1. Project daily consumption with growth for each future day.
-          2. Stack current_stock + incoming_qty (if arriving before new batch).
-          3. Find the day stock (with buffer) runs out → "runway".
-          4. Reorder point = runway_day − delivery_days.
-             If reorder_point <= 0 → order NOW.
-          5. Calculate qty needed to cover 3 months from the reorder-arrival date,
-             adjusted for growth, plus 20% buffer, minus incoming (if arriving after).
-          6. Round up to MOQ if needed.
-
-        Returns a dict with all intermediate values for template rendering + graphing.
-        """
-        BUFFER = 1.20   # 20% safety buffer
-
-        today = datetime.date.today()
-
-        shipments = []
-
-        for shipment in incoming_shipments:
-
-            if not shipment["eta"]:
-                continue
-
-            shipments.append({
-
-                "arrival_day": max(
-                    0,
-                    (shipment["eta"] - today).days
-                ),
-
-                "qty": shipment["incoming_qty"],
-                "po_number": shipment["po_number"],
-                "stage": shipment["stage"],
-                "eta": shipment["eta"],
-                "remaining_days": shipment["remaining_days"],
-                "days_in_stage": shipment["days_in_stage"],
-
-            })
-
-        shipments.sort(
-            key=lambda x: x["arrival_day"]
-        )
-
-        if is_dead:
-            return {
-                "is_dead":           True,
-                "order_recommended": 0,
-                "order_final":       0,
-                "order_urgency":     "dead",
-                "moq_note":          None,
-                "order_lasts_months": None,
-                "runway_days":       None,
-                "reorder_point_days": None,
-                "graph_data":        [],
-                "calc_steps":        {"note": "Product is dead stock — no order recommended."},
-            }
-
-        # ── Step 1: daily growth-adjusted demand projection (180 days horizon)
-        horizon = 180
-        daily_demand = []
-        for day in range(horizon):
-            month_offset = day // 30
-            rate = (1 + monthly_growth_rate) ** month_offset
-            daily_demand.append(avg_daily * rate)
-
-        # # ── Step 2: determine when incoming PO arrives relative to today
-        # incoming_arrives_in = None   # days from today
-        # if incoming_qty > 0 and incoming_date:
-        #     incoming_arrives_in = max(0, (incoming_date - today).days)
-
-        # ── Step 3: simulate stock level day-by-day to find runway
-        stock = float(current_stock)
-        stockout_day = None
-        runway_days = None
-
-        graph_data = []   # for chart: day → {stock, demand_per_day}
-
-
-        for day in range(horizon):
-            # Add incoming stock on its arrival day
-            events_today = []
-
-            for shipment in shipments:
-
-                if shipment["arrival_day"] == day:
-                    stock += shipment["qty"]
-
-                    events_today.append({
-
-                        "po": shipment["po_number"],
-                        "qty": shipment["qty"],
-                        "stage": shipment["stage"],
-                        "eta": shipment["eta"],
-                        "remaining_days": shipment["remaining_days"],
-                        "days_in_stage": shipment["days_in_stage"]
-
-                    })
-
-            demand = daily_demand[day]
-            buffer_threshold = demand * 30 * 3 * BUFFER  # 3-month buffered demand
-
-            graph_data.append({
-                "day": day,
-                "stock": round(max(0, stock), 1),
-                "buffer_line": round(buffer_threshold, 1),
-                "demand": round(demand, 2),
-                "events": events_today,
-                "today": day == 0,
-            })
-
-            stock -= demand
-
-            if stockout_day is None and stock <= 0:
-                stockout_day = day
-
-            # Runway = first day stock goes below 0 (without buffer first)
-            if runway_days is None and stock <= 0:
-                runway_days = day
-
-        if runway_days is None:
-            runway_days = horizon  # Stock lasts beyond horizon
-
-        # ── Step 4: reorder point (days from today)
-        reorder_point_days = runway_days - delivery_days
-
-        # ── Step 5: should we order now?
-        order_now = reorder_point_days <= 0
-
-        # Arrival date of NEW batch if ordered today
-        new_batch_arrival_day = delivery_days
-
-        for point in graph_data:
-            point["reorder_day"] = (
-                    point["day"] == reorder_point_days
-            )
-
-            point["new_order_arrival"] = (
-                    point["day"] == delivery_days
-            )
-
-        # Stock on hand when new batch would arrive (simulate without new order)
-        stock_at_arrival = float(current_stock)
-        for d in range(new_batch_arrival_day):
-            for shipment in shipments:
-
-                if shipment["arrival_day"] == d:
-                    stock_at_arrival += shipment["qty"]
-
-            stock_at_arrival -= daily_demand[d] if d < len(daily_demand) else avg_daily
-        stock_at_arrival = max(0, stock_at_arrival)
-
-        # Demand for 3 months AFTER new batch arrives (with buffer)
-        demand_3m_after = 0.0
-        if pred_m1 is not None:
-            demand_3m_after = (pred_m1 + pred_m2 + pred_m3) * BUFFER
-            demand_source = f"forecast {pred_m1}+{pred_m2}+{pred_m3} × 1.20 buffer"
-        else:
-            demand_3m_after = avg_daily * 90 * BUFFER
-            demand_source = f"flat avg {round(avg_daily,2)}/day × 90 × 1.20 buffer"
-
-        demand_3m_after = round(demand_3m_after)
-
-        # Incoming that arrives AFTER new batch (still helps)
-        incoming_after_new_batch = sum(
-
-            shipment["qty"]
-
-            for shipment in shipments
-
-            if shipment["arrival_day"] > new_batch_arrival_day
-
-        )
-
-        shortfall = max(0, demand_3m_after - stock_at_arrival - incoming_after_new_batch)
-
-        # ── Step 6: urgency
-        if not order_now and shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        elif shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        else:
-            order_recommended = shortfall
-            order_urgency     = "urgent" if reorder_point_days <= 0 else "warn"
-
-        # ── MOQ check
-        moq_note    = None
-        order_final = order_recommended
-        if moq and order_recommended > 0 and order_recommended < moq:
-            moq_note    = moq
-            order_final = moq   # round up to MOQ
-
-        # ── How long will order last (months)
-        order_lasts_months = None
-        if avg_daily > 0 and order_final > 0:
-            total_after = stock_at_arrival + order_final + incoming_after_new_batch
-            order_lasts_months = round(total_after / (avg_daily * 30), 1)
-
-
-        # ── Runway in months (current trajectory)
-        runway_months = round(runway_days / 30, 1) if runway_days < horizon else None
-
-        calc_steps = {
-            "current_stock":          current_stock,
-            "avg_daily":              avg_daily,
-            "delivery_days":          delivery_days,
-            "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-            "incoming_shipments": incoming_shipments,
-            "stock_at_arrival":       stock_at_arrival,
-            "demand_3m_after":        demand_3m_after,
-            "demand_source":          demand_source,
-            "shortfall":              shortfall,
-            "order_urgency":          order_urgency,
-            "moq":                    moq,
-            "moq_note":               moq_note,
-            "order_final":            order_final,
-            "order_lasts_months":     order_lasts_months,
-            "runway_days":            runway_days,
-            "runway_months":          runway_months,
-            "reorder_point_days":     reorder_point_days,
-            "order_now":              order_now,
-            "pred_m1":                pred_m1,
-            "pred_m2":                pred_m2,
-            "pred_m3":                pred_m3,
-            "buffer_pct":             20,
-            "incoming_after_new_batch": incoming_after_new_batch,
-        }
-
-        return {
-            "is_dead":            False,
-            "order_recommended":  order_recommended,
-            "order_final":        order_final,
-            "order_urgency":      order_urgency,
-            "moq_note":           moq_note,
-            "order_lasts_months": order_lasts_months,
-            "runway_days":        runway_days,
-            "runway_months":      runway_months,
-            "reorder_point_days": reorder_point_days,
-            "graph_data":         graph_data[:90],  # send 90 days to template
-            "calc_steps":         calc_steps,
-            "stockout_day":       stockout_day,
-        }
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # GET
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def get(self, request):
-        today            = datetime.date.today()
-        ninety_days_ago  = today - timedelta(days=90)
-        APRIL_2025       = datetime.date(2025, 4, 1)
-
-        categories           = Category.objects.all().order_by("name")
-        selected_category_id = request.GET.get("category")
-        hide_dead            = request.GET.get("hide_dead") == "1"
-
-        if not selected_category_id:
-            return render(request, self.template_name, {
-                "categories": categories, "products": None,
-                "selected_category_id": None,
-            })
-
-        # ── Pre-load all voucher data (one DB hit per type)
-        sales_map, po_map, gst_map = PurchaseOrderView._preload_voucher_data()
-
-        tracking_item_map = PurchaseOrderView._preload_tracking_data()
-
-        items = (
-            InventoryItem.objects
-            .filter(category_id=selected_category_id)
-            .select_related("category")
-            .order_by("name")
-        )
-
-        products_data = []
-
-        for item in items:
-            iid           = item.id
-            current_stock = float(item.quantity or 0)
-
-            # ── Tally sales rows for this item
-            item_sales = sales_map.get(iid, [])
-
-            # abhijay change to make modal that shows monthly rpoduct sales
-            monthly_sales_breakdown = PurchaseOrderView._monthly_sales(item_sales)
-            daily_sales_breakdown = PurchaseOrderView._daily_sales(item_sales)
-
-            # Dead stock = no TAX INVOICE sale in last 90 days
-            is_dead = not any(
-                row["date"] and row["date"] >= ninety_days_ago
-                for row in item_sales
-            )
-
-            if hide_dead and is_dead:
-                continue
-
-            # ── Avg daily (tally, April 2025 onwards)
-            avg_daily = PurchaseOrderView._avg_daily_from_tally(item_sales)
-
-            # ── Growth
-            growth_1y, growth_3m = PurchaseOrderView._growth_windows(item_sales)
-
-            # Blended monthly growth rate (decimal)
-            rates = []
-            # NEW — weighted: 20% YoY, 80% last-3m
-            rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-            rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-            if rate_1y is not None and rate_3m is not None:
-                monthly_growth_rate = 0.20 * rate_1y + 0.80 * rate_3m
-            elif rate_3m is not None:
-                monthly_growth_rate = rate_3m  # only 3m available
-            elif rate_1y is not None:
-                monthly_growth_rate = rate_1y  # only 1y available
-            else:
-                monthly_growth_rate = 0.0
-            # adding 40% cap on growth
-            monthly_growth_rate = min(monthly_growth_rate, 0.4)
-            # -------
-            # ── Forecast
-            pred_m1, pred_m2, pred_m3 = PurchaseOrderView._forecast_next_3_months(
-                avg_daily, growth_1y, growth_3m, is_dead
-            )
-
-            # ── PO data (purchase order vouchers we made)
-            item_po_rows = sorted(
-                po_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_po = item_po_rows[0] if item_po_rows else None
-
-
-
-            incoming_qty = 0
-            incoming_date = None
-
-            tracking_details = []
-
-            tracking_items = tracking_item_map.get(item.id, [])
-
-            print("=" * 80)
-            print(item.name)
-            print("Tracking items:", len(tracking_items))
-
-            for t in tracking_items:
-                print(
-                    "PO:",
-                    t.purchase_order.id,
-                    "Status:",
-                    t.purchase_order.status,
-                    "Ordered:",
-                    t.ordered_quantity,
-                    "Arrived:",
-                    t.arrived_quantity,
-                )
-
-            if tracking_items:
-
-                for tracking_item in tracking_items:
-                    po = tracking_item.purchase_order
-
-                    current_stage = get_current_stage(po)
-
-                    remaining_days = get_remaining_days(po)
-                    days_in_stage = get_days_in_current_stage(po)
-                    print("=" * 60)
-                    print("PO:", po.tally_voucher.voucher_number)
-
-                    # Print every date-related field on PurchaseOrderTracking
-                    print("arrival_datetime:", po.arrival_datetime)
-
-                    # If you have any of these fields, print them too:
-                    # print("expected_arrival_date:", po.expected_arrival_date)
-                    # print("eta:", po.eta)
-
-                    print("Function ETA:", get_expected_arrival_date(po))
-                    incoming_date = get_expected_arrival_date(po)
-
-
-
-                    incoming_qty = max(
-                        0,
-                        float(tracking_item.ordered_quantity)
-                        - float(tracking_item.arrived_quantity or 0)
-                    )
-
-                    print("=" * 50)
-                    print("Item:", item.name)
-                    print("Ordered :", tracking_item.ordered_quantity)
-                    print("Arrived :", tracking_item.arrived_quantity)
-                    print("Incoming:", incoming_qty)
-
-                    tracking_details.append({
-                        "po_number": po.tally_voucher.voucher_number,
-                        "incoming_qty": incoming_qty,
-                        "stage": current_stage.stage.name if current_stage else None,
-                        "days_in_stage": (
-                            float(days_in_stage)
-                            if days_in_stage is not None
-                            else None
-                        ),
-
-                        "remaining_days": (
-                            float(remaining_days)
-                            if remaining_days is not None
-                            else None
-                        ),
-                        "eta": incoming_date,
-                    })
-
-            elif latest_po and item.expected_delivery_days:
-                expected_dt = latest_po["date"] + timedelta(days=item.expected_delivery_days)
-
-                if expected_dt > today:
-                    incoming_qty = latest_po["qty"]
-                    incoming_date = expected_dt
-
-            # ── GST purchase data (received stock)
-            item_gst_rows = sorted(
-                gst_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_gst = item_gst_rows[0] if item_gst_rows else None
-
-            # ── Core order calculation
-            if tracking_items and tracking_details:
-                delivery_days = max(
-                    1,
-                    round(
-                        min(
-                            t["remaining_days"]
-                            for t in tracking_details
-                            if t["remaining_days"] is not None
-                        )
-                    )
-                )
-            else:
-                delivery_days = item.expected_delivery_days or 30
-
-            total_incoming_qty = sum(
-                t["incoming_qty"]
-                for t in tracking_details
-            )
-            print("=" * 60)
-            print(item.name)
-            print(tracking_details)
-            print("TOTAL =", total_incoming_qty)
-            earliest_eta = min(
-                (
-                    t["eta"]
-                    for t in tracking_details
-                    if t["eta"]
-                ),
-                default=None
-            )
-
-            print("tracking_details =", tracking_details)
-            print("delivery_days =", delivery_days)
-            calc = PurchaseOrderView._calc_order(
-            current_stock       = current_stock,
-            avg_daily           = avg_daily,
-            delivery_days       = delivery_days,
-            incoming_shipments=tracking_details,
-            pred_m1             = pred_m1,
-            pred_m2             = pred_m2,
-            pred_m3             = pred_m3,
-            monthly_growth_rate = monthly_growth_rate,
-            moq                 = item.minimum_order_quantity,
-            is_dead             = is_dead,
-            )
-
-            # ── Stock runway (months current stock lasts at flat avg)
-            months_of_stock = (
-                round(current_stock / (avg_daily * 30), 1)
-                if avg_daily > 0 else None
-            )
-            is_overstocked = months_of_stock is not None and months_of_stock >= 9
-
-            # 1. Sanitize graph data for JSON (Convert Decimals/Dates)
-            json_graph_data = []
-            for d in calc.get("graph_data", []):
-                json_graph_data.append({
-                            "day": d["day"],
-                            "stock": float(d["stock"]),
-                            "buffer_line": float(d["buffer_line"]),
-                            "demand": float(d["demand"]),
-                            "events": [
-                                {
-                                    "po": e["po"],
-                                    "qty": float(e["qty"]),
-                                    "stage": e["stage"],
-                                    "eta": e["eta"].isoformat() if e["eta"] else None,
-                                } for e in d.get("events", [])
-                            ]
-                        })
-
-            # 2. Sanitize tracking details for JSON
-            json_tracking_details = [
-                        {
-                            "po_number": t["po_number"],
-                            "incoming_qty": float(t["incoming_qty"]),
-                            "stage": t["stage"],
-                            "eta": t["eta"].isoformat() if t["eta"] else None,
-                            "remaining_days": (
-                                float(t["remaining_days"])
-                                if t["remaining_days"] is not None
-                                else None
-                            ),
-                        } for t in tracking_details
-                    ]
-
-
-            products_data.append({
-                        "id":                     iid,
-                        "name":                   item.name,
-                        "unit":                   item.unit or "",
-                        "category":               item.category.name if item.category else "—",
-                        "current_stock":          current_stock,
-                        "avg_daily":              round(avg_daily, 2),
-                        "growth_1y":              growth_1y,
-                        "growth_3m":              growth_3m,
-                        "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-                        "pred_m1":                pred_m1,
-                        "pred_m2":                pred_m2,
-                        "pred_m3":                pred_m3,
-                        "is_dead":                is_dead,
-                        #product monthly sales modal
-                        "monthly_sales_json": json.dumps(monthly_sales_breakdown),
-                        "daily_sales_json": json.dumps(daily_sales_breakdown),
-                        # PO data
-                        "po_rows":                item_po_rows,        # all POs (for modal)
-                        "latest_po_qty":          latest_po["qty"]  if latest_po else None,
-                        "latest_po_date":         latest_po["date"] if latest_po else None,
-                        "latest_po_number":       latest_po["voucher_number"] if latest_po else None,
-                        # GST purchase data
-                        "gst_rows":               item_gst_rows,       # all GST purchases (for modal)
-                        "latest_gst_qty":         latest_gst["qty"]  if latest_gst else None,
-                        "latest_gst_date":        latest_gst["date"] if latest_gst else None,
-                        # Transit
-                        "incoming_qty":           total_incoming_qty,
-                        "incoming_date":          earliest_eta,
-                        "tracking_details": tracking_details,
-                        "expected_delivery_days": item.expected_delivery_days,
-                        # Order calc
-                        "order_recommended":      calc["order_recommended"],
-                        "order_final":            calc["order_final"],
-                        "order_urgency":          calc["order_urgency"],
-                        "moq_note":               calc["moq_note"],
-                        "moq":                    item.minimum_order_quantity,
-                        "order_lasts_months":     calc["order_lasts_months"],
-                        "runway_days":            calc.get("runway_days"),
-                        "runway_months":          calc.get("runway_months"),
-                        "reorder_point_days":     calc.get("reorder_point_days"),
-                        "graph_data":             calc.get("graph_data", []),
-                        "calc_steps":             calc["calc_steps"],
-                        # Overstock
-                        "months_of_stock":        months_of_stock,
-                        "is_overstocked":         is_overstocked,
-                        "graph_data_json": json.dumps(json_graph_data),
-                        "graph_meta_json": json.dumps({
-                            "delivery_days": delivery_days,
-                            "reorder_point": calc.get("reorder_point_days", None),
-                            "stockout_day": calc.get("stockout_day"),
-                            "shipments": json_tracking_details,
-                            "today": 0,
-
-                        }),
-                    })
-
-        return render(request, self.template_name, {
-            "categories":           categories,
-            "selected_category_id": int(selected_category_id),
-            "products":             products_data,
-            "today":                today,
-            "hide_dead":            hide_dead,
-        })
-
-class PurchaseOrderViewPrev1(AccountantRequiredMixin, View):
-    template_name = "inventory/purchase_order_legacy.html"
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load ALL voucher data once, slice it per item in the loop
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_voucher_data():
-        """
-        Returns three dicts keyed by item_id (int):
-          sales_rows   : list of {"date": date, "qty": float}   — TAX INVOICE
-          po_rows      : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — PURCHASE ORDER vouchers
-          gst_rows     : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — GST PURCHASE (received stock)
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-
-        sales_map = defaultdict(list)
-        credit_note_map = defaultdict(list)
-        po_map    = defaultdict(list)
-        gst_map   = defaultdict(list)
-
-        # ── All TAX INVOICE stock rows (from April 2025 onwards for sales calc)
-        # We also need older data for 1-year growth, so pull everything and filter in Python
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="TAX INVOICE")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            sales_map[iid].append({
-                "date": row["voucher__date"],
-                "qty":  float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        for row in (
-                VoucherStockItem.objects
-                        .filter(
-                    voucher__voucher_type__iexact="CREDIT NOTE"
-                )
-                .select_related("voucher")
-                .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            credit_note_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        # ── PURCHASE ORDER vouchers (PO we make, from Dec 2024 onward)
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="PURCHASE ORDER")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            po_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        # ── GST PURCHASE (received/booked into stock)
-        for row in (
-            VoucherStockItem.objects
-            .filter(
-                voucher__voucher_type__in=[
-                    "GST PURCHASE", "Purchase", "gst purchase", "purchase"
-                ]
-            )
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            gst_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        return sales_map, credit_note_map, po_map, gst_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load Purchase Order Tracking data
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_tracking_data():
-        """
-        Returns dict keyed by InventoryItem.id
-
-        {
-            item_id: PurchaseOrderTrackingItem
-        }
-        """
-
-        print("ACTIVE:",
-              PurchaseOrderTrackingItem.objects.filter(
-                  purchase_order__status="active"
-              ).count())
-
-        print("ARRIVED:",
-              PurchaseOrderTrackingItem.objects.filter(
-                  purchase_order__status="arrived"
-              ).count())
-
-        from collections import defaultdict
-
-        tracking_map = defaultdict(list)
-
-        tracking_items = (
-            PurchaseOrderTrackingItem.objects
-            .filter(purchase_order__status="active")
-            .select_related(
-                "purchase_order",
-                "inventory_item",
-            )
-            .prefetch_related(
-                "purchase_order__stage_logs__stage"
-            )
-        )
-
-        for tracking_item in tracking_items:
-
-            if tracking_item.inventory_item_id:
-                tracking_map[tracking_item.inventory_item_id].append(tracking_item)
-
-        return tracking_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Monthly sales aggregation (from tally data)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _monthly_sales(sales_rows, from_date=None):
-        """
-        Returns sorted list of {"month": "YYYY-MM", "qty": float}
-        Optional from_date to filter.
-        """
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            if from_date and d < from_date:
-                continue
-            by_month[d.strftime("%Y-%m")] += row["qty"]
-        return [{"month": m, "qty": q} for m, q in sorted(by_month.items())]
-
-    @staticmethod
-    def _daily_sales(sales_rows):
-        """
-        Returns dict keyed by "YYYY-MM" → list of {"date": "YYYY-MM-DD", "qty": float, "party": str}
-        sorted by date, for the drill-down modal.
-        """
-        by_month = defaultdict(list)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            month_key = d.strftime("%Y-%m")
-            by_month[month_key].append({
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party") or "Unknown",
-            })
-        # sort each month's rows by date
-        for key in by_month:
-            by_month[key].sort(key=lambda x: x["date"])
-        return dict(by_month)
-
-    @staticmethod
-    def _net_sales(item_sales, item_credit_notes):
-
-        if not item_sales:
-            return []
-
-        if not item_credit_notes:
-            return item_sales
-
-        # Work on a copy so we never modify the original sales_map
-        sales = [
-            {
-                "date": row["date"],
-                "qty": float(row["qty"]),
-                "party": row.get("party", "Unknown"),
-            }
-            for row in item_sales
-        ]
-
-        # Process every Credit Note
-        for credit in item_credit_notes:
-
-            remaining_credit = float(credit["qty"])
-            credit_party = credit.get("party")
-            credit_date = credit.get("date")
-
-            if remaining_credit <= 0:
-                continue
-
-            # Oldest sale first (FIFO)
-            for sale in sorted(sales, key=lambda x: x["date"]):
-
-                if remaining_credit <= 0:
-                    break
-
-                # Same customer only
-                if sale["party"] != credit_party:
-                    continue
-
-                # Credit Note cannot cancel a future sale
-                if sale["date"] > credit_date:
-                    continue
-
-                available = sale["qty"]
-
-                if available <= 0:
-                    continue
-
-                deduction = min(available, remaining_credit)
-
-                sale["qty"] -= deduction
-                remaining_credit -= deduction
-
-        # Remove fully cancelled sales
-        return [row for row in sales if row["qty"] > 0]
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Average daily sales (tally data, from April 2025)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _avg_daily_from_tally(sales_rows):
-        """
-        Avg daily = total qty sold since April 2025 / number of days since April 2025.
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-        today      = datetime.date.today()
-        total_qty  = sum(
-            row["qty"] for row in sales_rows
-            if row["date"] and row["date"] >= APRIL_2025
-        )
-        days_elapsed = (today - APRIL_2025).days or 1
-        return round(total_qty / days_elapsed, 4)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Growth windows
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _growth_windows(sales_rows):
-        """
-        growth_1y : last 12 months total vs previous 12 months total (all tally data)
-        growth_3m : last  3 months total vs previous  3 months total (tally data)
-
-        Returns (growth_1y, growth_3m) as % floats or None.
-        """
-        if not sales_rows:
-            return None, None
-
-        today   = datetime.date.today()
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            if row["date"]:
-                by_month[row["date"].strftime("%Y-%m")] += row["qty"]
-
-        def _sum_window(offset_start, count):
-            total = 0.0
-            for i in range(offset_start, offset_start + count):
-                key = (today.replace(day=1) - relativedelta(months=i)).strftime("%Y-%m")
-                total += by_month.get(key, 0)
-            return total
-
-        r1y = _sum_window(0,  12);  p1y = _sum_window(12, 12)
-        r3m = _sum_window(0,   3);  p3m = _sum_window(3,   3)
-
-        growth_1y = round((r1y - p1y) / p1y * 100, 1) if p1y else None
-        growth_3m = round((r3m - p3m) / p3m * 100, 1) if p3m else None
-        return growth_1y, growth_3m
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Sales forecast (growth-adjusted)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _forecast_next_3_months(avg_daily, growth_1y, growth_3m, is_dead):
-        """
-        Blended monthly growth = average of growth_1y/12 (monthly equiv) and growth_3m/3.
-        Apply compounding to avg_daily → project M+1, M+2, M+3 monthly totals.
-        Returns (pred_m1, pred_m2, pred_m3) or (None, None, None).
-        """
-        if is_dead or avg_daily <= 0:
-            return None, None, None
-
-        # Convert annual / 3-month growth to per-month growth rates
-        rates = []
-
-        rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-        rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-        if rate_1y is not None and rate_3m is not None:
-            monthly_growth = 0.20 * rate_1y + 0.80 * rate_3m
-        elif rate_3m is not None:
-            monthly_growth = rate_3m  # only 3m available
-        elif rate_1y is not None:
-            monthly_growth = rate_1y  # only 1y available
-        else:
-            monthly_growth = 0.0
-        # adding max 40% growth to
-        monthly_growth = min(monthly_growth, 0.40)
-        # ---------
-        base_monthly = avg_daily * 30
-        m1 = max(0, round(base_monthly * (1 + monthly_growth)))
-        m2 = max(0, round(base_monthly * (1 + monthly_growth) ** 2))
-        m3 = max(0, round(base_monthly * (1 + monthly_growth) ** 3))
-        return m1, m2, m3
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Order calculation
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _calc_order(
-        current_stock,
-        avg_daily,
-        delivery_days,
-        incoming_shipments,
-        pred_m1, pred_m2, pred_m3,
-        monthly_growth_rate,   # decimal e.g. 0.03 for 3%
-        moq,
-        is_dead,
-    ):
-        """
-        ALGORITHM
-        ─────────
-        Inputs:
-          • current_stock
-          • incoming_qty / incoming_date  (open PO, if any within delivery window)
-          • avg_daily                     (from tally, April 2025 onwards)
-          • monthly_growth_rate           (blended from 1y + 3m growth)
-          • delivery_days                 (lead time for this product)
-          • pred_m1/m2/m3                 (growth-adjusted monthly forecast)
-          • 20% buffer stock (hardcoded)
-          • moq
-
-        Steps:
-          1. Project daily consumption with growth for each future day.
-          2. Stack current_stock + incoming_qty (if arriving before new batch).
-          3. Find the day stock (with buffer) runs out → "runway".
-          4. Reorder point = runway_day − delivery_days.
-             If reorder_point <= 0 → order NOW.
-          5. Calculate qty needed to cover 3 months from the reorder-arrival date,
-             adjusted for growth, plus 20% buffer, minus incoming (if arriving after).
-          6. Round up to MOQ if needed.
-
-        Returns a dict with all intermediate values for template rendering + graphing.
-        """
-        BUFFER = 1.20   # 20% safety buffer
-
-        today = datetime.date.today()
-
-        shipments = []
-
-        for shipment in incoming_shipments:
-
-            if not shipment["eta"]:
-                continue
-
-            shipments.append({
-
-                "arrival_day": max(
-                    0,
-                    (shipment["eta"] - today).days
-                ),
-
-                "qty": shipment["incoming_qty"],
-                "po_number": shipment["po_number"],
-                "stage": shipment["stage"],
-                "eta": shipment["eta"],
-                "remaining_days": shipment["remaining_days"],
-                "days_in_stage": shipment["days_in_stage"],
-
-            })
-
-        shipments.sort(
-            key=lambda x: x["arrival_day"]
-        )
-
-        if is_dead:
-            return {
-                "is_dead":           True,
-                "order_recommended": 0,
-                "order_final":       0,
-                "order_urgency":     "dead",
-                "moq_note":          None,
-                "order_lasts_months": None,
-                "runway_days":       None,
-                "reorder_point_days": None,
-                "graph_data":        [],
-                "calc_steps":        {"note": "Product is dead stock — no order recommended."},
-            }
-
-        # ── Step 1: daily growth-adjusted demand projection (180 days horizon)
-        horizon = 180
-        daily_demand = []
-        for day in range(horizon):
-            month_offset = day // 30
-            rate = (1 + monthly_growth_rate) ** month_offset
-            daily_demand.append(avg_daily * rate)
-
-        # # ── Step 2: determine when incoming PO arrives relative to today
-        # incoming_arrives_in = None   # days from today
-        # if incoming_qty > 0 and incoming_date:
-        #     incoming_arrives_in = max(0, (incoming_date - today).days)
-
-        # ── Step 3: simulate stock level day-by-day to find runway
-        stock = float(current_stock)
-        stockout_day = None
-        runway_days = None
-
-        graph_data = []   # for chart: day → {stock, demand_per_day}
-
-
-        for day in range(horizon):
-            # Add incoming stock on its arrival day
-            events_today = []
-
-            for shipment in shipments:
-
-                if shipment["arrival_day"] == day:
-                    stock += shipment["qty"]
-
-                    events_today.append({
-
-                        "po": shipment["po_number"],
-                        "qty": shipment["qty"],
-                        "stage": shipment["stage"],
-                        "eta": shipment["eta"],
-                        "remaining_days": shipment["remaining_days"],
-                        "days_in_stage": shipment["days_in_stage"]
-
-                    })
-
-            demand = daily_demand[day]
-            buffer_threshold = demand * 30 * 3 * BUFFER  # 3-month buffered demand
-
-            graph_data.append({
-                "day": day,
-                "stock": round(max(0, stock), 1),
-                "buffer_line": round(buffer_threshold, 1),
-                "demand": round(demand, 2),
-                "events": events_today,
-                "today": day == 0,
-            })
-
-            stock -= demand
-
-            if stockout_day is None and stock <= 0:
-                stockout_day = day
-
-            # Runway = first day stock goes below 0 (without buffer first)
-            if runway_days is None and stock <= 0:
-                runway_days = day
-
-        if runway_days is None:
-            runway_days = horizon  # Stock lasts beyond horizon
-
-        # ── Step 4: reorder point (days from today)
-        reorder_point_days = runway_days - delivery_days
-
-        # ── Step 5: should we order now?
-        order_now = reorder_point_days <= 0
-
-        # Arrival date of NEW batch if ordered today
-        new_batch_arrival_day = delivery_days
-
-        for point in graph_data:
-            point["reorder_day"] = (
-                    point["day"] == reorder_point_days
-            )
-
-            point["new_order_arrival"] = (
-                    point["day"] == delivery_days
-            )
-
-        # Stock on hand when new batch would arrive (simulate without new order)
-        stock_at_arrival = float(current_stock)
-        for d in range(new_batch_arrival_day):
-            for shipment in shipments:
-
-                if shipment["arrival_day"] == d:
-                    stock_at_arrival += shipment["qty"]
-
-            stock_at_arrival -= daily_demand[d] if d < len(daily_demand) else avg_daily
-        stock_at_arrival = max(0, stock_at_arrival)
-
-        # Demand for 3 months AFTER new batch arrives (with buffer)
-        demand_3m_after = 0.0
-        if pred_m1 is not None:
-            demand_3m_after = (pred_m1 + pred_m2 + pred_m3) * BUFFER
-            demand_source = f"forecast {pred_m1}+{pred_m2}+{pred_m3} × 1.20 buffer"
-        else:
-            demand_3m_after = avg_daily * 90 * BUFFER
-            demand_source = f"flat avg {round(avg_daily,2)}/day × 90 × 1.20 buffer"
-
-        demand_3m_after = round(demand_3m_after)
-
-        # Incoming that arrives AFTER new batch (still helps)
-        incoming_after_new_batch = sum(
-
-            shipment["qty"]
-
-            for shipment in shipments
-
-            if shipment["arrival_day"] > new_batch_arrival_day
-
-        )
-
-        shortfall = max(0, demand_3m_after - stock_at_arrival - incoming_after_new_batch)
-
-        # ── Step 6: urgency
-        if not order_now and shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        elif shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        else:
-            order_recommended = int(round(shortfall))
-            order_urgency     = "urgent" if reorder_point_days <= 0 else "warn"
-
-        # ── MOQ check
-        moq_note    = None
-        order_final = order_recommended
-        if moq and order_recommended > 0 and order_recommended < moq:
-            moq_note    = moq
-            order_final = moq   # round up to MOQ
-
-        # ── How long will order last (months)
-        order_lasts_months = None
-        if avg_daily > 0 and order_final > 0:
-            total_after = stock_at_arrival + order_final + incoming_after_new_batch
-            order_lasts_months = round(total_after / (avg_daily * 30), 1)
-
-
-        # ── Runway in months (current trajectory)
-        runway_months = round(runway_days / 30, 1) if runway_days < horizon else None
-
-        calc_steps = {
-            "current_stock":          current_stock,
-            "avg_daily":              avg_daily,
-            "delivery_days":          delivery_days,
-            "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-            "incoming_shipments": incoming_shipments,
-            "stock_at_arrival":       stock_at_arrival,
-            "demand_3m_after":        demand_3m_after,
-            "demand_source":          demand_source,
-            "shortfall":              round(shortfall),
-            "order_urgency":          order_urgency,
-            "moq":                    moq,
-            "moq_note":               moq_note,
-            "order_final":            order_final,
-            "order_lasts_months":     order_lasts_months,
-            "runway_days":            runway_days,
-            "runway_months":          runway_months,
-            "reorder_point_days":     reorder_point_days,
-            "order_now":              order_now,
-            "pred_m1":                pred_m1,
-            "pred_m2":                pred_m2,
-            "pred_m3":                pred_m3,
-            "buffer_pct":             20,
-            "incoming_after_new_batch": incoming_after_new_batch,
-        }
-
-        return {
-            "is_dead":            False,
-            "order_recommended":  int(round(order_recommended)),
-            "order_final":        int(round(order_final)),
-            "order_urgency":      order_urgency,
-            "moq_note":           moq_note,
-            "order_lasts_months": order_lasts_months,
-            "runway_days":        runway_days,
-            "runway_months":      runway_months,
-            "reorder_point_days": reorder_point_days,
-            "graph_data":         graph_data[:90],  # send 90 days to template
-            "calc_steps":         calc_steps,
-            "stockout_day":       stockout_day,
-        }
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # GET
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def get(self, request):
-        today            = datetime.date.today()
-        ninety_days_ago  = today - timedelta(days=90)
-        APRIL_2025       = datetime.date(2025, 4, 1)
-
-        categories           = Category.objects.all().order_by("name")
-        selected_category_id = request.GET.get("category")
-        hide_dead            = request.GET.get("hide_dead") == "1"
-
-        if not selected_category_id:
-            return render(request, self.template_name, {
-                "categories": categories, "products": None,
-                "selected_category_id": None,
-            })
-
-        # ── Pre-load all voucher data (one DB hit per type)
-        sales_map, credit_note_map, po_map, gst_map = (
-            PurchaseOrderView._preload_voucher_data())
-
-        tracking_item_map = PurchaseOrderView._preload_tracking_data()
-
-        items = (
-            InventoryItem.objects
-            .filter(category_id=selected_category_id)
-            .select_related("category")
-            .order_by("name")
-        )
-
-        products_data = []
-
-        for item in items:
-            iid           = item.id
-            current_stock = float(item.quantity or 0)
-
-            # ── Tally sales rows for this item
-            item_sales = sales_map.get(iid, [])
-
-            item_credit_notes = credit_note_map.get(iid, [])
-
-            item_sales = PurchaseOrderView._net_sales(
-                item_sales,
-                item_credit_notes,
-            )
-
-            # abhijay change to make modal that shows monthly rpoduct sales
-            monthly_sales_breakdown = PurchaseOrderView._monthly_sales(item_sales)
-            daily_sales_breakdown = PurchaseOrderView._daily_sales(item_sales)
-
-            # Dead stock = no TAX INVOICE sale in last 90 days
-            is_dead = not any(
-                row["date"] and row["date"] >= ninety_days_ago
-                for row in item_sales
-            )
-
-            if hide_dead and is_dead:
-                continue
-
-            # ── Avg daily (tally, April 2025 onwards)
-            avg_daily = PurchaseOrderView._avg_daily_from_tally(item_sales)
-
-            # ── Growth
-            growth_1y, growth_3m = PurchaseOrderView._growth_windows(item_sales)
-
-            # Blended monthly growth rate (decimal)
-            rates = []
-            # NEW — weighted: 20% YoY, 80% last-3m
-            rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-            rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-            if rate_1y is not None and rate_3m is not None:
-                monthly_growth_rate = 0.20 * rate_1y + 0.80 * rate_3m
-            elif rate_3m is not None:
-                monthly_growth_rate = rate_3m  # only 3m available
-            elif rate_1y is not None:
-                monthly_growth_rate = rate_1y  # only 1y available
-            else:
-                monthly_growth_rate = 0.0
-            # adding 40% cap on growth
-            monthly_growth_rate = min(monthly_growth_rate, 0.4)
-            # -------
-            # ── Forecast
-            pred_m1, pred_m2, pred_m3 = PurchaseOrderView._forecast_next_3_months(
-                avg_daily, growth_1y, growth_3m, is_dead
-            )
-
-            # ── PO data (purchase order vouchers we made)
-            item_po_rows = sorted(
-                po_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_po = item_po_rows[0] if item_po_rows else None
-
-
-
-            incoming_qty = 0
-            incoming_date = None
-
-            tracking_details = []
-
-            tracking_items = tracking_item_map.get(item.id, [])
-
-            print("=" * 80)
-            print(item.name)
-            print("Tracking items:", len(tracking_items))
-
-            for t in tracking_items:
-                print(
-                    "PO:",
-                    t.purchase_order.id,
-                    "Status:",
-                    t.purchase_order.status,
-                    "Ordered:",
-                    t.ordered_quantity,
-                    "Arrived:",
-                    t.arrived_quantity,
-                )
-
-            if tracking_items:
-
-                for tracking_item in tracking_items:
-                    po = tracking_item.purchase_order
-
-                    current_stage = get_current_stage(po)
-
-                    remaining_days = get_remaining_days(po)
-                    days_in_stage = get_days_in_current_stage(po)
-                    print("=" * 60)
-                    print("PO:", po.tally_voucher.voucher_number)
-
-                    # Print every date-related field on PurchaseOrderTracking
-                    print("arrival_datetime:", po.arrival_datetime)
-
-                    # If you have any of these fields, print them too:
-                    # print("expected_arrival_date:", po.expected_arrival_date)
-                    # print("eta:", po.eta)
-
-                    print("Function ETA:", get_expected_arrival_date(po))
-                    incoming_date = get_expected_arrival_date(po)
-
-
-
-                    incoming_qty = max(
-                        0,
-                        float(tracking_item.ordered_quantity)
-                        - float(tracking_item.arrived_quantity or 0)
-                    )
-
-                    print("=" * 50)
-                    print("Item:", item.name)
-                    print("Ordered :", tracking_item.ordered_quantity)
-                    print("Arrived :", tracking_item.arrived_quantity)
-                    print("Incoming:", incoming_qty)
-
-                    tracking_details.append({
-                        "po_number": po.tally_voucher.voucher_number,
-                        "incoming_qty": incoming_qty,
-                        "stage": current_stage.stage.name if current_stage else None,
-                        "days_in_stage": (
-                            float(days_in_stage)
-                            if days_in_stage is not None
-                            else None
-                        ),
-
-                        "remaining_days": (
-                            float(remaining_days)
-                            if remaining_days is not None
-                            else None
-                        ),
-                        "eta": incoming_date,
-                    })
-
-            elif latest_po and item.expected_delivery_days:
-                expected_dt = latest_po["date"] + timedelta(days=item.expected_delivery_days)
-
-                if expected_dt > today:
-                    incoming_qty = latest_po["qty"]
-                    incoming_date = expected_dt
-
-            # ── GST purchase data (received stock)
-            item_gst_rows = sorted(
-                gst_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_gst = item_gst_rows[0] if item_gst_rows else None
-
-            # ── Core order calculation
-            if tracking_items and tracking_details:
-                delivery_days = max(
-                    1,
-                    round(
-                        min(
-                            t["remaining_days"]
-                            for t in tracking_details
-                            if t["remaining_days"] is not None
-                        )
-                    )
-                )
-            else:
-                delivery_days = item.expected_delivery_days or 30
-
-            total_incoming_qty = sum(
-                t["incoming_qty"]
-                for t in tracking_details
-            )
-            print("=" * 60)
-            print(item.name)
-            print(tracking_details)
-            print("TOTAL =", total_incoming_qty)
-            earliest_eta = min(
-                (
-                    t["eta"]
-                    for t in tracking_details
-                    if t["eta"]
-                ),
-                default=None
-            )
-
-            print("tracking_details =", tracking_details)
-            print("delivery_days =", delivery_days)
-            calc = PurchaseOrderView._calc_order(
-            current_stock       = current_stock,
-            avg_daily           = avg_daily,
-            delivery_days       = delivery_days,
-            incoming_shipments=tracking_details,
-            pred_m1             = pred_m1,
-            pred_m2             = pred_m2,
-            pred_m3             = pred_m3,
-            monthly_growth_rate = monthly_growth_rate,
-            moq                 = item.minimum_order_quantity,
-            is_dead             = is_dead,
-            )
-
-            # ── Stock runway (months current stock lasts at flat avg)
-            months_of_stock = (
-                round(current_stock / (avg_daily * 30), 1)
-                if avg_daily > 0 else None
-            )
-            is_overstocked = months_of_stock is not None and months_of_stock >= 9
-
-            # 1. Sanitize graph data for JSON (Convert Decimals/Dates)
-            json_graph_data = []
-            for d in calc.get("graph_data", []):
-                json_graph_data.append({
-                            "day": d["day"],
-                            "stock": float(d["stock"]),
-                            "buffer_line": float(d["buffer_line"]),
-                            "demand": float(d["demand"]),
-                            "events": [
-                                {
-                                    "po": e["po"],
-                                    "qty": float(e["qty"]),
-                                    "stage": e["stage"],
-                                    "eta": e["eta"].isoformat() if e["eta"] else None,
-                                } for e in d.get("events", [])
-                            ]
-                        })
-
-            # 2. Sanitize tracking details for JSON
-            json_tracking_details = [
-                        {
-                            "po_number": t["po_number"],
-                            "incoming_qty": float(t["incoming_qty"]),
-                            "stage": t["stage"],
-                            "eta": t["eta"].isoformat() if t["eta"] else None,
-                            "remaining_days": (
-                                float(t["remaining_days"])
-                                if t["remaining_days"] is not None
-                                else None
-                            ),
-                        } for t in tracking_details
-                    ]
-
-
-            products_data.append({
-                        "id":                     iid,
-                        "name":                   item.name,
-                        "unit":                   item.unit or "",
-                        "category":               item.category.name if item.category else "—",
-                        "current_stock":          current_stock,
-                        "avg_daily":              round(avg_daily, 2),
-                        "growth_1y":              growth_1y,
-                        "growth_3m":              growth_3m,
-                        "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-                        "pred_m1":                pred_m1,
-                        "pred_m2":                pred_m2,
-                        "pred_m3":                pred_m3,
-                        "is_dead":                is_dead,
-                        #product monthly sales modal
-                        "monthly_sales_json": json.dumps(monthly_sales_breakdown),
-                        "daily_sales_json": json.dumps(daily_sales_breakdown),
-                        # PO data
-                        "po_rows":                item_po_rows,        # all POs (for modal)
-                        "latest_po_qty":          latest_po["qty"]  if latest_po else None,
-                        "latest_po_date":         latest_po["date"] if latest_po else None,
-                        "latest_po_number":       latest_po["voucher_number"] if latest_po else None,
-                        # GST purchase data
-                        "gst_rows":               item_gst_rows,       # all GST purchases (for modal)
-                        "latest_gst_qty":         latest_gst["qty"]  if latest_gst else None,
-                        "latest_gst_date":        latest_gst["date"] if latest_gst else None,
-                        # Transit
-                        "incoming_qty":           total_incoming_qty,
-                        "incoming_date":          earliest_eta,
-                        "tracking_details": tracking_details,
-                        "expected_delivery_days": item.expected_delivery_days,
-                        # Order calc
-                        "order_recommended":      calc["order_recommended"],
-                        "order_final":            calc["order_final"],
-                        "order_urgency":          calc["order_urgency"],
-                        "moq_note":               calc["moq_note"],
-                        "moq":                    item.minimum_order_quantity,
-                        "order_lasts_months":     calc["order_lasts_months"],
-                        "runway_days":            calc.get("runway_days"),
-                        "runway_months":          calc.get("runway_months"),
-                        "reorder_point_days":     calc.get("reorder_point_days"),
-                        "graph_data":             calc.get("graph_data", []),
-                        "calc_steps":             calc["calc_steps"],
-                        # Overstock
-                        "months_of_stock":        months_of_stock,
-                        "is_overstocked":         is_overstocked,
-                        "graph_data_json": json.dumps(json_graph_data),
-                        "graph_meta_json": json.dumps({
-                            "delivery_days": delivery_days,
-                            "reorder_point": calc.get("reorder_point_days", None),
-                            "stockout_day": calc.get("stockout_day"),
-                            "shipments": json_tracking_details,
-                            "today": 0,
-
-                        }),
-                    })
-
-        return render(request, self.template_name, {
-            "categories":           categories,
-            "selected_category_id": int(selected_category_id),
-            "products":             products_data,
-            "today":                today,
-            "hide_dead":            hide_dead,
-        })
-
-#excluding selected customer version
-class PurchaseOrderView(AccountantRequiredMixin, View):
-    template_name = "inventory/purchase_order.html"
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load ALL voucher data once, slice it per item in the loop
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_voucher_data():
-        """
-        Returns three dicts keyed by item_id (int):
-          sales_rows   : list of {"date": date, "qty": float}   — TAX INVOICE
-          po_rows      : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — PURCHASE ORDER vouchers
-          gst_rows     : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — GST PURCHASE (received stock)
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-
-        sales_map = defaultdict(list)
-        credit_note_map = defaultdict(list)
-        po_map    = defaultdict(list)
-        gst_map   = defaultdict(list)
-        internal_customer_map = defaultdict(list)
-
-        # ── All TAX INVOICE stock rows (from April 2025 onwards for sales calc)
-        # We also need older data for 1-year growth, so pull everything and filter in Python
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="TAX INVOICE")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            sales_map[iid].append({
-                "date": row["voucher__date"],
-                "qty":  float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        for row in (
-                VoucherStockItem.objects
-                        .filter(
-                    voucher__voucher_type__iexact="CREDIT NOTE"
-                )
-                .select_related("voucher")
-                .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            credit_note_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        for row in (
-                VoucherStockItem.objects
-                        .filter(voucher__voucher_type__iexact="TAX INVOICE")
-                        .select_related("voucher")
-                        .values(
-                    "item_id",
-                    "quantity",
-                    "voucher__date",
-                    "voucher__party_name"
-                )
-        ):
-            party = (row["voucher__party_name"] or "").upper()
-
-            if not (
-                    "AMEND" in party
-                    or "SMILIGN" in party
-            ):
-                continue
-
-            iid = row["item_id"]
-
-            if not iid:
-                continue
-
-            internal_customer_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "party": row["voucher__party_name"],
-            })
-
-        # ── PURCHASE ORDER vouchers (PO we make, from Dec 2024 onward)
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="PURCHASE ORDER")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            po_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        # ── GST PURCHASE (received/booked into stock)
-        for row in (
-            VoucherStockItem.objects
-            .filter(
-                voucher__voucher_type__in=[
-                    "GST PURCHASE", "Purchase", "gst purchase", "purchase"
-                ]
-            )
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            gst_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        return (
-            sales_map,
-            credit_note_map,
-            internal_customer_map,
-            po_map,
-            gst_map,
-        )
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load Purchase Order Tracking data
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_tracking_data():
-        """
-        Returns dict keyed by InventoryItem.id
-
-        {
-            item_id: PurchaseOrderTrackingItem
-        }
-        """
-
-        print("ACTIVE:",
-              PurchaseOrderTrackingItem.objects.filter(
-                  purchase_order__status="active"
-              ).count())
-
-        print("ARRIVED:",
-              PurchaseOrderTrackingItem.objects.filter(
-                  purchase_order__status="arrived"
-              ).count())
-
-        from collections import defaultdict
-
-        tracking_map = defaultdict(list)
-
-        tracking_items = (
-            PurchaseOrderTrackingItem.objects
-            .filter(purchase_order__status="active")
-            .select_related(
-                "purchase_order",
-                "inventory_item",
-            )
-            .prefetch_related(
-                "purchase_order__stage_logs__stage"
-            )
-        )
-
-        for tracking_item in tracking_items:
-
-            if tracking_item.inventory_item_id:
-                tracking_map[tracking_item.inventory_item_id].append(tracking_item)
-
-        return tracking_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Monthly sales aggregation (from tally data)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _monthly_sales(sales_rows, from_date=None):
-        """
-        Returns sorted list of {"month": "YYYY-MM", "qty": float}
-        Optional from_date to filter.
-        """
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            if from_date and d < from_date:
-                continue
-            by_month[d.strftime("%Y-%m")] += row["qty"]
-        return [{"month": m, "qty": q} for m, q in sorted(by_month.items())]
-
-    @staticmethod
-    def _daily_sales(sales_rows, credit_note_rows, internal_rows):
-
-        by_month = defaultdict(list)
-
-        # Normal Sales
-
-        INTERNAL_CUSTOMERS = (
-            "AMEND",
-            "SMILIGN",
-        )
-        for row in sales_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "party": row.get("party", "Unknown"),
-                "qty": row["qty"],
-                "status": "Included",
-                "reason": "",
-
-            })
-
-        # Credit Notes
-        for row in credit_note_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party", "Unknown"),
-                "status": "Excluded",
-                "reason": "Credit Note",
-
-            })
-
-        # Internal Customers
-        for row in internal_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party", "Unknown"),
-                "status": "Excluded",
-                "reason": "Internal Customer",
-
-            })
-
-        for month in by_month:
-            by_month[month].sort(key=lambda x: x["date"])
-
-        return dict(by_month)
-
-    @staticmethod
-    def _net_sales(item_sales, item_credit_notes):
-
-        if not item_sales:
-            return []
-
-        if not item_credit_notes:
-            return item_sales
-
-        # Work on a copy so we never modify the original sales_map
-        sales = [
-            {
-                "date": row["date"],
-                "qty": float(row["qty"]),
-                "party": row.get("party", "Unknown"),
-            }
-            for row in item_sales
-        ]
-
-        # Process every Credit Note
-        for credit in item_credit_notes:
-
-            remaining_credit = float(credit["qty"])
-            credit_party = credit.get("party")
-            credit_date = credit.get("date")
-
-            if remaining_credit <= 0:
-                continue
-
-            # Oldest sale first (FIFO)
-            for sale in sorted(sales, key=lambda x: x["date"]):
-
-                if remaining_credit <= 0:
-                    break
-
-                # Same customer only
-                if sale["party"] != credit_party:
-                    continue
-
-                # Credit Note cannot cancel a future sale
-                if sale["date"] > credit_date:
-                    continue
-
-                available = sale["qty"]
-
-                if available <= 0:
-                    continue
-
-                deduction = min(available, remaining_credit)
-
-                sale["qty"] -= deduction
-                remaining_credit -= deduction
-
-        # Remove fully cancelled sales
-        return [row for row in sales if row["qty"] > 0]
-
-    @staticmethod
-    def _remove_internal_sales(item_sales, internal_sales):
-
-        if not item_sales:
-            return []
-
-        if not internal_sales:
-            return item_sales
-
-        # Work on a copy
-        sales = [
-            {
-                "date": row["date"],
-                "qty": float(row["qty"]),
-                "party": row.get("party", "Unknown"),
-            }
-            for row in item_sales
-        ]
-
-        # FIFO deduction (same logic as Credit Notes)
-        for internal in internal_sales:
-
-            remaining_qty = float(internal["qty"])
-            internal_party = internal.get("party")
-            internal_date = internal.get("date")
-
-            if remaining_qty <= 0:
-                continue
-
-            for sale in sorted(sales, key=lambda x: x["date"]):
-
-                if remaining_qty <= 0:
-                    break
-
-                sale_party = (sale.get("party") or "").upper()
-
-                if not (
-                        "AMEND" in sale_party or
-                        "SMILIGN" in sale_party
-                ):
-                    continue
-
-                if sale["date"] > internal_date:
-                    continue
-
-                available = sale["qty"]
-
-                if available <= 0:
-                    continue
-
-                deduction = min(available, remaining_qty)
-
-                sale["qty"] -= deduction
-                remaining_qty -= deduction
-
-        return [row for row in sales if row["qty"] > 0]
-    # ─────────────────────────────────────────────────────────────────────────
-    # Average daily sales (tally data, from April 2025)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _avg_daily_from_tally(sales_rows):
-        """
-        Avg daily = total qty sold since April 2025 / number of days since April 2025.
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-        today      = datetime.date.today()
-        total_qty  = sum(
-            row["qty"] for row in sales_rows
-            if row["date"] and row["date"] >= APRIL_2025
-        )
-        days_elapsed = (today - APRIL_2025).days or 1
-        return round(total_qty / days_elapsed, 4)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Growth windows
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _growth_windows(sales_rows):
-        """
-        growth_1y : last 12 months total vs previous 12 months total (all tally data)
-        growth_3m : last  3 months total vs previous  3 months total (tally data)
-
-        Returns (growth_1y, growth_3m) as % floats or None.
-        """
-        if not sales_rows:
-            return None, None
-
-        today   = datetime.date.today()
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            if row["date"]:
-                by_month[row["date"].strftime("%Y-%m")] += row["qty"]
-
-        def _sum_window(offset_start, count):
-            total = 0.0
-            for i in range(offset_start, offset_start + count):
-                key = (today.replace(day=1) - relativedelta(months=i)).strftime("%Y-%m")
-                total += by_month.get(key, 0)
-            return total
-
-        r1y = _sum_window(0,  12);  p1y = _sum_window(12, 12)
-        r3m = _sum_window(0,   3);  p3m = _sum_window(3,   3)
-
-        growth_1y = round((r1y - p1y) / p1y * 100, 1) if p1y else None
-        growth_3m = round((r3m - p3m) / p3m * 100, 1) if p3m else None
-        return growth_1y, growth_3m
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Sales forecast (growth-adjusted)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _forecast_next_3_months(avg_daily, growth_1y, growth_3m, is_dead):
-        """
-        Blended monthly growth = average of growth_1y/12 (monthly equiv) and growth_3m/3.
-        Apply compounding to avg_daily → project M+1, M+2, M+3 monthly totals.
-        Returns (pred_m1, pred_m2, pred_m3) or (None, None, None).
-        """
-        if is_dead or avg_daily <= 0:
-            return None, None, None
-
-        # Convert annual / 3-month growth to per-month growth rates
-        rates = []
-
-        rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-        rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-        if rate_1y is not None and rate_3m is not None:
-            monthly_growth = 0.20 * rate_1y + 0.80 * rate_3m
-        elif rate_3m is not None:
-            monthly_growth = rate_3m  # only 3m available
-        elif rate_1y is not None:
-            monthly_growth = rate_1y  # only 1y available
-        else:
-            monthly_growth = 0.0
-        # adding max 40% growth to
-        monthly_growth = min(monthly_growth, 0.40)
-        # ---------
-        base_monthly = avg_daily * 30
-        m1 = max(0, round(base_monthly * (1 + monthly_growth)))
-        m2 = max(0, round(base_monthly * (1 + monthly_growth) ** 2))
-        m3 = max(0, round(base_monthly * (1 + monthly_growth) ** 3))
-        return m1, m2, m3
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Order calculation
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _calc_order(
-        current_stock,
-        avg_daily,
-        delivery_days,
-        incoming_shipments,
-        pred_m1, pred_m2, pred_m3,
-        monthly_growth_rate,   # decimal e.g. 0.03 for 3%
-        moq,
-        is_dead,
-    ):
-        """
-        ALGORITHM
-        ─────────
-        Inputs:
-          • current_stock
-          • incoming_qty / incoming_date  (open PO, if any within delivery window)
-          • avg_daily                     (from tally, April 2025 onwards)
-          • monthly_growth_rate           (blended from 1y + 3m growth)
-          • delivery_days                 (lead time for this product)
-          • pred_m1/m2/m3                 (growth-adjusted monthly forecast)
-          • 20% buffer stock (hardcoded)
-          • moq
-
-        Steps:
-          1. Project daily consumption with growth for each future day.
-          2. Stack current_stock + incoming_qty (if arriving before new batch).
-          3. Find the day stock (with buffer) runs out → "runway".
-          4. Reorder point = runway_day − delivery_days.
-             If reorder_point <= 0 → order NOW.
-          5. Calculate qty needed to cover 3 months from the reorder-arrival date,
-             adjusted for growth, plus 20% buffer, minus incoming (if arriving after).
-          6. Round up to MOQ if needed.
-
-        Returns a dict with all intermediate values for template rendering + graphing.
-        """
-        BUFFER = 1.20   # 20% safety buffer
-
-        today = datetime.date.today()
-
-        shipments = []
-
-        for shipment in incoming_shipments:
-
-            if not shipment["eta"]:
-                continue
-
-            shipments.append({
-
-                "arrival_day": max(
-                    0,
-                    (shipment["eta"] - today).days
-                ),
-
-                "qty": shipment["incoming_qty"],
-                "po_number": shipment["po_number"],
-                "stage": shipment["stage"],
-                "eta": shipment["eta"],
-                "remaining_days": shipment["remaining_days"],
-                "days_in_stage": shipment["days_in_stage"],
-
-            })
-
-        shipments.sort(
-            key=lambda x: x["arrival_day"]
-        )
-
-        if is_dead:
-            return {
-                "is_dead":           True,
-                "order_recommended": 0,
-                "order_final":       0,
-                "order_urgency":     "dead",
-                "moq_note":          None,
-                "order_lasts_months": None,
-                "runway_days":       None,
-                "reorder_point_days": None,
-                "graph_data":        [],
-                "calc_steps":        {"note": "Product is dead stock — no order recommended."},
-            }
-
-        # ── Step 1: daily growth-adjusted demand projection (180 days horizon)
-        horizon = 180
-        daily_demand = []
-        for day in range(horizon):
-            month_offset = day // 30
-            rate = (1 + monthly_growth_rate) ** month_offset
-            daily_demand.append(avg_daily * rate)
-
-        # # ── Step 2: determine when incoming PO arrives relative to today
-        # incoming_arrives_in = None   # days from today
-        # if incoming_qty > 0 and incoming_date:
-        #     incoming_arrives_in = max(0, (incoming_date - today).days)
-
-        # ── Step 3: simulate stock level day-by-day to find runway
-        stock = float(current_stock)
-        stockout_day = None
-        runway_days = None
-
-        graph_data = []   # for chart: day → {stock, demand_per_day}
-
-
-        for day in range(horizon):
-            # Add incoming stock on its arrival day
-            events_today = []
-
-            for shipment in shipments:
-
-                if shipment["arrival_day"] == day:
-                    stock += shipment["qty"]
-
-                    events_today.append({
-
-                        "po": shipment["po_number"],
-                        "qty": shipment["qty"],
-                        "stage": shipment["stage"],
-                        "eta": shipment["eta"],
-                        "remaining_days": shipment["remaining_days"],
-                        "days_in_stage": shipment["days_in_stage"]
-
-                    })
-
-            demand = daily_demand[day]
-            buffer_threshold = demand * 30 * 3 * BUFFER  # 3-month buffered demand
-
-            graph_data.append({
-                "day": day,
-                "stock": round(max(0, stock), 1),
-                "buffer_line": round(buffer_threshold, 1),
-                "demand": round(demand, 2),
-                "events": events_today,
-                "today": day == 0,
-            })
-
-            stock -= demand
-
-            if stockout_day is None and stock <= 0:
-                stockout_day = day
-
-            # Runway = first day stock goes below 0 (without buffer first)
-            if runway_days is None and stock <= 0:
-                runway_days = day
-
-        if runway_days is None:
-            runway_days = horizon  # Stock lasts beyond horizon
-
-        # ── Step 4: reorder point (days from today)
-        reorder_point_days = runway_days - delivery_days
-
-        # ── Step 5: should we order now?
-        order_now = reorder_point_days <= 0
-
-        # Arrival date of NEW batch if ordered today
-        new_batch_arrival_day = delivery_days
-
-        for point in graph_data:
-            point["reorder_day"] = (
-                    point["day"] == reorder_point_days
-            )
-
-            point["new_order_arrival"] = (
-                    point["day"] == delivery_days
-            )
-
-        # Stock on hand when new batch would arrive (simulate without new order)
-        stock_at_arrival = float(current_stock)
-        for d in range(new_batch_arrival_day):
-            for shipment in shipments:
-
-                if shipment["arrival_day"] == d:
-                    stock_at_arrival += shipment["qty"]
-
-            stock_at_arrival -= daily_demand[d] if d < len(daily_demand) else avg_daily
-        stock_at_arrival = max(0, stock_at_arrival)
-
-        # Demand for 3 months AFTER new batch arrives (with buffer)
-        demand_3m_after = 0.0
-        if pred_m1 is not None:
-            demand_3m_after = (pred_m1 + pred_m2 + pred_m3) * BUFFER
-            demand_source = f"forecast {pred_m1}+{pred_m2}+{pred_m3} × 1.20 buffer"
-        else:
-            demand_3m_after = avg_daily * 90 * BUFFER
-            demand_source = f"flat avg {round(avg_daily,2)}/day × 90 × 1.20 buffer"
-
-        demand_3m_after = round(demand_3m_after)
-
-        # Incoming that arrives AFTER new batch (still helps)
-        incoming_after_new_batch = sum(
-
-            shipment["qty"]
-
-            for shipment in shipments
-
-            if shipment["arrival_day"] > new_batch_arrival_day
-
-        )
-
-        shortfall = max(0, demand_3m_after - stock_at_arrival - incoming_after_new_batch)
-
-        # ── Step 6: urgency
-        if not order_now and shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        elif shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        else:
-            order_recommended = int(round(shortfall))
-            order_urgency     = "urgent" if reorder_point_days <= 0 else "warn"
-
-        # ── MOQ check
-        moq_note    = None
-        order_final = order_recommended
-        if moq and order_recommended > 0 and order_recommended < moq:
-            moq_note    = moq
-            order_final = moq   # round up to MOQ
-
-        # ── How long will order last (months)
-        order_lasts_months = None
-        if avg_daily > 0 and order_final > 0:
-            total_after = stock_at_arrival + order_final + incoming_after_new_batch
-            order_lasts_months = round(total_after / (avg_daily * 30), 1)
-
-
-        # ── Runway in months (current trajectory)
-        runway_months = round(runway_days / 30, 1) if runway_days < horizon else None
-
-        calc_steps = {
-            "current_stock":          current_stock,
-            "avg_daily":              avg_daily,
-            "delivery_days":          delivery_days,
-            "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-            "incoming_shipments": incoming_shipments,
-            "stock_at_arrival":       stock_at_arrival,
-            "demand_3m_after":        demand_3m_after,
-            "demand_source":          demand_source,
-            "shortfall":              round(shortfall),
-            "order_urgency":          order_urgency,
-            "moq":                    moq,
-            "moq_note":               moq_note,
-            "order_final":            order_final,
-            "order_lasts_months":     order_lasts_months,
-            "runway_days":            runway_days,
-            "runway_months":          runway_months,
-            "reorder_point_days":     reorder_point_days,
-            "order_now":              order_now,
-            "pred_m1":                pred_m1,
-            "pred_m2":                pred_m2,
-            "pred_m3":                pred_m3,
-            "buffer_pct":             20,
-            "incoming_after_new_batch": incoming_after_new_batch,
-        }
-
-        return {
-            "is_dead":            False,
-            "order_recommended":  int(round(order_recommended)),
-            "order_final":        int(round(order_final)),
-            "order_urgency":      order_urgency,
-            "moq_note":           moq_note,
-            "order_lasts_months": order_lasts_months,
-            "runway_days":        runway_days,
-            "runway_months":      runway_months,
-            "reorder_point_days": reorder_point_days,
-            "graph_data":         graph_data[:90],  # send 90 days to template
-            "calc_steps":         calc_steps,
-            "stockout_day":       stockout_day,
-        }
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # GET
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def get(self, request):
-        today            = datetime.date.today()
-        ninety_days_ago  = today - timedelta(days=90)
-        APRIL_2025       = datetime.date(2025, 4, 1)
-
-        categories           = Category.objects.all().order_by("name")
-        selected_category_id = request.GET.get("category")
-        hide_dead            = request.GET.get("hide_dead") == "1"
-
-        if not selected_category_id:
-            return render(request, self.template_name, {
-                "categories": categories, "products": None,
-                "selected_category_id": None,
-            })
-
-        # ── Pre-load all voucher data (one DB hit per type)
-        sales_map, credit_note_map, internal_customer_map, po_map, gst_map = (
-            PurchaseOrderView._preload_voucher_data()
-        )
-
-        tracking_item_map = PurchaseOrderView._preload_tracking_data()
-
-        items = (
-            InventoryItem.objects
-            .filter(category_id=selected_category_id)
-            .select_related("category")
-            .order_by("name")
-        )
-
-        products_data = []
-
-        for item in items:
-            iid           = item.id
-            current_stock = float(item.quantity or 0)
-
-            # ── Tally sales rows for this item
-            item_sales = sales_map.get(iid, [])
-
-            item_credit_notes = credit_note_map.get(iid, [])
-
-            item_sales = PurchaseOrderView._net_sales(
-                item_sales,
-                item_credit_notes,
-            )
-
-            item_internal_sales = internal_customer_map.get(iid, [])
-
-            item_sales = PurchaseOrderView._remove_internal_sales(
-                item_sales,
-                item_internal_sales,
-            )
-
-
-            # abhijay change to make modal that shows monthly rpoduct sales
-            monthly_sales_breakdown = PurchaseOrderView._monthly_sales(item_sales)
-
-            daily_sales_breakdown = PurchaseOrderView._daily_sales(
-                item_sales,
-                item_credit_notes,
-                item_internal_sales,
-            )
-            # Dead stock = no TAX INVOICE sale in last 90 days
-            is_dead = not any(
-                row["date"] and row["date"] >= ninety_days_ago
-                for row in item_sales
-            )
-
-            if hide_dead and is_dead:
-                continue
-
-            # ── Avg daily (tally, April 2025 onwards)
-            avg_daily = PurchaseOrderView._avg_daily_from_tally(item_sales)
-
-            # ── Growth
-            growth_1y, growth_3m = PurchaseOrderView._growth_windows(item_sales)
-
-            # Blended monthly growth rate (decimal)
-            rates = []
-            # NEW — weighted: 20% YoY, 80% last-3m
-            rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-            rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-            if rate_1y is not None and rate_3m is not None:
-                monthly_growth_rate = 0.20 * rate_1y + 0.80 * rate_3m
-            elif rate_3m is not None:
-                monthly_growth_rate = rate_3m  # only 3m available
-            elif rate_1y is not None:
-                monthly_growth_rate = rate_1y  # only 1y available
-            else:
-                monthly_growth_rate = 0.0
-            # adding 40% cap on growth
-            monthly_growth_rate = min(monthly_growth_rate, 0.4)
-            # -------
-            # ── Forecast
-            pred_m1, pred_m2, pred_m3 = PurchaseOrderView._forecast_next_3_months(
-                avg_daily, growth_1y, growth_3m, is_dead
-            )
-
-            # ── PO data (purchase order vouchers we made)
-            item_po_rows = sorted(
-                po_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_po = item_po_rows[0] if item_po_rows else None
-
-
-
-            incoming_qty = 0
-            incoming_date = None
-
-            tracking_details = []
-
-            tracking_items = tracking_item_map.get(item.id, [])
-
-            print("=" * 80)
-            print(item.name)
-            print("Tracking items:", len(tracking_items))
-
-            for t in tracking_items:
-                print(
-                    "PO:",
-                    t.purchase_order.id,
-                    "Status:",
-                    t.purchase_order.status,
-                    "Ordered:",
-                    t.ordered_quantity,
-                    "Arrived:",
-                    t.arrived_quantity,
-                )
-
-            if tracking_items:
-
-                for tracking_item in tracking_items:
-                    po = tracking_item.purchase_order
-
-                    current_stage = get_current_stage(po)
-
-                    remaining_days = get_remaining_days(po)
-                    days_in_stage = get_days_in_current_stage(po)
-                    print("=" * 60)
-                    print("PO:", po.tally_voucher.voucher_number)
-
-                    # Print every date-related field on PurchaseOrderTracking
-                    print("arrival_datetime:", po.arrival_datetime)
-
-                    # If you have any of these fields, print them too:
-                    # print("expected_arrival_date:", po.expected_arrival_date)
-                    # print("eta:", po.eta)
-
-                    print("Function ETA:", get_expected_arrival_date(po))
-                    incoming_date = get_expected_arrival_date(po)
-
-
-
-                    incoming_qty = max(
-                        0,
-                        float(tracking_item.ordered_quantity)
-                        - float(tracking_item.arrived_quantity or 0)
-                    )
-
-                    print("=" * 50)
-                    print("Item:", item.name)
-                    print("Ordered :", tracking_item.ordered_quantity)
-                    print("Arrived :", tracking_item.arrived_quantity)
-                    print("Incoming:", incoming_qty)
-
-                    tracking_details.append({
-                        "po_number": po.tally_voucher.voucher_number,
-                        "incoming_qty": incoming_qty,
-                        "stage": current_stage.stage.name if current_stage else None,
-                        "days_in_stage": (
-                            float(days_in_stage)
-                            if days_in_stage is not None
-                            else None
-                        ),
-
-                        "remaining_days": (
-                            float(remaining_days)
-                            if remaining_days is not None
-                            else None
-                        ),
-                        "eta": incoming_date,
-                    })
-
-            elif latest_po and item.expected_delivery_days:
-                expected_dt = latest_po["date"] + timedelta(days=item.expected_delivery_days)
-
-                if expected_dt > today:
-                    incoming_qty = latest_po["qty"]
-                    incoming_date = expected_dt
-
-            # ── GST purchase data (received stock)
-            item_gst_rows = sorted(
-                gst_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_gst = item_gst_rows[0] if item_gst_rows else None
-
-            # ── Core order calculation
-            if tracking_items and tracking_details:
-                delivery_days = max(
-                    1,
-                    round(
-                        min(
-                            t["remaining_days"]
-                            for t in tracking_details
-                            if t["remaining_days"] is not None
-                        )
-                    )
-                )
-            else:
-                delivery_days = item.expected_delivery_days or 30
-
-            total_incoming_qty = sum(
-                t["incoming_qty"]
-                for t in tracking_details
-            )
-            print("=" * 60)
-            print(item.name)
-            print(tracking_details)
-            print("TOTAL =", total_incoming_qty)
-            earliest_eta = min(
-                (
-                    t["eta"]
-                    for t in tracking_details
-                    if t["eta"]
-                ),
-                default=None
-            )
-
-            print("tracking_details =", tracking_details)
-            print("delivery_days =", delivery_days)
-            calc = PurchaseOrderView._calc_order(
-            current_stock       = current_stock,
-            avg_daily           = avg_daily,
-            delivery_days       = delivery_days,
-            incoming_shipments=tracking_details,
-            pred_m1             = pred_m1,
-            pred_m2             = pred_m2,
-            pred_m3             = pred_m3,
-            monthly_growth_rate = monthly_growth_rate,
-            moq                 = item.minimum_order_quantity,
-            is_dead             = is_dead,
-            )
-
-            # ── Stock runway (months current stock lasts at flat avg)
-            months_of_stock = (
-                round(current_stock / (avg_daily * 30), 1)
-                if avg_daily > 0 else None
-            )
-            is_overstocked = months_of_stock is not None and months_of_stock >= 9
-
-            # 1. Sanitize graph data for JSON (Convert Decimals/Dates)
-            json_graph_data = []
-            for d in calc.get("graph_data", []):
-                json_graph_data.append({
-                            "day": d["day"],
-                            "stock": float(d["stock"]),
-                            "buffer_line": float(d["buffer_line"]),
-                            "demand": float(d["demand"]),
-                            "events": [
-                                {
-                                    "po": e["po"],
-                                    "qty": float(e["qty"]),
-                                    "stage": e["stage"],
-                                    "eta": e["eta"].isoformat() if e["eta"] else None,
-                                } for e in d.get("events", [])
-                            ]
-                        })
-
-            # 2. Sanitize tracking details for JSON
-            json_tracking_details = [
-                        {
-                            "po_number": t["po_number"],
-                            "incoming_qty": float(t["incoming_qty"]),
-                            "stage": t["stage"],
-                            "eta": t["eta"].isoformat() if t["eta"] else None,
-                            "remaining_days": (
-                                float(t["remaining_days"])
-                                if t["remaining_days"] is not None
-                                else None
-                            ),
-                        } for t in tracking_details
-                    ]
-
-
-            products_data.append({
-                        "id":                     iid,
-                        "name":                   item.name,
-                        "unit":                   item.unit or "",
-                        "category":               item.category.name if item.category else "—",
-                        "current_stock":          current_stock,
-                        "avg_daily":              round(avg_daily, 2),
-                        "growth_1y":              growth_1y,
-                        "growth_3m":              growth_3m,
-                        "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-                        "pred_m1":                pred_m1,
-                        "pred_m2":                pred_m2,
-                        "pred_m3":                pred_m3,
-                        "is_dead":                is_dead,
-                        #product monthly sales modal
-                        "monthly_sales_json": json.dumps(monthly_sales_breakdown),
-                        "daily_sales_json": json.dumps(daily_sales_breakdown),
-                        # PO data
-                        "po_rows":                item_po_rows,        # all POs (for modal)
-                        "latest_po_qty":          latest_po["qty"]  if latest_po else None,
-                        "latest_po_date":         latest_po["date"] if latest_po else None,
-                        "latest_po_number":       latest_po["voucher_number"] if latest_po else None,
-                        # GST purchase data
-                        "gst_rows":               item_gst_rows,       # all GST purchases (for modal)
-                        "latest_gst_qty":         latest_gst["qty"]  if latest_gst else None,
-                        "latest_gst_date":        latest_gst["date"] if latest_gst else None,
-                        # Transit
-                        "incoming_qty":           total_incoming_qty,
-                        "incoming_date":          earliest_eta,
-                        "tracking_details": tracking_details,
-                        "expected_delivery_days": item.expected_delivery_days,
-                        # Order calc
-                        "order_recommended":      calc["order_recommended"],
-                        "order_final":            calc["order_final"],
-                        "order_urgency":          calc["order_urgency"],
-                        "moq_note":               calc["moq_note"],
-                        "moq":                    item.minimum_order_quantity,
-                        "order_lasts_months":     calc["order_lasts_months"],
-                        "runway_days":            calc.get("runway_days"),
-                        "runway_months":          calc.get("runway_months"),
-                        "reorder_point_days":     calc.get("reorder_point_days"),
-                        "graph_data":             calc.get("graph_data", []),
-                        "calc_steps":             calc["calc_steps"],
-                        # Overstock
-                        "months_of_stock":        months_of_stock,
-                        "is_overstocked":         is_overstocked,
-                        "graph_data_json": json.dumps(json_graph_data),
-                        "graph_meta_json": json.dumps({
-                            "delivery_days": delivery_days,
-                            "reorder_point": calc.get("reorder_point_days", None),
-                            "stockout_day": calc.get("stockout_day"),
-                            "shipments": json_tracking_details,
-                            "today": 0,
-
-                        }),
-                    })
-
-        return render(request, self.template_name, {
-            "categories":           categories,
-            "selected_category_id": int(selected_category_id),
-            "products":             products_data,
-            "today":                today,
-            "hide_dead":            hide_dead,
-        })
-
-
-#fixing bugs
-
-
-class PurchaseOrderView(AccountantRequiredMixin, View):
-    template_name = "inventory/purchase_order.html"
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load ALL voucher data once, slice it per item in the loop
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_voucher_data():
-        """
-        Returns three dicts keyed by item_id (int):
-          sales_rows   : list of {"date": date, "qty": float}   — TAX INVOICE
-          po_rows      : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — PURCHASE ORDER vouchers
-          gst_rows     : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — GST PURCHASE (received stock)
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-
-        sales_map = defaultdict(list)
-        credit_note_map = defaultdict(list)
-        po_map = defaultdict(list)
-        gst_map = defaultdict(list)
-        internal_customer_map = defaultdict(list)
-
-        # ── All TAX INVOICE stock rows (from April 2025 onwards for sales calc)
-        # We also need older data for 1-year growth, so pull everything and filter in Python
-        for row in (
-                VoucherStockItem.objects
-                        .filter(voucher__voucher_type__iexact="TAX INVOICE")
-                        .select_related("voucher")
-                        .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            sales_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        for row in (
-                VoucherStockItem.objects
-                        .filter(
-                    voucher__voucher_type__iexact="CREDIT NOTE"
-                )
-                        .select_related("voucher")
-                        .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            credit_note_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        for row in (
-                VoucherStockItem.objects
-                        .filter(voucher__voucher_type__iexact="TAX INVOICE")
-                        .select_related("voucher")
-                        .values(
-                    "item_id",
-                    "quantity",
-                    "voucher__date",
-                    "voucher__party_name"
-                )
-        ):
-            party = (row["voucher__party_name"] or "").upper()
-
-            if not (
-                    "AMEND" in party
-                    or "SMILIGN" in party
-            ):
-                continue
-
-            iid = row["item_id"]
-
-            if not iid:
-                continue
-
-            internal_customer_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "party": row["voucher__party_name"],
-            })
-
-        # ── PURCHASE ORDER vouchers (PO we make, from Dec 2024 onward)
-        for row in (
-                VoucherStockItem.objects
-                        .filter(voucher__voucher_type__iexact="PURCHASE ORDER")
-                        .select_related("voucher")
-                        .values("item_id", "quantity", "voucher__date",
-                                "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            po_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party": row["voucher__party_name"],
-            })
-
-        # ── GST PURCHASE (received/booked into stock)
-        for row in (
-                VoucherStockItem.objects
-                        .filter(
-                    voucher__voucher_type__in=[
-                        "GST PURCHASE", "Purchase", "gst purchase", "purchase"
-                    ]
-                )
-                        .select_related("voucher")
-                        .values("item_id", "quantity", "voucher__date",
-                                "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            gst_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party": row["voucher__party_name"],
-            })
-
-        return (
-            sales_map,
-            credit_note_map,
-            internal_customer_map,
-            po_map,
-            gst_map,
-        )
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load Purchase Order Tracking data
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_tracking_data():
-        """
-        Returns dict keyed by InventoryItem.id
-
-        {
-            item_id: PurchaseOrderTrackingItem
-        }
-        """
-
-        from collections import defaultdict
-
-        tracking_map = defaultdict(list)
-
-        tracking_items = (
-            PurchaseOrderTrackingItem.objects
-            .filter(purchase_order__status__in=["active", "arrived"])
-            .select_related(
-                "purchase_order",
-                "inventory_item",
-            )
-            .prefetch_related(
-                "purchase_order__stage_logs__stage"
-            )
-        )
-
-        for tracking_item in tracking_items:
-
-            if tracking_item.inventory_item_id:
-                tracking_map[tracking_item.inventory_item_id].append(tracking_item)
-
-        return tracking_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Monthly sales aggregation (from tally data)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _monthly_sales(sales_rows, from_date=None):
-        """
-        Returns sorted list of {"month": "YYYY-MM", "qty": float}
-        Optional from_date to filter.
-        """
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            if from_date and d < from_date:
-                continue
-            by_month[d.strftime("%Y-%m")] += row["qty"]
-        return [{"month": m, "qty": q} for m, q in sorted(by_month.items())]
-
-    @staticmethod
-    def _daily_sales(sales_rows, credit_note_rows, internal_rows):
-
-        by_month = defaultdict(list)
-
-        # Normal Sales
-
-        INTERNAL_CUSTOMERS = (
-            "AMEND",
-            "SMILIGN",
-        )
-        for row in sales_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "party": row.get("party", "Unknown"),
-                "qty": row["qty"],
-                "status": "Included",
-                "reason": "",
-
-            })
-
-        # Credit Notes
-        for row in credit_note_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party", "Unknown"),
-                "status": "Excluded",
-                "reason": "Credit Note",
-
-            })
-
-        # Internal Customers
-        for row in internal_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party", "Unknown"),
-                "status": "Excluded",
-                "reason": "Internal Customer",
-
-            })
-
-        for month in by_month:
-            by_month[month].sort(key=lambda x: x["date"])
-
-        return dict(by_month)
-
-    @staticmethod
-    def _net_sales(item_sales, item_credit_notes):
-
-        if not item_sales:
-            return []
-
-        if not item_credit_notes:
-            return item_sales
-
-        # Work on a copy so we never modify the original sales_map
-        sales = [
-            {
-                "date": row["date"],
-                "qty": float(row["qty"]),
-                "party": row.get("party", "Unknown"),
-            }
-            for row in item_sales
-        ]
-
-        # Process every Credit Note
-        for credit in item_credit_notes:
-
-            remaining_credit = float(credit["qty"])
-            credit_party = credit.get("party")
-            credit_date = credit.get("date")
-
-            if remaining_credit <= 0:
-                continue
-
-            # Oldest sale first (FIFO)
-            for sale in sorted(sales, key=lambda x: x["date"]):
-
-                if remaining_credit <= 0:
-                    break
-
-                # Same customer only
-                if sale["party"] != credit_party:
-                    continue
-
-                # Credit Note cannot cancel a future sale
-                if sale["date"] > credit_date:
-                    continue
-
-                available = sale["qty"]
-
-                if available <= 0:
-                    continue
-
-                deduction = min(available, remaining_credit)
-
-                sale["qty"] -= deduction
-                remaining_credit -= deduction
-
-        # Remove fully cancelled sales
-        return [row for row in sales if row["qty"] > 0]
-
-    @staticmethod
-    def _remove_internal_sales(item_sales, internal_sales):
-
-        if not item_sales:
-            return []
-
-        if not internal_sales:
-            return item_sales
-
-        # Work on a copy
-        sales = [
-            {
-                "date": row["date"],
-                "qty": float(row["qty"]),
-                "party": row.get("party", "Unknown"),
-            }
-            for row in item_sales
-        ]
-
-        # FIFO deduction (same logic as Credit Notes)
-        for internal in internal_sales:
-
-            remaining_qty = float(internal["qty"])
-            internal_party = internal.get("party")
-            internal_date = internal.get("date")
-
-            if remaining_qty <= 0:
-                continue
-
-            for sale in sorted(sales, key=lambda x: x["date"]):
-
-                if remaining_qty <= 0:
-                    break
-
-                sale_party = (sale.get("party") or "").upper()
-
-                if not (
-                        "AMEND" in sale_party or
-                        "SMILIGN" in sale_party
-                ):
-                    continue
-
-                if sale["date"] > internal_date:
-                    continue
-
-                available = sale["qty"]
-
-                if available <= 0:
-                    continue
-
-                deduction = min(available, remaining_qty)
-
-                sale["qty"] -= deduction
-                remaining_qty -= deduction
-
-        return [row for row in sales if row["qty"] > 0]
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Average daily sales (tally data, from April 2025)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _avg_daily_from_tally(sales_rows):
-        """
-        Avg daily = total qty sold since April 2025 / number of days since April 2025.
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-        today = datetime.date.today()
-        total_qty = sum(
-            row["qty"] for row in sales_rows
-            if row["date"] and row["date"] >= APRIL_2025
-        )
-        days_elapsed = (today - APRIL_2025).days or 1
-        return round(total_qty / days_elapsed, 4)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Growth windows
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _growth_windows(sales_rows):
-        """
-        growth_1y : last 12 months total vs previous 12 months total (all tally data)
-        growth_3m : last  3 months total vs previous  3 months total (tally data)
-
-        Returns (growth_1y, growth_3m) as % floats or None.
-        """
-        if not sales_rows:
-            return None, None
-
-        today = datetime.date.today()
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            if row["date"]:
-                by_month[row["date"].strftime("%Y-%m")] += row["qty"]
-
-        def _sum_window(offset_start, count):
-            total = 0.0
-            for i in range(offset_start, offset_start + count):
-                key = (today.replace(day=1) - relativedelta(months=i)).strftime("%Y-%m")
-                total += by_month.get(key, 0)
-            return total
-
-        r1y = _sum_window(0, 12);
-        p1y = _sum_window(12, 12)
-        r3m = _sum_window(0, 3);
-        p3m = _sum_window(3, 3)
-
-        growth_1y = round((r1y - p1y) / p1y * 100, 1) if p1y else None
-        growth_3m = round((r3m - p3m) / p3m * 100, 1) if p3m else None
-        return growth_1y, growth_3m
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Sales forecast (growth-adjusted)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _forecast_next_3_months(avg_daily, growth_1y, growth_3m, is_dead):
-        """
-        Blended monthly growth = average of growth_1y/12 (monthly equiv) and growth_3m/3.
-        Apply compounding to avg_daily → project M+1, M+2, M+3 monthly totals.
-        Returns (pred_m1, pred_m2, pred_m3) or (None, None, None).
-        """
-        if is_dead or avg_daily <= 0:
-            return None, None, None
-
-        # Convert annual / 3-month growth to per-month growth rates
-        rates = []
-
-        rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-        rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-        if rate_1y is not None and rate_3m is not None:
-            monthly_growth = 0.20 * rate_1y + 0.80 * rate_3m
-        elif rate_3m is not None:
-            monthly_growth = rate_3m  # only 3m available
-        elif rate_1y is not None:
-            monthly_growth = rate_1y  # only 1y available
-        else:
-            monthly_growth = 0.0
-        # adding max 40% growth to
-        monthly_growth = min(monthly_growth, 0.40)
-        # ---------
-        base_monthly = avg_daily * 30
-        m1 = max(0, round(base_monthly * (1 + monthly_growth)))
-        m2 = max(0, round(base_monthly * (1 + monthly_growth) ** 2))
-        m3 = max(0, round(base_monthly * (1 + monthly_growth) ** 3))
-        return m1, m2, m3
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Order calculation
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _calc_order(
-            current_stock,
-            avg_daily,
-            delivery_days,
-            incoming_shipments,
-            pred_m1, pred_m2, pred_m3,
-            monthly_growth_rate,  # decimal e.g. 0.03 for 3%
-            moq,
-            is_dead,
-    ):
-        """
-        ALGORITHM
-        ─────────
-        Inputs:
-          • current_stock
-          • incoming_qty / incoming_date  (open PO, if any within delivery window)
-          • avg_daily                     (from tally, April 2025 onwards)
-          • monthly_growth_rate           (blended from 1y + 3m growth)
-          • delivery_days                 (lead time for this product)
-          • pred_m1/m2/m3                 (growth-adjusted monthly forecast)
-          • 20% buffer stock (hardcoded)
-          • moq
-
-        Steps:
-          1. Project daily consumption with growth for each future day.
-          2. Stack current_stock + incoming_qty (if arriving before new batch).
-          3. Find the day stock (with buffer) runs out → "runway".
-          4. Reorder point = runway_day − delivery_days.
-             If reorder_point <= 0 → order NOW.
-          5. Calculate qty needed to cover 3 months from the reorder-arrival date,
-             adjusted for growth, plus 20% buffer, minus incoming (if arriving after).
-          6. Round up to MOQ if needed.
-
-        Returns a dict with all intermediate values for template rendering + graphing.
-        """
-        BUFFER = 1.20  # 20% safety buffer
-
-        today = datetime.date.today()
-
-        shipments = []
-
-        for shipment in incoming_shipments:
-            arrival_day = shipment.get("arrival_day")
-
-            if arrival_day is None:
-                continue
-
-            shipments.append({
-                "arrival_day": max(0, int(arrival_day)),
-                "qty": float(shipment.get("incoming_qty") or 0),
-                "po_number": shipment.get("po_number"),
-                "stage": shipment.get("stage"),
-                "eta": shipment.get("eta"),
-                "remaining_days": shipment.get("remaining_days"),
-                "days_in_stage": shipment.get("days_in_stage"),
-                "type": shipment.get("type"),
-            })
-
-        shipments.sort(
-            key=lambda x: x["arrival_day"]
-        )
-
-        if is_dead:
-            return {
-                "is_dead": True,
-                "order_recommended": 0,
-                "order_final": 0,
-                "order_urgency": "dead",
-                "moq_note": None,
-                "order_lasts_months": None,
-                "runway_days": None,
-                "reorder_point_days": None,
-                "graph_data": [],
-                "calc_steps": {"note": "Product is dead stock — no order recommended."},
-            }
-
-        # ── Step 1: daily growth-adjusted demand projection (180 days horizon)
-        horizon = 180
-        daily_demand = []
-        for day in range(horizon):
-            month_offset = day // 30
-            rate = (1 + monthly_growth_rate) ** month_offset
-            daily_demand.append(avg_daily * rate)
-
-        # # ── Step 2: determine when incoming PO arrives relative to today
-        # incoming_arrives_in = None   # days from today
-        # if incoming_qty > 0 and incoming_date:
-        #     incoming_arrives_in = max(0, (incoming_date - today).days)
-
-        # ── Step 3: simulate stock level day-by-day to find runway
-        stock = float(current_stock)
-        stockout_day = None
-        runway_days = None
-
-        graph_data = []  # for chart: day → {stock, demand_per_day}
-
-        for day in range(horizon):
-            # Add incoming stock on its arrival day
-            events_today = []
-
-            for shipment in shipments:
-
-                if shipment["arrival_day"] == day:
-                    stock += shipment["qty"]
-
-                    events_today.append({
-
-                        "po": shipment["po_number"],
-                        "qty": shipment["qty"],
-                        "stage": shipment["stage"],
-                        "eta": shipment["eta"],
-                        "remaining_days": shipment["remaining_days"],
-                        "days_in_stage": shipment["days_in_stage"],
-                        "type": shipment.get("type"),
-
-                    })
-
-            demand = daily_demand[day]
-            buffer_threshold = demand * 30 * 3 * BUFFER  # 3-month buffered demand
-
-            graph_data.append({
-                "day": day,
-                "stock": round(max(0, stock), 1),
-                "buffer_line": round(buffer_threshold, 1),
-                "demand": round(demand, 2),
-                "events": events_today,
-                "today": day == 0,
-            })
-
-            stock -= demand
-
-            if stockout_day is None and stock <= 0:
-                stockout_day = day
-
-            # Runway = first day stock goes below 0 (without buffer first)
-            if runway_days is None and stock <= 0:
-                runway_days = day
-
-        if runway_days is None:
-            runway_days = horizon  # Stock lasts beyond horizon
-
-        # ── Step 4: reorder point (days from today)
-        reorder_point_days = runway_days - delivery_days
-
-        # ── Step 5: should we order now?
-        order_now = reorder_point_days <= 0
-
-        # Arrival date of NEW batch if ordered today
-        new_batch_arrival_day = delivery_days
-
-        for point in graph_data:
-            point["reorder_day"] = (
-                    point["day"] == reorder_point_days
-            )
-
-            point["new_order_arrival"] = (
-                    point["day"] == delivery_days
-            )
-
-        # Stock on hand when NEW batch arrives
-        stock_at_arrival = float(current_stock)
-
-        for d in range(new_batch_arrival_day + 1):
-
-            # Add all existing PO quantities arriving on this day
-            for shipment in shipments:
-                if shipment["arrival_day"] == d:
-                    stock_at_arrival += shipment["qty"]
-
-            # Consume demand only for days BEFORE the new PO arrives
-            if d < new_batch_arrival_day:
-                stock_at_arrival -= (
-                    daily_demand[d]
-                    if d < len(daily_demand)
-                    else avg_daily
-                )
-
-        stock_at_arrival = max(0, stock_at_arrival)
-
-        # Demand for 3 months AFTER new batch arrives (with buffer)
-        demand_3m_after = 0.0
-        if pred_m1 is not None:
-            demand_3m_after = (pred_m1 + pred_m2 + pred_m3) * BUFFER
-            demand_source = f"forecast {pred_m1}+{pred_m2}+{pred_m3} × 1.20 buffer"
-        else:
-            demand_3m_after = avg_daily * 90 * BUFFER
-            demand_source = f"flat avg {round(avg_daily, 2)}/day × 90 × 1.20 buffer"
-
-        demand_3m_after = round(demand_3m_after)
-
-        # Incoming that arrives AFTER new batch (still helps)
-        incoming_after_new_batch = sum(
-
-            shipment["qty"]
-
-            for shipment in shipments
-
-            if shipment["arrival_day"] > new_batch_arrival_day
-
-        )
-
-        shortfall = max(0, demand_3m_after - stock_at_arrival - incoming_after_new_batch)
-
-        # ── Step 6: urgency
-        if not order_now and shortfall == 0:
-            order_recommended = 0
-            order_urgency = "ok"
-        elif shortfall == 0:
-            order_recommended = 0
-            order_urgency = "ok"
-        else:
-            order_recommended = int(round(shortfall))
-            order_urgency = "urgent" if reorder_point_days <= 0 else "warn"
-
-        # ── MOQ check
-        moq_note = None
-        order_final = order_recommended
-        if moq and order_recommended > 0 and order_recommended < moq:
-            moq_note = moq
-            order_final = moq  # round up to MOQ
-
-        # ── How long will order last (months)
-        order_lasts_months = None
-        if avg_daily > 0 and order_final > 0:
-            total_after = stock_at_arrival + order_final + incoming_after_new_batch
-            order_lasts_months = round(total_after / (avg_daily * 30), 1)
-
-        # ── Runway in months (current trajectory)
-        runway_months = round(runway_days / 30, 1) if runway_days < horizon else None
-
-        calc_steps = {
-            "current_stock": current_stock,
-            "avg_daily": avg_daily,
-            "delivery_days": delivery_days,
-            "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-            "incoming_shipments": incoming_shipments,
-            "stock_at_arrival": stock_at_arrival,
-            "demand_3m_after": demand_3m_after,
-            "demand_source": demand_source,
-            "shortfall": round(shortfall),
-            "order_urgency": order_urgency,
-            "moq": moq,
-            "moq_note": moq_note,
-            "order_final": order_final,
-            "order_lasts_months": order_lasts_months,
-            "runway_days": runway_days,
-            "runway_months": runway_months,
-            "reorder_point_days": reorder_point_days,
-            "order_now": order_now,
-            "pred_m1": pred_m1,
-            "pred_m2": pred_m2,
-            "pred_m3": pred_m3,
-            "buffer_pct": 20,
-            "incoming_after_new_batch": incoming_after_new_batch,
-        }
-
-        return {
-            "is_dead": False,
-            "order_recommended": int(round(order_recommended)),
-            "order_final": int(round(order_final)),
-            "order_urgency": order_urgency,
-            "moq_note": moq_note,
-            "order_lasts_months": order_lasts_months,
-            "runway_days": runway_days,
-            "runway_months": runway_months,
-            "reorder_point_days": reorder_point_days,
-            "graph_data": graph_data[:90],  # send 90 days to template
-            "calc_steps": calc_steps,
-            "stockout_day": stockout_day,
-        }
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # GET
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def get(self, request):
-        today = datetime.date.today()
-        ninety_days_ago = today - timedelta(days=90)
-        APRIL_2025 = datetime.date(2025, 4, 1)
-
-        categories = Category.objects.all().order_by("name")
-        selected_category_id = request.GET.get("category")
-        hide_dead = request.GET.get("hide_dead") == "1"
-
-        if not selected_category_id:
-            return render(request, self.template_name, {
-                "categories": categories, "products": None,
-                "selected_category_id": None,
-            })
-
-        # ── Pre-load all voucher data (one DB hit per type)
-        sales_map, credit_note_map, internal_customer_map, po_map, gst_map = (
-            PurchaseOrderView._preload_voucher_data()
-        )
-
-        tracking_item_map = PurchaseOrderView._preload_tracking_data()
-
-        items = (
-            InventoryItem.objects
-            .filter(category_id=selected_category_id)
-            .select_related("category")
-            .order_by("name")
-        )
-
-        products_data = []
-
-        for item in items:
-            iid = item.id
-            current_stock = float(item.quantity or 0)
-
-            # ── Tally sales rows for this item
-            item_sales = sales_map.get(iid, [])
-
-            item_credit_notes = credit_note_map.get(iid, [])
-
-            item_sales = PurchaseOrderView._net_sales(
-                item_sales,
-                item_credit_notes,
-            )
-
-            item_internal_sales = internal_customer_map.get(iid, [])
-
-            item_sales = PurchaseOrderView._remove_internal_sales(
-                item_sales,
-                item_internal_sales,
-            )
-
-            # abhijay change to make modal that shows monthly rpoduct sales
-            monthly_sales_breakdown = PurchaseOrderView._monthly_sales(item_sales)
-
-            daily_sales_breakdown = PurchaseOrderView._daily_sales(
-                item_sales,
-                item_credit_notes,
-                item_internal_sales,
-            )
-            # Dead stock = no TAX INVOICE sale in last 90 days
-            is_dead = not any(
-                row["date"] and row["date"] >= ninety_days_ago
-                for row in item_sales
-            )
-
-            if hide_dead and is_dead:
-                continue
-
-            # ── Avg daily (tally, April 2025 onwards)
-            avg_daily = PurchaseOrderView._avg_daily_from_tally(item_sales)
-
-            # ── Growth
-            growth_1y, growth_3m = PurchaseOrderView._growth_windows(item_sales)
-
-            # Blended monthly growth rate (decimal)
-            rates = []
-            # NEW — weighted: 20% YoY, 80% last-3m
-            rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-            rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-            if rate_1y is not None and rate_3m is not None:
-                monthly_growth_rate = 0.20 * rate_1y + 0.80 * rate_3m
-            elif rate_3m is not None:
-                monthly_growth_rate = rate_3m  # only 3m available
-            elif rate_1y is not None:
-                monthly_growth_rate = rate_1y  # only 1y available
-            else:
-                monthly_growth_rate = 0.0
-            # adding 40% cap on growth
-            monthly_growth_rate = min(monthly_growth_rate, 0.4)
-            # -------
-            # ── Forecast
-            pred_m1, pred_m2, pred_m3 = PurchaseOrderView._forecast_next_3_months(
-                avg_daily, growth_1y, growth_3m, is_dead
-            )
-
-            # ── PO data (purchase order vouchers we made)
-            item_po_rows = sorted(
-                po_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_po = item_po_rows[0] if item_po_rows else None
-
-            incoming_qty = 0
-            incoming_date = None
-
-            tracking_details = []
-
-            tracking_items = tracking_item_map.get(item.id, [])
-
-            print("=" * 80)
-            print(item.name)
-            print("Tracking items:", len(tracking_items))
-
-            for t in tracking_items:
-                print(
-                    "PO:",
-                    t.purchase_order.id,
-                    "Status:",
-                    t.purchase_order.status,
-                    "Ordered:",
-                    t.ordered_quantity,
-                    "Arrived:",
-                    t.arrived_quantity,
-                )
-
-            if tracking_items:
-
-                for tracking_item in tracking_items:
-                    po = tracking_item.purchase_order
-
-                    current_stage = get_current_stage(po)
-
-                    remaining_days = get_remaining_days(po)
-                    days_in_stage = get_days_in_current_stage(po)
-                    print("=" * 60)
-                    print("PO:", po.tally_voucher.voucher_number)
-
-                    # Print every date-related field on PurchaseOrderTracking
-                    print("arrival_datetime:", po.arrival_datetime)
-
-                    # If you have any of these fields, print them too:
-                    # print("expected_arrival_date:", po.expected_arrival_date)
-                    # print("eta:", po.eta)
-
-                    print("Function ETA:", get_expected_arrival_date(po))
-                    incoming_date = get_expected_arrival_date(po)
-
-                    ordered_qty = float(
-                        tracking_item.ordered_quantity or 0
-                    )
-
-                    arrived_qty = float(
-                        tracking_item.arrived_quantity or 0
-                    )
-
-                    pending_qty = max(
-                        0,
-                        ordered_qty - arrived_qty
-                    )
-
-                    # Only pending quantity should appear in transit table
-                    if pending_qty > 0:
-                        tracking_details.append({
-                            "po_number": po.tally_voucher.voucher_number,
-
-                            # Already physically received
-                            "arrived_qty": arrived_qty,
-
-                            # Still waiting to arrive
-                            "incoming_qty": pending_qty,
-
-                            "stage": (
-                                current_stage.stage.name
-                                if current_stage
-                                else None
-                            ),
-
-                            "days_in_stage": (
-                                float(days_in_stage)
-                                if days_in_stage is not None
-                                else None
-                            ),
-
-                            "remaining_days": (
-                                float(remaining_days)
-                                if remaining_days is not None
-                                else None
-                            ),
-
-                            "eta": incoming_date,
-
-                            "type": "pending",
-                        })
-
-            elif latest_po and item.expected_delivery_days:
-                expected_dt = latest_po["date"] + timedelta(days=item.expected_delivery_days)
-
-                if expected_dt > today:
-                    incoming_qty = latest_po["qty"]
-                    incoming_date = expected_dt
-
-            # ── GST purchase data (received stock)
-            item_gst_rows = sorted(
-                gst_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_gst = item_gst_rows[0] if item_gst_rows else None
-
-            # ── Core order calculation
-
-            delivery_days = item.expected_delivery_days or 30
-
-            total_incoming_qty = sum(
-                t["incoming_qty"]
-                for t in tracking_details
-            )
-
-            earliest_eta = min(
-                (
-                    t["eta"]
-                    for t in tracking_details
-                    if t["eta"]
-                ),
-                default=None
-            )
-
-            incoming_shipments = []
-
-            for t in tracking_details:
-
-                # Quantity already physically received
-                arrived_qty = float(t.get("arrived_qty") or 0)
-                pending_qty = float(t.get("incoming_qty") or 0)
-
-                if arrived_qty > 0:
-                    incoming_shipments.append({
-                        "incoming_qty": arrived_qty,
-                        "arrival_day": 0,
-                        "po_number": t["po_number"],
-                        "stage": "Arrived",
-                        "eta": today,
-                        "remaining_days": 0,
-                        "days_in_stage": t.get("days_in_stage"),
-                        "type": "arrived",
-                    })
-
-                if pending_qty > 0 and t.get("eta"):
-                    arrival_day = max(0, (t["eta"] - today).days)
-
-                    incoming_shipments.append({
-                        "incoming_qty": pending_qty,
-                        "arrival_day": arrival_day,
-                        "po_number": t["po_number"],
-                        "stage": t.get("stage"),
-                        "eta": t["eta"],
-                        "remaining_days": t.get("remaining_days"),
-                        "days_in_stage": t.get("days_in_stage"),
-                        "type": "pending",
-                    })
-
-            # ── FALLBACK: no tracking data, use latest Tally PO
-            if not incoming_shipments and latest_po and item.expected_delivery_days:
-                expected_dt = latest_po["date"] + timedelta(
-                    days=item.expected_delivery_days
-                )
-
-                if expected_dt > today:
-                    arrival_day = max(0, (expected_dt - today).days)
-
-                    incoming_shipments.append({
-                        "incoming_qty": float(latest_po["qty"]),
-                        "arrival_day": arrival_day,
-                        "po_number": latest_po["voucher_number"],
-                        "stage": "Tally PO",
-                        "eta": expected_dt,
-                        "remaining_days": arrival_day,
-                        "days_in_stage": None,
-                        "type": "tally_fallback",
-                    })
-
-            calc = PurchaseOrderView._calc_order(
-                current_stock=current_stock,
-                avg_daily=avg_daily,
-                delivery_days=delivery_days,
-                incoming_shipments=incoming_shipments,
-                pred_m1=pred_m1,
-                pred_m2=pred_m2,
-                pred_m3=pred_m3,
-                monthly_growth_rate=monthly_growth_rate,
-                moq=item.minimum_order_quantity,
-                is_dead=is_dead,
-            )
-
-            # ── Stock runway (months current stock lasts at flat avg)
-            months_of_stock = (
-                round(current_stock / (avg_daily * 30), 1)
-                if avg_daily > 0 else None
-            )
-            is_overstocked = months_of_stock is not None and months_of_stock >= 9
-
-            # 1. Sanitize graph data for JSON (Convert Decimals/Dates)
-            json_graph_data = []
-            for d in calc.get("graph_data", []):
-                json_graph_data.append({
-                    "day": d["day"],
-                    "stock": float(d["stock"]),
-                    "buffer_line": float(d["buffer_line"]),
-                    "demand": float(d["demand"]),
-                    "events": [
-                        {
-                            "po": e["po"],
-                            "qty": float(e["qty"]),
-                            "stage": e["stage"],
-                            "eta": e["eta"].isoformat() if e["eta"] else None,
-                            "type": e.get("type"),
-
-                        } for e in d.get("events", [])
-                    ]
-                })
-
-            # 2. Sanitize tracking details for JSON
-            json_tracking_details = [
-                {
-                    "po_number": t["po_number"],
-                    "incoming_qty": float(t["incoming_qty"]),
-                    "arrived_qty": float(t.get("arrived_qty") or 0),
-
-                    "stage": t["stage"],
-
-                    "eta": (
-                        t["eta"].isoformat()
-                        if t["eta"]
-                        else None
-                    ),
-
-                    "remaining_days": (
-                        float(t["remaining_days"])
-                        if t["remaining_days"] is not None
-                        else None
-                    ),
-
-                    # Used by the graph to identify an already-arrived PO
-                    "type": t.get("type"),
-
-                    # Already-arrived quantity is available on Day 0
-                    "arrival_day": (
-                        0
-                        if t.get("arrived_qty", 0) > 0 and t.get("incoming_qty", 0) == 0
-                        else (
-                            round(float(t["remaining_days"]))
-                            if t.get("incoming_qty", 0) > 0 and t["remaining_days"] is not None
-                            else 0
-                        )
-                    ),
-                }
-                for t in tracking_details
-            ]
-
-            products_data.append({
-                "id": iid,
-                "name": item.name,
-                "unit": item.unit or "",
-                "category": item.category.name if item.category else "—",
-                "current_stock": current_stock,
-                "avg_daily": round(avg_daily, 2),
-                "growth_1y": growth_1y,
-                "growth_3m": growth_3m,
-                "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-                "pred_m1": pred_m1,
-                "pred_m2": pred_m2,
-                "pred_m3": pred_m3,
-                "is_dead": is_dead,
-                # product monthly sales modal
-                "monthly_sales_json": json.dumps(monthly_sales_breakdown),
-                "daily_sales_json": json.dumps(daily_sales_breakdown),
-                # PO data
-                "po_rows": item_po_rows,  # all POs (for modal)
-                "latest_po_qty": latest_po["qty"] if latest_po else None,
-                "latest_po_date": latest_po["date"] if latest_po else None,
-                "latest_po_number": latest_po["voucher_number"] if latest_po else None,
-                # GST purchase data
-                "gst_rows": item_gst_rows,  # all GST purchases (for modal)
-                "latest_gst_qty": latest_gst["qty"] if latest_gst else None,
-                "latest_gst_date": latest_gst["date"] if latest_gst else None,
-                # Transit
-                "incoming_qty": total_incoming_qty,
-                "incoming_date": earliest_eta,
-                "tracking_details": tracking_details,
-                "expected_delivery_days": item.expected_delivery_days,
-                # Order calc
-                "order_recommended": calc["order_recommended"],
-                "order_final": calc["order_final"],
-                "order_urgency": calc["order_urgency"],
-                "moq_note": calc["moq_note"],
-                "moq": item.minimum_order_quantity,
-                "order_lasts_months": calc["order_lasts_months"],
-                "runway_days": calc.get("runway_days"),
-                "runway_months": calc.get("runway_months"),
-                "reorder_point_days": calc.get("reorder_point_days"),
-                "graph_data": calc.get("graph_data", []),
-                "calc_steps": calc["calc_steps"],
-                # Overstock
-                "months_of_stock": months_of_stock,
-                "is_overstocked": is_overstocked,
-                "graph_data_json": json.dumps(json_graph_data),
-                "graph_meta_json": json.dumps({
-                    "delivery_days": delivery_days,
-                    "reorder_point": calc.get("reorder_point_days", None),
-                    "stockout_day": calc.get("stockout_day"),
-                    "shipments": json_tracking_details,
-                    "today": 0,
-
-                }),
-            })
-
-        return render(request, self.template_name, {
-            "categories": categories,
-            "selected_category_id": int(selected_category_id),
-            "products": products_data,
-            "today": today,
-            "hide_dead": hide_dead,
-        })
-
-
-class PurchaseOrderView(AccountantRequiredMixin, View):
-    template_name = "inventory/purchase_order.html"
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load ALL voucher data once, slice it per item in the loop
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_voucher_data():
-        """
-        Returns three dicts keyed by item_id (int):
-          sales_rows   : list of {"date": date, "qty": float}   — TAX INVOICE
-          po_rows      : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — PURCHASE ORDER vouchers
-          gst_rows     : list of {"date": date, "qty": float, "voucher_number": str, "party": str}
-                         — GST PURCHASE (received stock)
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-
-        sales_map = defaultdict(list)
-        credit_note_map = defaultdict(list)
-        po_map    = defaultdict(list)
-        gst_map   = defaultdict(list)
-        internal_customer_map = defaultdict(list)
-
-        # ── All TAX INVOICE stock rows (from April 2025 onwards for sales calc)
-        # We also need older data for 1-year growth, so pull everything and filter in Python
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="TAX INVOICE")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            sales_map[iid].append({
-                "date": row["voucher__date"],
-                "qty":  float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        for row in (
-                VoucherStockItem.objects
-                        .filter(
-                    voucher__voucher_type__iexact="CREDIT NOTE"
-                )
-                .select_related("voucher")
-                .values("item_id", "quantity", "voucher__date", "voucher__party_name")
-
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            credit_note_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "party": row["voucher__party_name"] or "Unknown",
-            })
-
-        for row in (
-                VoucherStockItem.objects
-                        .filter(voucher__voucher_type__iexact="TAX INVOICE")
-                        .select_related("voucher")
-                        .values(
-                    "item_id",
-                    "quantity",
-                    "voucher__date",
-                    "voucher__party_name"
-                )
-        ):
-            party = (row["voucher__party_name"] or "").upper()
-
-            if not (
-                    "AMEND" in party
-                    or "SMILIGN" in party
-            ):
-                continue
-
-            iid = row["item_id"]
-
-            if not iid:
-                continue
-
-            internal_customer_map[iid].append({
-                "date": row["voucher__date"],
-                "qty": float(row["quantity"] or 0),
-                "party": row["voucher__party_name"],
-            })
-
-        # ── PURCHASE ORDER vouchers (PO we make, from Dec 2024 onward)
-        for row in (
-            VoucherStockItem.objects
-            .filter(voucher__voucher_type__iexact="PURCHASE ORDER")
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            po_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        # ── GST PURCHASE (received/booked into stock)
-        for row in (
-            VoucherStockItem.objects
-            .filter(
-                voucher__voucher_type__in=[
-                    "GST PURCHASE", "Purchase", "gst purchase", "purchase"
-                ]
-            )
-            .select_related("voucher")
-            .values("item_id", "quantity", "voucher__date",
-                    "voucher__voucher_number", "voucher__party_name")
-        ):
-            iid = row["item_id"]
-            if not iid:
-                continue
-            gst_map[iid].append({
-                "date":           row["voucher__date"],
-                "qty":            float(row["quantity"] or 0),
-                "voucher_number": row["voucher__voucher_number"],
-                "party":          row["voucher__party_name"],
-            })
-
-        return (
-            sales_map,
-            credit_note_map,
-            internal_customer_map,
-            po_map,
-            gst_map,
-        )
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Pre-load Purchase Order Tracking data
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _preload_tracking_data():
-        """
-        Returns dict keyed by InventoryItem.id
-
-        {
-            item_id: PurchaseOrderTrackingItem
-        }
-        """
-
-        from collections import defaultdict
-
-        tracking_map = defaultdict(list)
-
-        tracking_items = (
-            PurchaseOrderTrackingItem.objects
-            .filter(purchase_order__status__in=["active", "arrived"])
-            .select_related(
-                "purchase_order",
-                "inventory_item",
-            )
-            .prefetch_related(
-                "purchase_order__stage_logs__stage"
-            )
-        )
-
-        for tracking_item in tracking_items:
-
-            if tracking_item.inventory_item_id:
-                tracking_map[tracking_item.inventory_item_id].append(tracking_item)
-
-        return tracking_map
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Monthly sales aggregation (from tally data)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _monthly_sales(sales_rows, from_date=None):
-        """
-        Returns sorted list of {"month": "YYYY-MM", "qty": float}
-        Optional from_date to filter.
-        """
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            d = row["date"]
-            if not d:
-                continue
-            if from_date and d < from_date:
-                continue
-            by_month[d.strftime("%Y-%m")] += row["qty"]
-        return [{"month": m, "qty": q} for m, q in sorted(by_month.items())]
-
-    @staticmethod
-    def _daily_sales(sales_rows, credit_note_rows, internal_rows):
-
-        by_month = defaultdict(list)
-
-        # Normal Sales
-
-        INTERNAL_CUSTOMERS = (
-            "AMEND",
-            "SMILIGN",
-        )
-        for row in sales_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "party": row.get("party", "Unknown"),
-                "qty": row["qty"],
-                "status": "Included",
-                "reason": "",
-
-            })
-
-        # Credit Notes
-        for row in credit_note_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party", "Unknown"),
-                "status": "Excluded",
-                "reason": "Credit Note",
-
-            })
-
-        # Internal Customers
-        for row in internal_rows:
-
-            d = row["date"]
-
-            if not d:
-                continue
-
-            by_month[d.strftime("%Y-%m")].append({
-
-                "date": d.strftime("%Y-%m-%d"),
-                "qty": row["qty"],
-                "party": row.get("party", "Unknown"),
-                "status": "Excluded",
-                "reason": "Internal Customer",
-
-            })
-
-        for month in by_month:
-            by_month[month].sort(key=lambda x: x["date"])
-
-        return dict(by_month)
-
-    @staticmethod
-    def _net_sales(item_sales, item_credit_notes):
-
-        if not item_sales:
-            return []
-
-        if not item_credit_notes:
-            return item_sales
-
-        # Work on a copy so we never modify the original sales_map
-        sales = [
-            {
-                "date": row["date"],
-                "qty": float(row["qty"]),
-                "party": row.get("party", "Unknown"),
-            }
-            for row in item_sales
-        ]
-
-        # Process every Credit Note
-        for credit in item_credit_notes:
-
-            remaining_credit = float(credit["qty"])
-            credit_party = credit.get("party")
-            credit_date = credit.get("date")
-
-            if remaining_credit <= 0:
-                continue
-
-            # Oldest sale first (FIFO)
-            for sale in sorted(sales, key=lambda x: x["date"]):
-
-                if remaining_credit <= 0:
-                    break
-
-                # Same customer only
-                if sale["party"] != credit_party:
-                    continue
-
-                # Credit Note cannot cancel a future sale
-                if sale["date"] > credit_date:
-                    continue
-
-                available = sale["qty"]
-
-                if available <= 0:
-                    continue
-
-                deduction = min(available, remaining_credit)
-
-                sale["qty"] -= deduction
-                remaining_credit -= deduction
-
-        # Remove fully cancelled sales
-        return [row for row in sales if row["qty"] > 0]
-
-    @staticmethod
-    def _remove_internal_sales(item_sales, internal_sales):
-
-        if not item_sales:
-            return []
-
-        if not internal_sales:
-            return item_sales
-
-        # Work on a copy
-        sales = [
-            {
-                "date": row["date"],
-                "qty": float(row["qty"]),
-                "party": row.get("party", "Unknown"),
-            }
-            for row in item_sales
-        ]
-
-        # FIFO deduction (same logic as Credit Notes)
-        for internal in internal_sales:
-
-            remaining_qty = float(internal["qty"])
-            internal_party = internal.get("party")
-            internal_date = internal.get("date")
-
-            if remaining_qty <= 0:
-                continue
-
-            for sale in sorted(sales, key=lambda x: x["date"]):
-
-                if remaining_qty <= 0:
-                    break
-
-                sale_party = (sale.get("party") or "").upper()
-
-                if not (
-                        "AMEND" in sale_party or
-                        "SMILIGN" in sale_party
-                ):
-                    continue
-
-                if sale["date"] > internal_date:
-                    continue
-
-                available = sale["qty"]
-
-                if available <= 0:
-                    continue
-
-                deduction = min(available, remaining_qty)
-
-                sale["qty"] -= deduction
-                remaining_qty -= deduction
-
-        return [row for row in sales if row["qty"] > 0]
-    # ─────────────────────────────────────────────────────────────────────────
-    # Average daily sales (tally data, from April 2025)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _avg_daily_from_tally(sales_rows):
-        """
-        Avg daily = total qty sold since April 2025 / number of days since April 2025.
-        """
-        APRIL_2025 = datetime.date(2025, 4, 1)
-        today      = datetime.date.today()
-        total_qty  = sum(
-            row["qty"] for row in sales_rows
-            if row["date"] and row["date"] >= APRIL_2025
-        )
-        days_elapsed = (today - APRIL_2025).days or 1
-        return round(total_qty / days_elapsed, 4)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Growth windows
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _growth_windows(sales_rows):
-        """
-        growth_1y : last 12 months total vs previous 12 months total (all tally data)
-        growth_3m : last  3 months total vs previous  3 months total (tally data)
-
-        Returns (growth_1y, growth_3m) as % floats or None.
-        """
-        if not sales_rows:
-            return None, None
-
-        today   = datetime.date.today()
-        by_month = defaultdict(float)
-        for row in sales_rows:
-            if row["date"]:
-                by_month[row["date"].strftime("%Y-%m")] += row["qty"]
-
-        def _sum_window(offset_start, count):
-            total = 0.0
-            for i in range(offset_start, offset_start + count):
-                key = (today.replace(day=1) - relativedelta(months=i)).strftime("%Y-%m")
-                total += by_month.get(key, 0)
-            return total
-
-        r1y = _sum_window(0,  12);  p1y = _sum_window(12, 12)
-        r3m = _sum_window(0,   3);  p3m = _sum_window(3,   3)
-
-        growth_1y = round((r1y - p1y) / p1y * 100, 1) if p1y else None
-        growth_3m = round((r3m - p3m) / p3m * 100, 1) if p3m else None
-        return growth_1y, growth_3m
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Sales forecast (growth-adjusted)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _forecast_next_3_months(avg_daily, growth_1y, growth_3m, is_dead):
-        """
-        Blended monthly growth = average of growth_1y/12 (monthly equiv) and growth_3m/3.
-        Apply compounding to avg_daily → project M+1, M+2, M+3 monthly totals.
-        Returns (pred_m1, pred_m2, pred_m3) or (None, None, None).
-        """
-        if is_dead or avg_daily <= 0:
-            return None, None, None
-
-        # Convert annual / 3-month growth to per-month growth rates
-        rates = []
-
-        rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-        rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-        if rate_1y is not None and rate_3m is not None:
-            monthly_growth = 0.20 * rate_1y + 0.80 * rate_3m
-        elif rate_3m is not None:
-            monthly_growth = rate_3m  # only 3m available
-        elif rate_1y is not None:
-            monthly_growth = rate_1y  # only 1y available
-        else:
-            monthly_growth = 0.0
-        # adding max 40% growth to
-        monthly_growth = min(monthly_growth, 0.40)
-        # ---------
-        base_monthly = avg_daily * 30
-        m1 = max(0, round(base_monthly * (1 + monthly_growth)))
-        m2 = max(0, round(base_monthly * (1 + monthly_growth) ** 2))
-        m3 = max(0, round(base_monthly * (1 + monthly_growth) ** 3))
-        return m1, m2, m3
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Order calculation
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _calc_order(
-        current_stock,
-        avg_daily,
-        delivery_days,
-        incoming_shipments,
-        pred_m1, pred_m2, pred_m3,
-        monthly_growth_rate,   # decimal e.g. 0.03 for 3%
-        moq,
-        is_dead,
-    ):
-        """
-        ALGORITHM
-        ─────────
-        Inputs:
-          • current_stock
-          • incoming_qty / incoming_date  (open PO, if any within delivery window)
-          • avg_daily                     (from tally, April 2025 onwards)
-          • monthly_growth_rate           (blended from 1y + 3m growth)
-          • delivery_days                 (lead time for this product)
-          • pred_m1/m2/m3                 (growth-adjusted monthly forecast)
-          • 20% buffer stock (hardcoded)
-          • moq
-
-        Steps:
-          1. Project daily consumption with growth for each future day.
-          2. Stack current_stock + incoming_qty (if arriving before new batch).
-          3. Find the day stock (with buffer) runs out → "runway".
-          4. Reorder point = runway_day − delivery_days.
-             If reorder_point <= 0 → order NOW.
-          5. Calculate qty needed to cover 3 months from the reorder-arrival date,
-             adjusted for growth, plus 20% buffer, minus incoming (if arriving after).
-          6. Round up to MOQ if needed.
-
-        Returns a dict with all intermediate values for template rendering + graphing.
-        """
-        BUFFER = 1.20   # 20% safety buffer
-
-        today = datetime.date.today()
-
-        shipments = []
-
-        for shipment in incoming_shipments:
-            arrival_day = shipment.get("arrival_day")
-
-            if arrival_day is None:
-                continue
-
-            shipments.append({
-                "arrival_day": max(0, int(arrival_day)),
-                "qty": float(shipment.get("incoming_qty") or 0),
-                "po_number": shipment.get("po_number"),
-                "stage": shipment.get("stage"),
-                "eta": shipment.get("eta"),
-                "remaining_days": shipment.get("remaining_days"),
-                "days_in_stage": shipment.get("days_in_stage"),
-                "type": shipment.get("type"),
-            })
-
-        shipments.sort(
-            key=lambda x: x["arrival_day"]
-        )
-
-        if is_dead:
-            return {
-                "is_dead":           True,
-                "order_recommended": 0,
-                "order_final":       0,
-                "order_urgency":     "dead",
-                "moq_note":          None,
-                "order_lasts_months": None,
-                "runway_days":       None,
-                "reorder_point_days": None,
-                "graph_data":        [],
-                "calc_steps":        {"note": "Product is dead stock — no order recommended."},
-            }
-
-        # ── Step 1: daily growth-adjusted demand projection (180 days horizon)
-        horizon = 180
-        daily_demand = []
-        for day in range(horizon):
-            month_offset = day // 30
-            rate = (1 + monthly_growth_rate) ** month_offset
-            daily_demand.append(avg_daily * rate)
-
-        # # ── Step 2: determine when incoming PO arrives relative to today
-        # incoming_arrives_in = None   # days from today
-        # if incoming_qty > 0 and incoming_date:
-        #     incoming_arrives_in = max(0, (incoming_date - today).days)
-
-        # ── Step 3: simulate stock level day-by-day to find runway
-        stock = float(current_stock)
-        stockout_day = None
-        runway_days = None
-
-        graph_data = []   # for chart: day → {stock, demand_per_day}
-
-
-        for day in range(horizon):
-            # Add incoming stock on its arrival day
-            events_today = []
-
-            for shipment in shipments:
-
-                if shipment["arrival_day"] == day:
-                    stock += shipment["qty"]
-
-                    events_today.append({
-
-                        "po": shipment["po_number"],
-                        "qty": shipment["qty"],
-                        "stage": shipment["stage"],
-                        "eta": shipment["eta"],
-                        "remaining_days": shipment["remaining_days"],
-                        "days_in_stage": shipment["days_in_stage"],
-                        "type": shipment.get("type"),
-
-                    })
-
-            demand = daily_demand[day]
-            buffer_threshold = demand * 30 * 3 * BUFFER  # 3-month buffered demand
-
-            graph_data.append({
-                "day": day,
-                "stock": round(max(0, stock), 1),
-                "buffer_line": round(buffer_threshold, 1),
-                "demand": round(demand, 2),
-                "events": events_today,
-                "today": day == 0,
-            })
-
-            stock -= demand
-
-            if stockout_day is None and stock <= 0:
-                stockout_day = day
-
-            # Runway = first day stock goes below 0 (without buffer first)
-            if runway_days is None and stock <= 0:
-                runway_days = day
-
-        if runway_days is None:
-            runway_days = horizon  # Stock lasts beyond horizon
-
-        # ── Step 4: reorder point (days from today)
-        reorder_point_days = runway_days - delivery_days
-
-        # ── Step 5: should we order now?
-        order_now = reorder_point_days <= 0
-
-        # Arrival date of NEW batch if ordered today
-        new_batch_arrival_day = delivery_days
-
-        for point in graph_data:
-            point["reorder_day"] = (
-                    point["day"] == reorder_point_days
-            )
-
-            point["new_order_arrival"] = (
-                    point["day"] == delivery_days
-            )
-
-        # Stock on hand when NEW batch arrives
-        stock_at_arrival = float(current_stock)
-
-        for d in range(new_batch_arrival_day + 1):
-
-            # Add all existing PO quantities arriving on this day
-            for shipment in shipments:
-                if shipment["arrival_day"] == d:
-                    stock_at_arrival += shipment["qty"]
-
-            # Consume demand only for days BEFORE the new PO arrives
-            if d < new_batch_arrival_day:
-                stock_at_arrival -= (
-                    daily_demand[d]
-                    if d < len(daily_demand)
-                    else avg_daily
-                )
-
-        stock_at_arrival = max(0, stock_at_arrival)
-
-        # Demand for 3 months AFTER new batch arrives (with buffer)
-        demand_3m_after = 0.0
-        if pred_m1 is not None:
-            demand_3m_after = (pred_m1 + pred_m2 + pred_m3) * BUFFER
-            demand_source = f"forecast {pred_m1}+{pred_m2}+{pred_m3} × 1.20 buffer"
-        else:
-            demand_3m_after = avg_daily * 90 * BUFFER
-            demand_source = f"flat avg {round(avg_daily,2)}/day × 90 × 1.20 buffer"
-
-        demand_3m_after = round(demand_3m_after)
-
-        # Incoming that arrives AFTER new batch (still helps)
-        incoming_after_new_batch = sum(
-
-            shipment["qty"]
-
-            for shipment in shipments
-
-            if shipment["arrival_day"] > new_batch_arrival_day
-
-        )
-
-        shortfall = max(0, demand_3m_after - stock_at_arrival - incoming_after_new_batch)
-
-        # ── Step 6: urgency
-        if not order_now and shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        elif shortfall == 0:
-            order_recommended = 0
-            order_urgency     = "ok"
-        else:
-            order_recommended = int(round(shortfall))
-            order_urgency     = "urgent" if reorder_point_days <= 0 else "warn"
-
-        # ── MOQ check
-        moq_note    = None
-        order_final = order_recommended
-        if moq and order_recommended > 0 and order_recommended < moq:
-            moq_note    = moq
-            order_final = moq   # round up to MOQ
-
-        # ── How long will order last (months)
-        order_lasts_months = None
-        if avg_daily > 0 and order_final > 0:
-            total_after = stock_at_arrival + order_final + incoming_after_new_batch
-            order_lasts_months = round(total_after / (avg_daily * 30), 1)
-
-
-        # ── Runway in months (current trajectory)
-        runway_months = round(runway_days / 30, 1) if runway_days < horizon else None
-
-        calc_steps = {
-            "current_stock":          current_stock,
-            "avg_daily":              avg_daily,
-            "delivery_days":          delivery_days,
-            "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-            "incoming_shipments": incoming_shipments,
-            "stock_at_arrival":       stock_at_arrival,
-            "demand_3m_after":        demand_3m_after,
-            "demand_source":          demand_source,
-            "shortfall":              round(shortfall),
-            "order_urgency":          order_urgency,
-            "moq":                    moq,
-            "moq_note":               moq_note,
-            "order_final":            order_final,
-            "order_lasts_months":     order_lasts_months,
-            "runway_days":            runway_days,
-            "runway_months":          runway_months,
-            "reorder_point_days":     reorder_point_days,
-            "order_now":              order_now,
-            "pred_m1":                pred_m1,
-            "pred_m2":                pred_m2,
-            "pred_m3":                pred_m3,
-            "buffer_pct":             20,
-            "incoming_after_new_batch": incoming_after_new_batch,
-        }
-
-        return {
-            "is_dead":            False,
-            "order_recommended":  int(round(order_recommended)),
-            "order_final":        int(round(order_final)),
-            "order_urgency":      order_urgency,
-            "moq_note":           moq_note,
-            "order_lasts_months": order_lasts_months,
-            "runway_days":        runway_days,
-            "runway_months":      runway_months,
-            "reorder_point_days": reorder_point_days,
-            "graph_data":         graph_data[:90],  # send 90 days to template
-            "calc_steps":         calc_steps,
-            "stockout_day":       stockout_day,
-        }
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # GET
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def get(self, request):
-        today            = datetime.date.today()
-        ninety_days_ago  = today - timedelta(days=90)
-        APRIL_2025       = datetime.date(2025, 4, 1)
-
-        categories           = Category.objects.all().order_by("name")
-        selected_category_id = request.GET.get("category")
-        hide_dead            = request.GET.get("hide_dead") == "1"
-
-        if not selected_category_id:
-            return render(request, self.template_name, {
-                "categories": categories, "products": None,
-                "selected_category_id": None,
-            })
-
-        # ── Pre-load all voucher data (one DB hit per type)
-        sales_map, credit_note_map, internal_customer_map, po_map, gst_map = (
-            PurchaseOrderView._preload_voucher_data()
-        )
-
-        tracking_item_map = PurchaseOrderView._preload_tracking_data()
-
-        items = (
-            InventoryItem.objects
-            .filter(category_id=selected_category_id)
-            .select_related("category")
-            .order_by("name")
-        )
-
-        products_data = []
-
-        for item in items:
-            iid           = item.id
-            current_stock = float(item.quantity or 0)
-
-            # ── Tally sales rows for this item
-            item_sales = sales_map.get(iid, [])
-
-            item_credit_notes = credit_note_map.get(iid, [])
-
-            item_sales = PurchaseOrderView._net_sales(
-                item_sales,
-                item_credit_notes,
-            )
-
-            item_internal_sales = internal_customer_map.get(iid, [])
-
-            item_sales = PurchaseOrderView._remove_internal_sales(
-                item_sales,
-                item_internal_sales,
-            )
-
-
-            # abhijay change to make modal that shows monthly rpoduct sales
-            monthly_sales_breakdown = PurchaseOrderView._monthly_sales(item_sales)
-
-            daily_sales_breakdown = PurchaseOrderView._daily_sales(
-                item_sales,
-                item_credit_notes,
-                item_internal_sales,
-            )
-            # Dead stock = no TAX INVOICE sale in last 90 days
-            is_dead = not any(
-                row["date"] and row["date"] >= ninety_days_ago
-                for row in item_sales
-            )
-
-            if hide_dead and is_dead:
-                continue
-
-            # ── Avg daily (tally, April 2025 onwards)
-            avg_daily = PurchaseOrderView._avg_daily_from_tally(item_sales)
-
-            # ── Growth
-            growth_1y, growth_3m = PurchaseOrderView._growth_windows(item_sales)
-
-            # Blended monthly growth rate (decimal)
-            rates = []
-            # NEW — weighted: 20% YoY, 80% last-3m
-            rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
-            rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
-
-            if rate_1y is not None and rate_3m is not None:
-                monthly_growth_rate = 0.20 * rate_1y + 0.80 * rate_3m
-            elif rate_3m is not None:
-                monthly_growth_rate = rate_3m  # only 3m available
-            elif rate_1y is not None:
-                monthly_growth_rate = rate_1y  # only 1y available
-            else:
-                monthly_growth_rate = 0.0
-            # adding 40% cap on growth
-            monthly_growth_rate = min(monthly_growth_rate, 0.4)
-            # -------
-            # ── Forecast
-            pred_m1, pred_m2, pred_m3 = PurchaseOrderView._forecast_next_3_months(
-                avg_daily, growth_1y, growth_3m, is_dead
-            )
-
-            # ── PO data (purchase order vouchers we made)
-            item_po_rows = sorted(
-                po_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_po = item_po_rows[0] if item_po_rows else None
-
-
-
-            incoming_qty = 0
-            incoming_date = None
-
-            tracking_details = []
-
-            tracking_items = tracking_item_map.get(item.id, [])
-
-            print("=" * 80)
-            print(item.name)
-            print("Tracking items:", len(tracking_items))
-
-            for t in tracking_items:
-                print(
-                    "PO:",
-                    t.purchase_order.id,
-                    "Status:",
-                    t.purchase_order.status,
-                    "Ordered:",
-                    t.ordered_quantity,
-                    "Arrived:",
-                    t.arrived_quantity,
-                )
-
-            if tracking_items:
-
-                for tracking_item in tracking_items:
-                    po = tracking_item.purchase_order
-                    current_stage = get_current_stage(po)
-
-                    # remaining_days = get_remaining_days(po) removed
-                    days_in_stage = get_days_in_current_stage(po)
-
-                    # incoming_date = get_expected_arrival_date(po) removed
-                    #added new manual eta
-                    system_eta = get_expected_arrival_date(po)
-                    if po.manual_eta:
-                        incoming_date = po.manual_eta
-                        remaining_days = max(0, (po.manual_eta - today).days)
-                    else:
-                        incoming_date = system_eta
-                        remaining_days = get_remaining_days(po)
-
-                    ordered_qty = float(
-                        tracking_item.ordered_quantity or 0
-                    )
-
-                    arrived_qty = float(
-                        tracking_item.arrived_quantity or 0
-                    )
-
-                    pending_qty = max(
-                        0,
-                        ordered_qty - arrived_qty
-                    )
-
-                    # Only pending quantity should appear in transit table
-                    if pending_qty > 0:
-                        tracking_details.append({
-                            "po_number": po.tally_voucher.voucher_number,
-
-                            # Already physically received
-                            "arrived_qty": arrived_qty,
-
-                            # Still waiting to arrive
-                            "incoming_qty": pending_qty,
-
-                            "stage": (
-                                current_stage.stage.name
-                                if current_stage
-                                else None
-                            ),
-
-                            "days_in_stage": (
-                                float(days_in_stage)
-                                if days_in_stage is not None
-                                else None
-                            ),
-
-                            "remaining_days": (
-                                float(remaining_days)
-                                if remaining_days is not None
-                                else None
-                            ),
-
-                            "eta": incoming_date,
-
-                            "type": "pending",
-                        })
-
-
-            # ── GST purchase data (received stock)
-            item_gst_rows = sorted(
-                gst_map.get(iid, []),
-                key=lambda r: r["date"] or datetime.date.min,
-                reverse=True,
-            )
-            latest_gst = item_gst_rows[0] if item_gst_rows else None
-
-            # ── Core order calculation
-
-            delivery_days = item.expected_delivery_days or 30
-
-            total_incoming_qty = sum(
-                t["incoming_qty"]
-                for t in tracking_details
-            )
-
-            earliest_eta = min(
-                (
-                    t["eta"]
-                    for t in tracking_details
-                    if t["eta"]
-                ),
-                default=None
-            )
-
-            incoming_shipments = []
-
-            for t in tracking_details:
-
-                # Quantity already physically received
-                arrived_qty = float(t.get("arrived_qty") or 0)
-                pending_qty = float(t.get("incoming_qty") or 0)
-
-                if arrived_qty > 0:
-                    incoming_shipments.append({
-                        "incoming_qty": arrived_qty,
-                        "arrival_day": 0,
-                        "po_number": t["po_number"],
-                        "stage": "Arrived",
-                        "eta": today,
-                        "remaining_days": 0,
-                        "days_in_stage": t.get("days_in_stage"),
-                        "type": "arrived",
-                    })
-
-                if pending_qty > 0 and t.get("eta"):
-                    arrival_day = max(0, (t["eta"] - today).days)
-
-                    incoming_shipments.append({
-                        "incoming_qty": pending_qty,
-                        "arrival_day": arrival_day,
-                        "po_number": t["po_number"],
-                        "stage": t.get("stage"),
-                        "eta": t["eta"],
-                        "remaining_days": t.get("remaining_days"),
-                        "days_in_stage": t.get("days_in_stage"),
-                        "type": "pending",
-                    })
-
-
-
-            calc = PurchaseOrderView._calc_order(
-            current_stock       = current_stock,
-            avg_daily           = avg_daily,
-            delivery_days       = delivery_days,
-            incoming_shipments=incoming_shipments,
-            pred_m1             = pred_m1,
-            pred_m2             = pred_m2,
-            pred_m3             = pred_m3,
-            monthly_growth_rate = monthly_growth_rate,
-            moq                 = item.minimum_order_quantity,
-            is_dead             = is_dead,
-            )
-
-            # ── Stock runway (months current stock lasts at flat avg)
-            months_of_stock = (
-                round(current_stock / (avg_daily * 30), 1)
-                if avg_daily > 0 else None
-            )
-            is_overstocked = months_of_stock is not None and months_of_stock >= 9
-
-            # 1. Sanitize graph data for JSON (Convert Decimals/Dates)
-            json_graph_data = []
-            for d in calc.get("graph_data", []):
-                json_graph_data.append({
-                            "day": d["day"],
-                            "stock": float(d["stock"]),
-                            "buffer_line": float(d["buffer_line"]),
-                            "demand": float(d["demand"]),
-                            "events": [
-                                {
-                                    "po": e["po"],
-                                    "qty": float(e["qty"]),
-                                    "stage": e["stage"],
-                                    "eta": e["eta"].isoformat() if e["eta"] else None,
-                                    "type": e.get("type"),
-
-                                } for e in d.get("events", [])
-                            ]
-                        })
-
-            # 2. Sanitize tracking details for JSON
-            json_tracking_details = [
-                {
-                    "po_number": t["po_number"],
-                    "incoming_qty": float(t["incoming_qty"]),
-                    "arrived_qty": float(t.get("arrived_qty") or 0),
-
-                    "stage": t["stage"],
-
-                    "eta": (
-                        t["eta"].isoformat()
-                        if t["eta"]
-                        else None
-                    ),
-
-                    "remaining_days": (
-                        float(t["remaining_days"])
-                        if t["remaining_days"] is not None
-                        else None
-                    ),
-
-                    # Used by the graph to identify an already-arrived PO
-                    "type": t.get("type"),
-
-                    # Already-arrived quantity is available on Day 0
-                    "arrival_day": (
-                        0
-                        if t.get("arrived_qty", 0) > 0 and t.get("incoming_qty", 0) == 0
-                        else (
-                            round(float(t["remaining_days"]))
-                            if t.get("incoming_qty", 0) > 0 and t["remaining_days"] is not None
-                            else 0
-                        )
-                    ),
-                }
-                for t in tracking_details
-            ]
-
-
-            products_data.append({
-                        "id":                     iid,
-                        "name":                   item.name,
-                        "unit":                   item.unit or "",
-                        "category":               item.category.name if item.category else "—",
-                        "current_stock":          current_stock,
-                        "avg_daily":              round(avg_daily, 2),
-                        "growth_1y":              growth_1y,
-                        "growth_3m":              growth_3m,
-                        "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
-                        "pred_m1":                pred_m1,
-                        "pred_m2":                pred_m2,
-                        "pred_m3":                pred_m3,
-                        "is_dead":                is_dead,
-                        #product monthly sales modal
-                        "monthly_sales_json": json.dumps(monthly_sales_breakdown),
-                        "daily_sales_json": json.dumps(daily_sales_breakdown),
-                        # PO data
-                        "po_rows":                item_po_rows,        # all POs (for modal)
-                        "latest_po_qty":          latest_po["qty"]  if latest_po else None,
-                        "latest_po_date":         latest_po["date"] if latest_po else None,
-                        "latest_po_number":       latest_po["voucher_number"] if latest_po else None,
-                        # GST purchase data
-                        "gst_rows":               item_gst_rows,       # all GST purchases (for modal)
-                        "latest_gst_qty":         latest_gst["qty"]  if latest_gst else None,
-                        "latest_gst_date":        latest_gst["date"] if latest_gst else None,
-                        # Transit
-                        "incoming_qty":           total_incoming_qty,
-                        "incoming_date":          earliest_eta,
-                        "tracking_details": tracking_details,
-                        "expected_delivery_days": item.expected_delivery_days,
-                        # Order calc
-                        "order_recommended":      calc["order_recommended"],
-                        "order_final":            calc["order_final"],
-                        "order_urgency":          calc["order_urgency"],
-                        "moq_note":               calc["moq_note"],
-                        "moq":                    item.minimum_order_quantity,
-                        "order_lasts_months":     calc["order_lasts_months"],
-                        "runway_days":            calc.get("runway_days"),
-                        "runway_months":          calc.get("runway_months"),
-                        "reorder_point_days":     calc.get("reorder_point_days"),
-                        "graph_data":             calc.get("graph_data", []),
-                        "calc_steps":             calc["calc_steps"],
-                        # Overstock
-                        "months_of_stock":        months_of_stock,
-                        "is_overstocked":         is_overstocked,
-                        "graph_data_json": json.dumps(json_graph_data),
-                        "graph_meta_json": json.dumps({
-                            "delivery_days": delivery_days,
-                            "reorder_point": calc.get("reorder_point_days", None),
-                            "stockout_day": calc.get("stockout_day"),
-                            "shipments": json_tracking_details,
-                            "today": 0,
-
-                        }),
-                    })
-
-        return render(request, self.template_name, {
-            "categories":           categories,
-            "selected_category_id": int(selected_category_id),
-            "products":             products_data,
-            "today":                today,
-            "hide_dead":            hide_dead,
-        })
-
-class PurchaseOrderView(AccountantRequiredMixin, View):
+class PurchaseOrderView(RBACViewMixin, View):
+    rbac_permission = "inventory.po_view"
     template_name = "inventory/purchase_order.html"
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -9296,6 +2912,8 @@ class PurchaseOrderView(AccountantRequiredMixin, View):
         }
 
     def post(self, request, item_id):
+        if not (can(request.user, "inventory.po_manage") or can(request.user, "inventory.manage")):
+            return JsonResponse({"success": False, "error": "Permission denied"}, status=403)
         try:
             item = InventoryItem.objects.get(id=item_id)
 
@@ -9318,6 +2936,474 @@ class PurchaseOrderView(AccountantRequiredMixin, View):
     # ─────────────────────────────────────────────────────────────────────────
 
     def get(self, request):
+        today            = datetime.date.today()
+        ninety_days_ago  = today - timedelta(days=90)
+        APRIL_2025       = datetime.date(2025, 4, 1)
+
+        parent_categories     = ParentCategory.objects.filter(is_active=True).prefetch_related('subcategories').order_by("name")
+        categories            = Category.objects.select_related("parent").all().order_by("name")
+        standalone_categories = Category.objects.filter(parent__isnull=True).order_by("name")
+        selected_category_id  = request.GET.get("category")
+        hide_dead             = request.GET.get("hide_dead") == "1"
+        can_po_manage         = can(request.user, "inventory.po_manage") or can(request.user, "inventory.manage")
+
+        if not selected_category_id:
+            return render(request, self.template_name, {
+                "categories": categories,
+                "parent_categories": parent_categories,
+                "standalone_categories": standalone_categories,
+                "products": None,
+                "selected_category_id": None,
+                "selected_category_label": None,
+                "can_po_manage": can_po_manage,
+            })
+
+        # ── Pre-load all voucher data (one DB hit per type)
+        sales_map, credit_note_map, internal_customer_map, po_map, gst_map = (
+            PurchaseOrderView._preload_voucher_data()
+        )
+
+        tracking_item_map = PurchaseOrderView._preload_tracking_data()
+
+        selected_category_label = ""
+        selected_parent_id = None
+        selected_sub_id = None
+
+        # Support both Whole Brand selection ("parent:<id>") and individual subcategory selection
+        if str(selected_category_id).startswith("parent:"):
+            selected_parent_id = int(str(selected_category_id).split(":")[1])
+            parent_obj = get_object_or_404(ParentCategory, id=selected_parent_id)
+            selected_category_label = f"All {parent_obj.name} Products"
+            items = (
+                InventoryItem.objects
+                .filter(category__parent=parent_obj)
+                .select_related("category", "category__parent")
+                .order_by("name")
+            )
+        else:
+            selected_sub_id = int(selected_category_id)
+            cat_obj = get_object_or_404(Category, id=selected_sub_id)
+            selected_category_label = str(cat_obj)
+            items = (
+                InventoryItem.objects
+                .filter(category=cat_obj)
+                .select_related("category", "category__parent")
+                .order_by("name")
+            )
+
+        products_data = []
+
+        for item in items:
+            iid           = item.id
+            current_stock = float(item.quantity or 0)
+
+            # ── Landing date from Tally GST Purchase
+            landing_date = None
+
+            if item.is_new_product:
+                item_gst_rows = gst_map.get(iid, [])
+
+                valid_dates = [
+                    row["date"]
+                    for row in item_gst_rows
+                    if row["date"]
+                ]
+
+                if valid_dates:
+                    landing_date = min(valid_dates)
+
+            # ── Tally sales rows for this item
+            item_sales = sales_map.get(iid, [])
+
+            item_credit_notes = credit_note_map.get(iid, [])
+
+            item_sales = PurchaseOrderView._net_sales(
+                item_sales,
+                item_credit_notes,
+            )
+
+            item_internal_sales = internal_customer_map.get(iid, [])
+
+            item_sales = PurchaseOrderView._remove_internal_sales(
+                item_sales,
+                item_internal_sales,
+            )
+
+
+            # abhijay change to make modal that shows monthly rpoduct sales
+            monthly_sales_breakdown = PurchaseOrderView._monthly_sales(item_sales)
+
+            daily_sales_breakdown = PurchaseOrderView._daily_sales(
+                item_sales,
+                item_credit_notes,
+                item_internal_sales,
+            )
+            # Dead stock = no TAX INVOICE sale in last 90 days
+            is_dead = not any(
+                row["date"] and row["date"] >= ninety_days_ago
+                for row in item_sales
+            )
+
+            if hide_dead and is_dead:
+                continue
+
+            # ── Avg daily
+            if item.is_new_product and landing_date:
+                avg_daily = PurchaseOrderView._avg_daily_from_landing_date(
+                    item_sales,
+                    landing_date
+                )
+            else:
+                avg_daily = PurchaseOrderView._avg_daily_from_tally(item_sales)
+
+            # ── Growth
+            growth_1y, growth_3m = PurchaseOrderView._growth_windows(item_sales)
+
+            # Blended monthly growth rate (decimal)
+            rates = []
+            # NEW — weighted: 20% YoY, 80% last-3m
+            rate_1y = (growth_1y / 12 / 100) if growth_1y is not None else None
+            rate_3m = (growth_3m / 3 / 100) if growth_3m is not None else None
+
+            if rate_1y is not None and rate_3m is not None:
+                monthly_growth_rate = 0.20 * rate_1y + 0.80 * rate_3m
+            elif rate_3m is not None:
+                monthly_growth_rate = rate_3m  # only 3m available
+            elif rate_1y is not None:
+                monthly_growth_rate = rate_1y  # only 1y available
+            else:
+                monthly_growth_rate = 0.0
+            # adding 40% cap on growth
+            monthly_growth_rate = min(monthly_growth_rate, 0.4)
+            # -------
+            # ── Forecast
+            pred_m1, pred_m2, pred_m3 = PurchaseOrderView._forecast_next_3_months(
+                avg_daily, growth_1y, growth_3m, is_dead
+            )
+
+            # ── PO data (purchase order vouchers we made)
+            item_po_rows = sorted(
+                po_map.get(iid, []),
+                key=lambda r: r["date"] or datetime.date.min,
+                reverse=True,
+            )
+            latest_po = item_po_rows[0] if item_po_rows else None
+
+
+
+            incoming_qty = 0
+            incoming_date = None
+
+            tracking_details = []
+
+            tracking_items = tracking_item_map.get(item.id, [])
+
+
+
+            if tracking_items:
+
+                for tracking_item in tracking_items:
+                    po = tracking_item.purchase_order
+                    current_stage = get_current_stage(po)
+
+                    # remaining_days = get_remaining_days(po) removed
+                    days_in_stage = get_days_in_current_stage(po)
+
+                    # incoming_date = get_expected_arrival_date(po) removed
+                    #added new manual eta
+                    system_eta = get_expected_arrival_date(po)
+                    if po.manual_eta:
+                        incoming_date = po.manual_eta
+                        remaining_days = max(0, (po.manual_eta - today).days)
+                    else:
+                        incoming_date = system_eta
+                        remaining_days = get_remaining_days(po)
+
+                    ordered_qty = float(
+                        tracking_item.ordered_quantity or 0
+                    )
+
+                    arrived_qty = float(
+                        tracking_item.arrived_quantity or 0
+                    )
+
+                    pending_qty = max(
+                        0,
+                        ordered_qty - arrived_qty
+                    )
+
+                    # Only pending quantity should appear in transit table
+                    if pending_qty > 0:
+                        tracking_details.append({
+                            "po_number": po.tally_voucher.voucher_number,
+
+                            # Already physically received
+                            "arrived_qty": arrived_qty,
+
+                            # Still waiting to arrive
+                            "incoming_qty": pending_qty,
+
+                            "stage": (
+                                current_stage.stage.name
+                                if current_stage
+                                else None
+                            ),
+
+                            "days_in_stage": (
+                                float(days_in_stage)
+                                if days_in_stage is not None
+                                else None
+                            ),
+
+                            "remaining_days": (
+                                float(remaining_days)
+                                if remaining_days is not None
+                                else None
+                            ),
+
+                            "eta": incoming_date,
+
+                            "type": "pending",
+                        })
+
+
+            # ── GST purchase data (received stock)
+            # ── GST purchase data (received stock)
+            item_gst_rows = sorted(
+                gst_map.get(iid, []),
+                key=lambda r: r["date"] or datetime.date.min,
+                reverse=True,
+            )
+
+            latest_gst = item_gst_rows[0] if item_gst_rows else None
+
+            landing_date = None
+
+            if item.is_new_product and item_gst_rows:
+                valid_dates = [
+                    row["date"]
+                    for row in item_gst_rows
+                    if row["date"]
+                ]
+
+                if valid_dates:
+                    landing_date = min(valid_dates)
+
+            if item.is_new_product and item_gst_rows:
+                valid_dates = [
+                    row["date"]
+                    for row in item_gst_rows
+                    if row["date"]
+                ]
+
+                if valid_dates:
+                    landing_date = min(valid_dates)
+
+            # ── Core order calculation
+
+            delivery_days = item.expected_delivery_days or 30
+
+            total_incoming_qty = sum(
+                t["incoming_qty"]
+                for t in tracking_details
+            )
+
+            earliest_eta = min(
+                (
+                    t["eta"]
+                    for t in tracking_details
+                    if t["eta"]
+                ),
+                default=None
+            )
+
+            incoming_shipments = []
+
+            for t in tracking_details:
+
+                # Quantity already physically received
+                arrived_qty = float(t.get("arrived_qty") or 0)
+                pending_qty = float(t.get("incoming_qty") or 0)
+
+                if arrived_qty > 0:
+                    incoming_shipments.append({
+                        "incoming_qty": arrived_qty,
+                        "arrival_day": 0,
+                        "po_number": t["po_number"],
+                        "stage": "Arrived",
+                        "eta": today,
+                        "remaining_days": 0,
+                        "days_in_stage": t.get("days_in_stage"),
+                        "type": "arrived",
+                    })
+
+                if pending_qty > 0 and t.get("eta"):
+                    arrival_day = max(0, (t["eta"] - today).days)
+
+                    incoming_shipments.append({
+                        "incoming_qty": pending_qty,
+                        "arrival_day": arrival_day,
+                        "po_number": t["po_number"],
+                        "stage": t.get("stage"),
+                        "eta": t["eta"],
+                        "remaining_days": t.get("remaining_days"),
+                        "days_in_stage": t.get("days_in_stage"),
+                        "type": "pending",
+                    })
+
+
+
+            calc = PurchaseOrderView._calc_order(
+            current_stock       = current_stock,
+            avg_daily           = avg_daily,
+            delivery_days       = delivery_days,
+            incoming_shipments=incoming_shipments,
+            pred_m1             = pred_m1,
+            pred_m2             = pred_m2,
+            pred_m3             = pred_m3,
+            monthly_growth_rate = monthly_growth_rate,
+            moq                 = item.minimum_order_quantity,
+            is_dead             = is_dead,
+            )
+
+            # ── Stock runway (months current stock lasts at flat avg)
+            months_of_stock = (
+                round(current_stock / (avg_daily * 30), 1)
+                if avg_daily > 0 else None
+            )
+            is_overstocked = months_of_stock is not None and months_of_stock >= 9
+
+            # 1. Sanitize graph data for JSON (Convert Decimals/Dates)
+            json_graph_data = []
+            for d in calc.get("graph_data", []):
+                json_graph_data.append({
+                            "day": d["day"],
+                            "stock": float(d["stock"]),
+                            "buffer_line": float(d["buffer_line"]),
+                            "demand": float(d["demand"]),
+                            "events": [
+                                {
+                                    "po": e["po"],
+                                    "qty": float(e["qty"]),
+                                    "stage": e["stage"],
+                                    "eta": e["eta"].isoformat() if e["eta"] else None,
+                                    "type": e.get("type"),
+
+                                } for e in d.get("events", [])
+                            ]
+                        })
+
+            # 2. Sanitize tracking details for JSON
+            json_tracking_details = [
+                {
+                    "po_number": t["po_number"],
+                    "incoming_qty": float(t["incoming_qty"]),
+                    "arrived_qty": float(t.get("arrived_qty") or 0),
+
+                    "stage": t["stage"],
+
+                    "eta": (
+                        t["eta"].isoformat()
+                        if t["eta"]
+                        else None
+                    ),
+
+                    "remaining_days": (
+                        float(t["remaining_days"])
+                        if t["remaining_days"] is not None
+                        else None
+                    ),
+
+                    # Used by the graph to identify an already-arrived PO
+                    "type": t.get("type"),
+
+                    # Already-arrived quantity is available on Day 0
+                    "arrival_day": (
+                        0
+                        if t.get("arrived_qty", 0) > 0 and t.get("incoming_qty", 0) == 0
+                        else (
+                            round(float(t["remaining_days"]))
+                            if t.get("incoming_qty", 0) > 0 and t["remaining_days"] is not None
+                            else 0
+                        )
+                    ),
+                }
+                for t in tracking_details
+            ]
+
+
+            products_data.append({
+                        "id":                     iid,
+                        "name":                   item.name,
+                        "unit":                   item.unit or "",
+                        "category":               item.category.name if item.category else "—",
+                        "is_new_product": item.is_new_product,
+                        "landing_date": landing_date,
+                        "current_stock":          current_stock,
+                        "avg_daily":              round(avg_daily, 2),
+                        "growth_1y":              growth_1y,
+                        "growth_3m":              growth_3m,
+                        "monthly_growth_rate_pct": round(monthly_growth_rate * 100, 2),
+                        "pred_m1":                pred_m1,
+                        "pred_m2":                pred_m2,
+                        "pred_m3":                pred_m3,
+                        "is_dead":                is_dead,
+                        #product monthly sales modal
+                        "monthly_sales_json": json.dumps(monthly_sales_breakdown),
+                        "daily_sales_json": json.dumps(daily_sales_breakdown),
+                        # PO data
+                        "po_rows":                item_po_rows,        # all POs (for modal)
+                        "latest_po_qty":          latest_po["qty"]  if latest_po else None,
+                        "latest_po_date":         latest_po["date"] if latest_po else None,
+                        "latest_po_number":       latest_po["voucher_number"] if latest_po else None,
+                        # GST purchase data
+                        "gst_rows":               item_gst_rows,       # all GST purchases (for modal)
+                        "latest_gst_qty":         latest_gst["qty"]  if latest_gst else None,
+                        "latest_gst_date":        latest_gst["date"] if latest_gst else None,
+                        # Transit
+                        "incoming_qty":           total_incoming_qty,
+                        "incoming_date":          earliest_eta,
+                        "tracking_details": tracking_details,
+                        "expected_delivery_days": item.expected_delivery_days,
+                        # Order calc
+                        "order_recommended":      calc["order_recommended"],
+                        "order_final":            calc["order_final"],
+                        "order_urgency":          calc["order_urgency"],
+                        "moq_note":               calc["moq_note"],
+                        "moq":                    item.minimum_order_quantity,
+                        "order_lasts_months":     calc["order_lasts_months"],
+                        "runway_days":            calc.get("runway_days"),
+                        "runway_months":          calc.get("runway_months"),
+                        "reorder_point_days":     calc.get("reorder_point_days"),
+                        "graph_data":             calc.get("graph_data", []),
+                        "calc_steps":             calc["calc_steps"],
+                        # Overstock
+                        "months_of_stock":        months_of_stock,
+                        "is_overstocked":         is_overstocked,
+                        "graph_data_json": json.dumps(json_graph_data),
+                        "graph_meta_json": json.dumps({
+                            "delivery_days": delivery_days,
+                            "reorder_point": calc.get("reorder_point_days", None),
+                            "stockout_day": calc.get("stockout_day"),
+                            "shipments": json_tracking_details,
+                            "today": 0,
+
+                        }),
+                    })
+
+        return render(request, self.template_name, {
+            "categories":              categories,
+            "parent_categories":       parent_categories,
+            "standalone_categories":   standalone_categories,
+            "selected_category_id":    str(selected_category_id),
+            "selected_category_label": selected_category_label,
+            "selected_parent_id":      selected_parent_id,
+            "selected_sub_id":         selected_sub_id,
+            "products":                products_data,
+            "today":                   today,
+            "hide_dead":               hide_dead,
+            "can_po_manage":           can_po_manage,
+        })
         today            = datetime.date.today()
         ninety_days_ago  = today - timedelta(days=90)
         APRIL_2025       = datetime.date(2025, 4, 1)
@@ -9755,6 +3841,9 @@ class PurchaseOrderView(AccountantRequiredMixin, View):
         })
 
 
+PurchaseOrderViewPrev = PurchaseOrderView
+
+
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
@@ -9762,6 +3851,11 @@ from django.urls import reverse_lazy
 from django.views.generic import ListView, DetailView, CreateView, UpdateView
 from django.forms import modelformset_factory
 from django.db import transaction
+from access_control.mixins import RBACViewMixin
+from access_control.services import can
+from django.core.exceptions import PermissionDenied
+from access_control.services import can
+from django.core.exceptions import PermissionDenied
 
 from tally_voucher.models import Voucher
 
@@ -9778,7 +3872,8 @@ from .forms import (
 )
 
 
-class TallyPurchaseOrderListView(LoginRequiredMixin, ListView):
+class TallyPurchaseOrderListView(RBACViewMixin, ListView):
+    rbac_permission = "inventory.po_view"
     model = Voucher
     template_name = "inventory/purchase_orders/tally_po_list.html"
     context_object_name = "purchase_orders"
@@ -9799,6 +3894,9 @@ class TallyPurchaseOrderListView(LoginRequiredMixin, ListView):
 @login_required
 @transaction.atomic
 def create_po_tracking(request, voucher_id):
+    if not can(request.user, "inventory.po_manage"):
+        raise PermissionDenied("You do not have permission to create purchase order tracking.")
+
     voucher = get_object_or_404(
         Voucher,
         id=voucher_id,
@@ -9831,7 +3929,8 @@ def create_po_tracking(request, voucher_id):
     return redirect("po_tracking_detail", pk=tracking.pk)
 
 
-class PurchaseOrderTrackingListView(LoginRequiredMixin, ListView):
+class PurchaseOrderTrackingListView(RBACViewMixin, ListView):
+    rbac_permission = "inventory.po_view"
     model = PurchaseOrderTracking
     template_name = "inventory/purchase_orders/tracked_po_list.html"
     context_object_name = "tracked_orders"
@@ -9845,7 +3944,8 @@ class PurchaseOrderTrackingListView(LoginRequiredMixin, ListView):
         )
 
 
-class PurchaseOrderTrackingDetailView(LoginRequiredMixin, DetailView):
+class PurchaseOrderTrackingDetailView(RBACViewMixin, DetailView):
+    rbac_permission = "inventory.po_view"
     model = PurchaseOrderTracking
     template_name = "inventory/purchase_orders/po_tracking_detail.html"
     context_object_name = "po"
@@ -9859,6 +3959,9 @@ class PurchaseOrderTrackingDetailView(LoginRequiredMixin, DetailView):
 
 @login_required
 def update_arrived_quantities(request, pk):
+    if not can(request.user, "inventory.po_manage"):
+        raise PermissionDenied("You do not have permission to update arrived quantities.")
+
     po = get_object_or_404(PurchaseOrderTracking, pk=pk)
 
     ItemFormSet = modelformset_factory(
@@ -9885,27 +3988,61 @@ def update_arrived_quantities(request, pk):
     })
 
 
-class PurchaseOrderStageListView(LoginRequiredMixin, ListView):
+class PurchaseOrderStageListView(RBACViewMixin, ListView):
+    rbac_permission = "inventory.po_view"
     model = PurchaseOrderStage
     template_name = "inventory/purchase_orders/stage_list.html"
     context_object_name = "stages"
 
+    def get_queryset(self):
+        stages = list(super().get_queryset())
+        pattern = re.compile(r"^([A-Za-z]+)\s+S(\d+)\b", re.IGNORECASE)
 
-class PurchaseOrderStageCreateView(LoginRequiredMixin, CreateView):
+        def sort_key(stage):
+            match = pattern.match(stage.name.strip())
+            if match:
+                vendor = match.group(1).upper()
+                stage_num = int(match.group(2))  # keeps S2 before S10
+                return (0, vendor, stage_num, stage.sort_order, stage.name.lower())
+            # Other stages like "end stage", "test stage start", "Step 1 ..."
+            return (1, "", stage.sort_order, 0, stage.name.lower())
+
+        return sorted(stages, key=sort_key)
+
+class PurchaseOrderStageDeleteView(RBACViewMixin, View):
+    rbac_permission = "inventory.po_manage"
+
+    def post(self, request, pk, *args, **kwargs):
+        stage = get_object_or_404(PurchaseOrderStage, pk=pk)
+        stage_name = stage.name
+        try:
+            stage.delete()
+            messages.success(request, f'Stage "{stage_name}" deleted successfully.')
+        except ProtectedError:
+            messages.error(
+                request,
+                f'Cannot delete "{stage_name}" because it is used in existing purchase order stage logs. Mark it inactive instead.'
+            )
+        return redirect("po_stage_list")
+
+class PurchaseOrderStageCreateView(RBACViewMixin, CreateView):
+    rbac_permission = "inventory.po_manage"
     model = PurchaseOrderStage
     form_class = PurchaseOrderStageForm
     template_name = "inventory/purchase_orders/stage_form.html"
     success_url = reverse_lazy("po_stage_list")
 
 
-class PurchaseOrderStageUpdateView(LoginRequiredMixin, UpdateView):
+class PurchaseOrderStageUpdateView(RBACViewMixin, UpdateView):
+    rbac_permission = "inventory.po_manage"
     model = PurchaseOrderStage
     form_class = PurchaseOrderStageForm
     template_name = "inventory/purchase_orders/stage_form.html"
     success_url = reverse_lazy("po_stage_list")
 
 
-class PurchaseOrderStageLogCreateView(LoginRequiredMixin, CreateView):
+class PurchaseOrderStageLogCreateView(RBACViewMixin, CreateView):
+    rbac_permission = "inventory.po_manage"
     model = PurchaseOrderStageLog
     form_class = PurchaseOrderStageLogForm
     template_name = "inventory/purchase_orders/stage_log_form.html"
@@ -9954,7 +4091,8 @@ class PurchaseOrderStageLogCreateView(LoginRequiredMixin, CreateView):
         context["po"] = self.po
         return context
 
-class PurchaseOrderStageLogUpdateView(LoginRequiredMixin, UpdateView):
+class PurchaseOrderStageLogUpdateView(RBACViewMixin, UpdateView):
+    rbac_permission = "inventory.po_manage"
     model = PurchaseOrderStageLog
     form_class = PurchaseOrderStageLogForm
     template_name = "inventory/purchase_orders/stage_log_form.html"
@@ -9997,7 +4135,8 @@ class PurchaseOrderStageLogUpdateView(LoginRequiredMixin, UpdateView):
 
 
 
-class ProductContributionSummaryView(TemplateView):
+class ProductContributionSummaryView(RBACViewMixin, TemplateView):
+    rbac_permission = "inventory.analytics"
     template_name = "inventory/product_sales_report.html"
 
     def get_context_data(self, **kwargs):
@@ -10038,7 +4177,10 @@ class ProductContributionSummaryView(TemplateView):
             )
         product_stats = list(
             product_qs.values('item__id', 'item__name', 'item__category__name', 'item_name_text')
-            .annotate(total_sales=Sum('amount'))
+            .annotate(
+                total_sales=Sum('amount'),
+                total_qty=Sum('quantity'),
+            )
             .order_by('-total_sales')
         )
 
@@ -10067,7 +4209,8 @@ class ProductContributionSummaryView(TemplateView):
         return context
 
 
-class ProductSalesHistoryDetailView(ListView):
+class ProductSalesHistoryDetailView(RBACViewMixin, ListView):
+    rbac_permission = "inventory.analytics"
     model = VoucherStockItem
     template_name = "inventory/product_detail_history.html"
     context_object_name = "transactions"
@@ -10155,7 +4298,8 @@ from inventory.mixins import AccountantRequiredMixin  # adjust as needed
 # Category → Product list view  (the "landing" for this feature)
 # ─────────────────────────────────────────────────────────────────────────────
 
-class ProductAnalyticsCategoryView(AccountantRequiredMixin, View):
+class ProductAnalyticsCategoryView(RBACViewMixin, View):
+    rbac_permission = "inventory.analytics"
     """
     GET /inventory/analytics/
     GET /inventory/analytics/?category=<id>
@@ -10243,7 +4387,8 @@ class ProductAnalyticsCategoryView(AccountantRequiredMixin, View):
 # Product detail analytics view
 # ─────────────────────────────────────────────────────────────────────────────
 
-class ProductAnalyticsDetailView(AccountantRequiredMixin, View):
+class ProductAnalyticsDetailView(RBACViewMixin, View):
+    rbac_permission = "inventory.analytics"
     """
     GET /inventory/analytics/<item_id>/
 
@@ -10527,10 +4672,23 @@ def _avg_daily(sales_rows, today):
     return round(total / days, 4)
 
 
-class ProductListView(AccountantRequiredMixin, View):
+class ProductListView(RBACViewMixin, View):
+    rbac_permission = "inventory.view"
+    template_name = "inventory/dashboard.html"
     def get(self, request, category=None):
         category_obj = None
-        if category:
+        parent_obj = None
+
+        # 1. Filter by Parent Category (brand/group level)
+        parent_id = request.GET.get('parent')
+        if parent_id:
+            parent_obj = ParentCategory.objects.filter(id=parent_id).first()
+            if parent_obj:
+                base_items = InventoryItem.objects.filter(category__parent=parent_obj)
+            else:
+                base_items = InventoryItem.objects.all()
+        # 2. Filter by Subcategory
+        elif category:
             category_obj = get_object_or_404(Category, id=category)
             base_items = InventoryItem.objects.filter(category=category_obj)
         else:
@@ -10543,6 +4701,7 @@ class ProductListView(AccountantRequiredMixin, View):
                 base_items = InventoryItem.objects.all()
 
         all_categories = Category.objects.annotate(item_count=Count('inventoryitem')).order_by('-item_count')
+        parent_categories = ParentCategory.objects.filter(is_active=True).prefetch_related('subcategories')
 
         # Scope KPIs based on category scope
         total_items = base_items.count()
@@ -10551,51 +4710,20 @@ class ProductListView(AccountantRequiredMixin, View):
         out_of_stock_count = base_items.filter(Q(quantity__lte=0) | Q(quantity__isnull=True)).count()
         optimal_count = max(0, total_items - low_stock_count - out_of_stock_count)
 
-        # Filters for query
-        items_qs = base_items.select_related('category').order_by('name')
+        # Filters for query with relations preloaded
+        items_qs = base_items.select_related('category', 'category__parent').order_by('name')
 
-        # 1. Text Search Filter (Smart search supporting SKU/ID, exact match, and punctuation-tolerant multi-token match)
+        # 1. Text Search Filter (searches product name, category name, and parent brand name)
         search_query = request.GET.get('q', '').strip()
         if search_query:
-            clean_id = re.sub(r'^(?:sku[-\s:]*|#)', '', search_query, flags=re.IGNORECASE).strip()
-            if clean_id.isdigit():
-                q_filter = Q(id=int(clean_id))
-            else:
-                direct_filter = Q(name__icontains=search_query) | Q(category__name__icontains=search_query)
-                if base_items.filter(direct_filter).exists():
-                    q_filter = direct_filter
-                elif InventoryItem.objects.filter(direct_filter).exists():
-                    base_items = InventoryItem.objects.all()
-                    category_obj = None
-                    q_filter = direct_filter
-                else:
-                    tokens = [t for t in re.split(r'[\s,_\-]+', search_query) if len(t) > 1]
-                    if tokens:
-                        token_q = Q()
-                        for t in tokens:
-                            token_q &= (Q(name__icontains=t) | Q(category__name__icontains=t))
-                        if base_items.filter(token_q).exists():
-                            q_filter = token_q
-                        elif InventoryItem.objects.filter(token_q).exists():
-                            base_items = InventoryItem.objects.all()
-                            category_obj = None
-                            q_filter = token_q
-                        else:
-                            any_token_q = Q()
-                            for t in tokens:
-                                any_token_q |= (Q(name__icontains=t) | Q(category__name__icontains=t))
-                            if base_items.filter(any_token_q).exists():
-                                q_filter = any_token_q
-                            elif InventoryItem.objects.filter(any_token_q).exists():
-                                base_items = InventoryItem.objects.all()
-                                category_obj = None
-                                q_filter = any_token_q
-                            else:
-                                q_filter = direct_filter
-                    else:
-                        q_filter = direct_filter
-
-            items_qs = base_items.select_related('category').filter(q_filter).order_by('name')
+            q_filter = (
+                Q(name__icontains=search_query) |
+                Q(category__name__icontains=search_query) |
+                Q(category__parent__name__icontains=search_query)
+            )
+            if search_query.isdigit():
+                q_filter |= Q(id=int(search_query))
+            items_qs = items_qs.filter(q_filter)
 
         # 2. Stock Health Status Filter
         status_filter = request.GET.get('status', 'all').strip().lower()
@@ -10635,7 +4763,9 @@ class ProductListView(AccountantRequiredMixin, View):
             'paginator': paginator,
             'is_paginated': page_obj.has_other_pages(),
             'category': category_obj,
+            'parent_category': parent_obj,
             'all_categories': all_categories,
+            'parent_categories': parent_categories,
             'total_items': total_items,
             'total_quantity': total_quantity,
             'low_stock_count': low_stock_count,
@@ -10648,8 +4778,8 @@ class ProductListView(AccountantRequiredMixin, View):
             'preserved_query': preserved_query,
         })
 
-
-class YearOnYearSalesComparisonView(AccountantRequiredMixin, View):
+class YearOnYearSalesComparisonView(RBACViewMixin, View):
+    rbac_permission = "inventory.analytics"
     """
     Year-on-Year Sales Comparison
 
@@ -11867,4 +5997,3 @@ class YearOnYearSalesComparisonView(AccountantRequiredMixin, View):
                 year=value.year + 1,
                 day=28,
             )
-
