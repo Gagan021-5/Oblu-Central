@@ -18,6 +18,8 @@ urlpatterns = [
         name="product_incentive_list",
     ),
     path('admin-incentive-control/', views.ASMIncentivePaidUnpaidView.as_view(), name='admin_incentive_control'),
+    path('admin-rsm-incentive-control/', views.RSMIncentivePaidUnpaidView.as_view(), name='admin_rsm_incentive_control'),
+    path('admin-sales-head-incentive-control/', views.SalesHeadIncentivePaidUnpaidView.as_view(), name='admin_sh_incentive_control'),
 
 
     path('rsm-team-dashboard/', views.RSMTeamIncentiveDashboardView.as_view(), name='rsm_team_dashboard'),

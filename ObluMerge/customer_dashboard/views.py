@@ -56,6 +56,11 @@ from .models import CustomerRemark, CrossSellingRemark
 from access_control.mixins import RBACViewMixin   # <-- 1. Import mixin
 from access_control.services import get_user_effective_permissions, can
 from access_control.services import scope_queryset
+from io import BytesIO
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas
 
 
 
@@ -1859,16 +1864,55 @@ class AdminVoucherClaimManagementView(RBACViewMixin, View):
 
         return redirect(request.META.get("HTTP_REFERER") or "customers:admin_voucher_claim_management")
 
-class SalesReportView(RBACViewMixin,TemplateView):
+def get_rbac_accessible_salespersons(user):
+    """
+    Returns the SalesPerson queryset the logged-in user is authorized to see:
+    - Super Admin / Sales Head / Business Manager: All active salespersons
+    - RSM / ASM: Themselves + their downline team members
+    - Salesperson: Themselves only
+    """
+    base_sp_qs = (
+        SalesPerson.objects
+        .exclude(name__in=EXCLUDED_SALESPERSON_NAMES)
+        .order_by(Lower("name"))
+    )
+
+    emp = getattr(user, "employee_profile", None)
+    user_roles = [a.role.role_key for a in emp.role_assignments.filter(is_active=True)] if emp else []
+
+    is_exec = bool(
+        user.is_superuser
+        or any(r in user_roles for r in ["admin", "sales_head", "business"])
+    )
+
+    if is_exec:
+        return base_sp_qs
+
+    # Scope salespersons via RBAC customer hierarchy
+    scoped_custs = scope_queryset(user, "customer.view", Customer.objects.all())
+    allowed_sp_ids = set(scoped_custs.values_list("salesperson_id", flat=True).distinct())
+
+    user_sp = SalesPerson.objects.filter(user=user).first()
+    if user_sp:
+        allowed_sp_ids.add(user_sp.id)
+
+    return base_sp_qs.filter(id__in=allowed_sp_ids)
+
+
+# ============================================================================
+# 1. SALES REPORT VIEW
+# ============================================================================
+class SalesReportView(RBACViewMixin, TemplateView):
     template_name = "customers/sales_report.html"
+    rbac_permission = "customer.view"  # 👈 Blocks HR, Accounts & Warehouse (403)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        user = self.request.user
 
-        # ---------------------------------
-        # BASIC FILTERS
-        # ---------------------------------
-        ctx["salespersons"] = SalesPerson.objects.all().order_by("name")
+        # 1. RBAC-Filtered Salespersons list
+        viewable_sp = get_rbac_accessible_salespersons(user)
+        ctx["salespersons"] = viewable_sp
 
         salesperson_id = self.request.GET.get("salesperson")
         month_picker = self.request.GET.get("month_picker")
@@ -1882,28 +1926,30 @@ class SalesReportView(RBACViewMixin,TemplateView):
         ctx["year"] = year
         ctx["month"] = month
 
+        # Default to logged-in salesperson if no selection
         if not salesperson_id:
+            own_sp = SalesPerson.objects.filter(user=user).first()
+            if own_sp and viewable_sp.filter(id=own_sp.id).exists():
+                salesperson_id = str(own_sp.id)
+            elif viewable_sp.exists():
+                salesperson_id = str(viewable_sp.first().id)
+
+        # 2. Strict Security: Block URL tampering if requesting a rep outside scope
+        if not salesperson_id or not viewable_sp.filter(id=salesperson_id).exists():
             ctx.update({
                 "rows": [],
                 "selected_salesperson": None,
+                "total_sales": Decimal("0.00")
             })
             return ctx
 
-        year = ctx["year"]
-        month = ctx["month"]
+        salesperson = viewable_sp.filter(id=salesperson_id).first()
+        ctx["selected_salesperson"] = salesperson
 
         start_date = date(year, month, 1)
         end_date = date(year, month, monthrange(year, month)[1])
 
-        salesperson = SalesPerson.objects.filter(id=salesperson_id).first()
-        ctx["selected_salesperson"] = salesperson
-
-        if not salesperson:
-            return ctx
-
-        # ---------------------------------
-        # ALL TAX INVOICES (PAID + UNPAID)
-        # ---------------------------------
+        # 3. Data Query
         voucher_statuses = CustomerVoucherStatus.objects.filter(
             sold_by=salesperson,
             voucher_type__iexact="TAX INVOICE",
@@ -1913,12 +1959,8 @@ class SalesReportView(RBACViewMixin,TemplateView):
         vouchers = Voucher.objects.filter(
             id__in=voucher_statuses.values_list("voucher_id", flat=True)
         )
-
         voucher_status_map = {cvs.voucher_id: cvs for cvs in voucher_statuses}
 
-        # ---------------------------------
-        # STOCK ITEMS
-        # ---------------------------------
         stock_items = (
             VoucherStockItem.objects
             .filter(voucher__in=vouchers)
@@ -1930,31 +1972,20 @@ class SalesReportView(RBACViewMixin,TemplateView):
         processed_vouchers = set()
         total_sales = Decimal("0.00")
 
-        # ---------------------------------
-        # BUILD ROWS + MAPS
-        # ---------------------------------
         for si in stock_items:
             product = si.item
             if not product:
                 continue
 
             if si.voucher_id not in processed_vouchers:
-
                 processed_vouchers.add(si.voucher_id)
-
                 party_row = si.voucher.rows.filter(
                     ledger__iexact=si.voucher.party_name
                 ).first()
-
                 if party_row:
                     total_sales += Decimal(str(party_row.amount))
 
             voucher_status = voucher_status_map.get(si.voucher_id)
-
-            is_fully_paid = bool(voucher_status and voucher_status.is_fully_paid)
-            is_partially_paid = bool(voucher_status and voucher_status.is_partially_paid)
-            is_unpaid = bool(voucher_status and voucher_status.is_unpaid)
-
 
             rows.append({
                 "date": si.voucher.date,
@@ -1965,58 +1996,57 @@ class SalesReportView(RBACViewMixin,TemplateView):
                 "product": product.name,
                 "quantity": si.quantity,
                 "amount": si.amount,
-                "is_fully_paid": is_fully_paid,
-                "is_partially_paid": is_partially_paid,
-                "is_unpaid": is_unpaid,
+                "is_fully_paid": bool(voucher_status and voucher_status.is_fully_paid),
+                "is_partially_paid": bool(voucher_status and voucher_status.is_partially_paid),
+                "is_unpaid": bool(voucher_status and voucher_status.is_unpaid),
             })
 
-        # ---------------------------------
-        # CONTEXT
-        # ---------------------------------
         ctx["rows"] = rows
         ctx["total_sales"] = total_sales
-
         return ctx
 
 
-# new temp view to show ankush his teammates and aman his
+# ============================================================================
+# 2. MONTHLY SALES REPORT VIEW
+# ============================================================================
 class MonthlySalesReportView(RBACViewMixin, TemplateView):
     template_name = "customers/monthly_sales_report.html"
+    rbac_permission = "customer.view"  # 👈 Blocks HR, Accounts & Warehouse (403)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        user = self.request.user
 
-        # 1. Identify the logged-in SalesPerson
-        user_sp = SalesPerson.objects.filter(user=self.request.user).first()
-        if not user_sp:
-            ctx["rows"] = []
+        # 1. Resolve Viewable Salespersons via dynamic RBAC hierarchy
+        viewable_salespersons = get_rbac_accessible_salespersons(user)
+        ctx["viewable_salespersons"] = viewable_salespersons
+        ctx["is_manager"] = viewable_salespersons.count() > 1
+
+        if not viewable_salespersons.exists():
+            ctx.update({
+                "rows": [],
+                "selected_salesperson": None,
+                "total_sales": Decimal("0.00")
+            })
             return ctx
 
-        # 2. Determine Viewable Salespersons (Manager Hierarchy)
-        # The user can always see themselves.
-        # If they are a manager, they can also see their team members.
-        team_members = user_sp.team_members.all()
-        viewable_salespersons = [user_sp] + list(team_members)
-
-        ctx["viewable_salespersons"] = viewable_salespersons
-        ctx["is_manager"] = team_members.exists()
-
-        # 3. Handle Filters (Month and Selected Salesperson)
-        month_picker = self.request.GET.get("month_picker")
+        # 2. Target Salesperson Resolution
         target_sp_id = self.request.GET.get("salesperson_id")
+        user_sp = SalesPerson.objects.filter(user=user).first()
 
-        # Set default target to the logged-in user
-        target_salesperson = user_sp
+        # Default fallback logic (Admin-safe: defaults to first rep if user is Admin)
+        target_salesperson = user_sp if (user_sp and viewable_salespersons.filter(id=user_sp.id).exists()) else viewable_salespersons.first()
 
-        # If a salesperson is selected from dropdown, validate they are in the allowed list
+        # Validate dropdown selection
         if target_sp_id:
-            requested_sp = SalesPerson.objects.filter(id=target_sp_id).first()
-            if requested_sp in viewable_salespersons:
+            requested_sp = viewable_salespersons.filter(id=target_sp_id).first()
+            if requested_sp:
                 target_salesperson = requested_sp
 
         ctx["selected_salesperson"] = target_salesperson
 
-        # Month Logic
+        # 3. Month & Date Range Logic
+        month_picker = self.request.GET.get("month_picker")
         today = date.today()
         if month_picker:
             year, month = map(int, month_picker.split("-"))
@@ -2028,9 +2058,7 @@ class MonthlySalesReportView(RBACViewMixin, TemplateView):
         start_date = date(year, month, 1)
         end_date = date(year, month, monthrange(year, month)[1])
 
-        # ---------------------------------
-        # DATA QUERY (Filter by the TARGET salesperson)
-        # ---------------------------------
+        # 4. Data Query for Selected Salesperson
         voucher_statuses = CustomerVoucherStatus.objects.filter(
             sold_by=target_salesperson,
             voucher_type__iexact="TAX INVOICE",
@@ -2040,7 +2068,6 @@ class MonthlySalesReportView(RBACViewMixin, TemplateView):
         vouchers = Voucher.objects.filter(
             id__in=voucher_statuses.values_list("voucher_id", flat=True)
         )
-
         voucher_status_map = {cvs.voucher_id: cvs for cvs in voucher_statuses}
 
         stock_items = (
@@ -2056,7 +2083,8 @@ class MonthlySalesReportView(RBACViewMixin, TemplateView):
 
         for si in stock_items:
             product = si.item
-            if not product: continue
+            if not product:
+                continue
 
             if si.voucher_id not in processed_vouchers:
                 processed_vouchers.add(si.voucher_id)
@@ -2358,6 +2386,624 @@ class CustomerDetailView(RBACViewMixin, TemplateView):
         ctx["payment_remarks"] = payment_remarks
 
         return ctx
+
+
+class CustomerLedgerView(RBACViewMixin, TemplateView):
+    template_name = "customers/customer_ledger.html"
+    rbac_permission = "customer.view"
+
+    @staticmethod
+    def format_indian_currency(value):
+        amt = Decimal(str(value or 0)).quantize(Decimal("0.01"))
+        sign = "-" if amt < 0 else ""
+        amt = abs(amt)
+        whole, dec = f"{amt:.2f}".split(".")
+        if len(whole) > 3:
+            last3 = whole[-3:]
+            rest = whole[:-3]
+            parts = []
+            while len(rest) > 2:
+                parts.insert(0, rest[-2:])
+                rest = rest[:-2]
+            if rest:
+                parts.insert(0, rest)
+            whole = ",".join(parts) + "," + last3
+        return f"{sign}{whole}.{dec}"
+
+    @staticmethod
+    def format_tally_date(dt):
+        return f"{dt.day}-{dt.strftime('%b-%y')}"
+
+    @staticmethod
+    def parse_date_param(val):
+        if not val:
+            return None
+        try:
+            return datetime.strptime(val, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    @staticmethod
+    def resolve_ledger_entry(voucher, customer_name):
+        rows = list(voucher.rows.all())
+        cust_lower = customer_name.strip().lower()
+        cust_row = next((r for r in rows if r.ledger.strip().lower() == cust_lower), None)
+        if not cust_row:
+            return None
+
+        amount = Decimal(str(cust_row.amount)).quantize(Decimal("0.01"))
+        vtype = (voucher.voucher_type or "").strip().upper()
+        other_rows = [r for r in rows if r.ledger.strip().lower() != cust_lower]
+
+        def pick_contra(prefer_keywords=()):
+            for kw in prefer_keywords:
+                for r in other_rows:
+                    if kw in r.ledger.upper():
+                        return r.ledger
+            if other_rows:
+                return max(other_rows, key=lambda r: r.amount).ledger
+            return voucher.party_name
+
+        if vtype in ("TAX INVOICE", "SALES", "DEBIT NOTE", "PAYMENT"):
+            contra = pick_contra(("SALE", "CENTRAL SALE", "BANK", "CASH"))
+            return "To", contra, amount, Decimal("0.00")
+
+        if vtype in ("RECEIPT", "CREDIT NOTE"):
+            contra = pick_contra(("BANK", "CASH", "SALE", "RETURN"))
+            return "By", contra, Decimal("0.00"), amount
+
+        if voucher.party_name.strip().lower() == cust_lower:
+            contra = pick_contra()
+            return "To", contra, amount, Decimal("0.00")
+        return "By", voucher.party_name, Decimal("0.00"), amount
+
+    @staticmethod
+    def _norm_name(value):
+        return " ".join(str(value or "").replace("\xa0", " ").split()).lower()
+
+    @classmethod
+    def resolve_ledger_entry(cls, voucher, customer_name):
+        rows = list(voucher.rows.all())
+        cust_lower = cls._norm_name(customer_name)
+        matching_rows = [r for r in rows if cls._norm_name(r.ledger) == cust_lower]
+        if not matching_rows:
+            return None
+
+        # Deduplicate accidental re-imports where narration is 'nan'/blank vs real text
+        if len(matching_rows) > 1:
+            by_amount = defaultdict(list)
+            for r in matching_rows:
+                amt_key = Decimal(str(r.amount)).quantize(Decimal("0.01"))
+                by_amount[amt_key].append(r)
+
+            deduped_rows = []
+            for amt_key, group in by_amount.items():
+                if len(group) == 1:
+                    deduped_rows.append(group[0])
+                else:
+                    real_narr = [g for g in group if str(g.narration or "").strip().lower() not in ("", "nan", "none")]
+                    nan_narr = [g for g in group if str(g.narration or "").strip().lower() in ("", "nan", "none")]
+                    if real_narr and nan_narr and len(real_narr) == 1 and len(nan_narr) == 1:
+                        deduped_rows.append(real_narr[0])
+                    else:
+                        deduped_rows.extend(group)
+            matching_rows = deduped_rows
+
+        amount = sum(
+            (Decimal(str(r.amount)).quantize(Decimal("0.01")) for r in matching_rows),
+            Decimal("0.00"),
+        )
+        vtype = (voucher.voucher_type or "").strip().upper()
+        party_lower = cls._norm_name(voucher.party_name)
+        other_rows = [r for r in rows if cls._norm_name(r.ledger) != cust_lower]
+
+        def pick_contra(prefer_keywords=()):
+            for kw in prefer_keywords:
+                for r in other_rows:
+                    if kw in r.ledger.upper():
+                        return r.ledger
+            if other_rows:
+                return max(other_rows, key=lambda r: r.amount).ledger
+            return voucher.party_name
+
+        if vtype in ("TAX INVOICE", "SALES", "DEBIT NOTE", "PAYMENT"):
+            if party_lower and party_lower != cust_lower:
+                return None
+            contra = pick_contra(("SALE", "CENTRAL SALE", "BANK", "CASH"))
+            return "To", contra, amount, Decimal("0.00")
+
+        if vtype in ("CREDIT NOTE", "GST PURCHASE", "PURCHASE"):
+            if party_lower and party_lower != cust_lower:
+                return None
+            contra = pick_contra(("BANK", "CASH", "SALE", "RETURN", "PURCHASE"))
+            return "By", contra, Decimal("0.00"), amount
+
+        if vtype == "RECEIPT":
+            contra = pick_contra(("BANK", "CASH", "SALE", "RETURN"))
+            return "By", contra, Decimal("0.00"), amount
+
+        contra = pick_contra(("BANK CHARGES", "RAZORPAY", "ROUND OFF", "EXP", "COMMISSION", "TDS"))
+        credit_journal_keywords = (
+            "BANK CHARGES", "RAZORPAY", "ROUND OFF", "DISCOUNT",
+            "EXP", "COMMISSION", "TDS", "SUSPENSE"
+        )
+        if any(kw in contra.upper() for kw in credit_journal_keywords):
+            return "By", contra, Decimal("0.00"), amount
+
+        if party_lower == cust_lower:
+            return "To", contra, amount, Decimal("0.00")
+        return "By", voucher.party_name, Decimal("0.00"), amount
+
+    @classmethod
+    def build_ledger_data(cls, customer, start_date=None, end_date=None):
+        all_vouchers = list(
+            Voucher.objects
+            .filter(
+                Q(rows__ledger__iexact=customer.name)
+                | Q(rows__ledger__iexact=f"{customer.name}\xa0")
+            )
+            .distinct()
+            .prefetch_related("rows")
+            .order_by("date", "id")
+        )
+
+    @classmethod
+    def build_ledger_data(cls, customer, start_date=None, end_date=None):
+        all_vouchers = list(
+            Voucher.objects
+            .filter(rows__ledger__iexact=customer.name)
+            .distinct()
+            .prefetch_related("rows")
+            .order_by("date", "id")
+        )
+
+        opening_debit = Decimal("0.00")
+        opening_credit = Decimal("0.00")
+        entries = []
+        prev_date = None
+        total_debit = Decimal("0.00")
+        total_credit = Decimal("0.00")
+
+        period_start = start_date or (all_vouchers[0].date if all_vouchers else date.today())
+        period_end = end_date or (all_vouchers[-1].date if all_vouchers else date.today())
+
+        if start_date:
+            for v in all_vouchers:
+                if v.date < start_date:
+                    resolved = cls.resolve_ledger_entry(v, customer.name)
+                    if resolved:
+                        _, _, dr, cr = resolved
+                        opening_debit += dr
+                        opening_credit += cr
+
+            net_opening = opening_debit - opening_credit
+            if net_opening > 0:
+                entries.append({
+                    "date_str": cls.format_tally_date(start_date),
+                    "prefix": "To",
+                    "particulars": "Opening Balance",
+                    "vch_type": "",
+                    "vch_no": "",
+                    "debit": net_opening,
+                    "credit": Decimal("0.00"),
+                    "debit_str": cls.format_indian_currency(net_opening),
+                    "credit_str": "",
+                })
+                total_debit += net_opening
+                prev_date = start_date
+            elif net_opening < 0:
+                cr_open = abs(net_opening)
+                entries.append({
+                    "date_str": cls.format_tally_date(start_date),
+                    "prefix": "By",
+                    "particulars": "Opening Balance",
+                    "vch_type": "",
+                    "vch_no": "",
+                    "debit": Decimal("0.00"),
+                    "credit": cr_open,
+                    "debit_str": "",
+                    "credit_str": cls.format_indian_currency(cr_open),
+                })
+                total_credit += cr_open
+                prev_date = start_date
+
+        for v in all_vouchers:
+            if start_date and v.date < start_date:
+                continue
+            if end_date and v.date > end_date:
+                continue
+
+            resolved = cls.resolve_ledger_entry(v, customer.name)
+            if not resolved:
+                continue
+
+            prefix, particulars, dr, cr = resolved
+            date_str = "" if prev_date == v.date else cls.format_tally_date(v.date)
+            prev_date = v.date
+
+            total_debit += dr
+            total_credit += cr
+
+            entries.append({
+                "date_str": date_str,
+                "prefix": prefix,
+                "particulars": particulars,
+                "vch_type": v.voucher_type,
+                "vch_no": v.voucher_number,
+                "debit": dr,
+                "credit": cr,
+                "debit_str": cls.format_indian_currency(dr) if dr > 0 else "",
+                "credit_str": cls.format_indian_currency(cr) if cr > 0 else "",
+            })
+
+        diff = total_debit - total_credit
+        closing_row = None
+        grand_total = max(total_debit, total_credit)
+
+        if diff > 0:
+            closing_row = {
+                "prefix": "By",
+                "label": "Closing Balance",
+                "debit_str": "",
+                "credit_str": cls.format_indian_currency(diff),
+            }
+        elif diff < 0:
+            closing_row = {
+                "prefix": "To",
+                "label": "Closing Balance",
+                "debit_str": cls.format_indian_currency(abs(diff)),
+                "credit_str": "",
+            }
+
+        return {
+            "entries": entries,
+            "subtotal_debit_str": cls.format_indian_currency(total_debit),
+            "subtotal_credit_str": cls.format_indian_currency(total_credit),
+            "closing_row": closing_row,
+            "grand_total_str": cls.format_indian_currency(grand_total),
+            "period_label": f"{cls.format_tally_date(period_start)} to {cls.format_tally_date(period_end)}",
+        }
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        customer = get_object_or_404(Customer, pk=self.kwargs["pk"])
+        start_str = self.request.GET.get("start_date", "")
+        end_str = self.request.GET.get("end_date", "")
+
+        ledger_data = self.build_ledger_data(
+            customer,
+            start_date=self.parse_date_param(start_str),
+            end_date=self.parse_date_param(end_str),
+        )
+
+        ctx.update({
+            "customer": customer,
+            "start_date": start_str,
+            "end_date": end_str,
+            **ledger_data,
+        })
+        return ctx
+
+
+class CustomerLedgerPDFView(RBACViewMixin, View):
+    rbac_permission = "customer.view"
+
+    def get(self, request, pk, *args, **kwargs):
+        customer = get_object_or_404(Customer, pk=pk)
+        start_date = CustomerLedgerView.parse_date_param(request.GET.get("start_date"))
+        end_date = CustomerLedgerView.parse_date_param(request.GET.get("end_date"))
+        data = CustomerLedgerView.build_ledger_data(customer, start_date=start_date, end_date=end_date)
+
+        buffer = BytesIO()
+        c = canvas.Canvas(buffer, pagesize=A4)
+        width, height = A4
+        left_x = 12 * mm
+        right_x = width - 12 * mm
+
+        col_date_r = left_x + 19 * mm
+        col_part_prefix_x = left_x + 21 * mm
+        col_part_name_x = left_x + 28 * mm
+        col_vtype_x = left_x + 86 * mm
+        col_vno_r = left_x + 135 * mm
+        col_dr_r = left_x + 160 * mm
+        col_cr_r = right_x - 2 * mm
+
+        def draw_company_page1_header():
+            y = height - 16 * mm
+            c.setFont("Helvetica-Bold", 11)
+            c.drawCentredString(width / 2, y, "OBLU HEALTHCARE LLP")
+            y -= 4.5 * mm
+            c.setFont("Helvetica", 9)
+            company_lines = [
+                "3RD FLOOR, PLOT NO 6, BLK G-1,",
+                "LAWRANCE ROAD INDUSTRIAL AREA, New",
+                "Delhi, West Delhi, Delhi, 110035",
+                "MD42 REG-RMD/DCD/26Z0-6552/5797",
+                "IEC NUMBER: AAIFO0279M",
+                "E-Mail : sales@obluhc.com",
+            ]
+            for line in company_lines:
+                c.drawCentredString(width / 2, y, line)
+                y -= 4 * mm
+
+            y -= 2 * mm
+            c.setFont("Helvetica-Bold", 10.5)
+            c.drawCentredString(width / 2, y, customer.name)
+            y -= 4 * mm
+            c.setFont("Helvetica", 9)
+            c.drawCentredString(width / 2, y, "Ledger Account")
+            y -= 4 * mm
+
+            addr_text = (customer.address or "").strip()
+            if customer.state and customer.state.lower() not in addr_text.lower():
+                addr_text = f"{addr_text}, {customer.state}"
+            if customer.pincode and customer.pincode not in addr_text:
+                addr_text = f"{addr_text} , Pin Code- {customer.pincode}"
+
+            words = addr_text.split()
+            line_buf = []
+            for w in words:
+                if len(" ".join(line_buf + [w])) > 48:
+                    c.drawCentredString(width / 2, y, " ".join(line_buf))
+                    y -= 4 * mm
+                    line_buf = [w]
+                else:
+                    line_buf.append(w)
+            if line_buf:
+                c.drawCentredString(width / 2, y, " ".join(line_buf))
+                y -= 4 * mm
+
+            if customer.phone:
+                c.drawCentredString(width / 2, y, f"Contact : {customer.phone}")
+                y -= 5 * mm
+
+            y -= 1 * mm
+            c.setFont("Helvetica", 8.5)
+            c.drawCentredString(width / 2, y, data["period_label"])
+            return y - 3 * mm
+
+        def draw_next_page_header(page_num):
+            y = height - 14 * mm
+            c.setFont("Helvetica-Bold", 9.5)
+            c.drawString(left_x, y, "OBLU HEALTHCARE LLP")
+            y -= 4.2 * mm
+            c.setFont("Helvetica", 8.5)
+            c.drawString(left_x, y, f"{customer.name}  Ledger Account : {data['period_label']}")
+            c.drawRightString(right_x, y, f"Page {page_num}")
+            return y - 3 * mm
+
+        def draw_table_header(y, page_num):
+            if page_num == 1:
+                c.setFont("Helvetica", 8.5)
+                c.drawRightString(right_x, y + 2 * mm, f"Page {page_num}")
+            c.setStrokeColor(colors.black)
+            c.setLineWidth(0.7)
+            c.line(left_x, y, right_x, y)
+            y -= 4.2 * mm
+            c.setFont("Helvetica", 8.5)
+            c.drawRightString(col_date_r, y, "Date")
+            c.drawString(col_part_name_x, y, "Particulars")
+            c.drawString(col_vtype_x, y, "Vch Type")
+            c.drawRightString(col_vno_r, y, "Vch No.")
+            c.setFont("Helvetica-Bold", 8.5)
+            c.drawRightString(col_dr_r, y, "Debit")
+            c.drawRightString(col_cr_r, y, "Credit")
+            y -= 2 * mm
+            c.line(left_x, y, right_x, y)
+            return y - 4.5 * mm
+
+        page_num = 1
+        y = draw_company_page1_header()
+        y = draw_table_header(y, page_num)
+
+        running_dr = Decimal("0.00")
+        running_cr = Decimal("0.00")
+        row_h = 4.3 * mm
+        bottom_limit = 26 * mm
+
+        for row in data["entries"]:
+            if y < bottom_limit:
+                y -= 1 * mm
+                c.setLineWidth(0.6)
+                c.line(col_dr_r - 22 * mm, y + 3 * mm, right_x, y + 3 * mm)
+                c.setFont("Helvetica", 8.5)
+                c.drawString(col_part_name_x + 4 * mm, y, "Carried Over")
+                c.drawRightString(col_dr_r, y, CustomerLedgerView.format_indian_currency(running_dr))
+                c.drawRightString(col_cr_r, y, CustomerLedgerView.format_indian_currency(running_cr))
+                c.line(left_x, y - 2 * mm, right_x, y - 2 * mm)
+                c.setFont("Helvetica-Oblique", 8.5)
+                c.drawRightString(right_x, y - 6 * mm, "continued ...")
+
+                c.showPage()
+                page_num += 1
+                y = draw_next_page_header(page_num)
+                y = draw_table_header(y, page_num)
+
+                c.setFont("Helvetica", 8.5)
+                c.drawString(col_part_name_x + 4 * mm, y, "Brought Forward")
+                c.drawRightString(col_dr_r, y, CustomerLedgerView.format_indian_currency(running_dr))
+                c.drawRightString(col_cr_r, y, CustomerLedgerView.format_indian_currency(running_cr))
+                y -= row_h * 1.4
+
+            c.setFont("Helvetica", 8.5)
+            if row["date_str"]:
+                c.drawRightString(col_date_r, y, row["date_str"])
+            c.drawString(col_part_prefix_x, y, row["prefix"])
+            c.setFont("Helvetica-Bold", 8.5)
+            c.drawString(col_part_name_x, y, row["particulars"][:32])
+            c.drawString(col_vtype_x, y, row["vch_type"][:18])
+            c.setFont("Helvetica", 8.5)
+            c.drawRightString(col_vno_r, y, row["vch_no"])
+            if row["debit_str"]:
+                c.drawRightString(col_dr_r, y, row["debit_str"])
+            if row["credit_str"]:
+                c.drawRightString(col_cr_r, y, row["credit_str"])
+
+            running_dr += row["debit"]
+            running_cr += row["credit"]
+            y -= row_h
+
+        if y < 32 * mm:
+            c.showPage()
+            page_num += 1
+            y = draw_next_page_header(page_num)
+            y = draw_table_header(y, page_num)
+
+        y -= 1.5 * mm
+        c.setLineWidth(0.6)
+        c.line(col_dr_r - 22 * mm, y + 3.5 * mm, right_x, y + 3.5 * mm)
+        c.setFont("Helvetica", 8.5)
+        c.drawRightString(col_dr_r, y, data["subtotal_debit_str"])
+        c.drawRightString(col_cr_r, y, data["subtotal_credit_str"])
+        y -= row_h
+
+        if data["closing_row"]:
+            c.drawString(col_part_prefix_x, y, data["closing_row"]["prefix"])
+            c.setFont("Helvetica-Bold", 8.5)
+            c.drawString(col_part_name_x, y, data["closing_row"]["label"])
+            c.setFont("Helvetica", 8.5)
+            if data["closing_row"]["debit_str"]:
+                c.drawRightString(col_dr_r, y, data["closing_row"]["debit_str"])
+            if data["closing_row"]["credit_str"]:
+                c.drawRightString(col_cr_r, y, data["closing_row"]["credit_str"])
+            y -= row_h
+
+        c.line(col_dr_r - 22 * mm, y + 3.2 * mm, right_x, y + 3.2 * mm)
+        c.setFont("Helvetica-Bold", 8.5)
+        c.drawRightString(col_dr_r, y, data["grand_total_str"])
+        c.drawRightString(col_cr_r, y, data["grand_total_str"])
+        c.setLineWidth(1.0)
+        c.line(col_dr_r - 22 * mm, y - 1.8 * mm, right_x, y - 1.8 * mm)
+
+        c.save()
+        buffer.seek(0)
+        filename = f"{customer.name.replace(' ', '_')}_Ledger.pdf"
+        response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+
+CROSS_SELLING_CATEGORIES = [
+    {
+        "id": "template_sheet",
+        "name": "Template Sheet",
+        "badge_color": "info",
+        "expected_items": "Erkolen 0.6mm, Erkodur al 0.6mm, Erkodur 0.6mm, Template U, Template E",
+    },
+    {
+        "id": "aligner_sheet",
+        "name": "Aligner Sheet",
+        "badge_color": "primary",
+        "expected_items": "Erkodur 0.8mm, Erkodur al 0.8mm, Zendura FLX 0.76mm, Zendura Viva 0.76mm, One S 0.76mm, Nova 0.76mm, Pro S 0.76mm, Pro Neo 0.76mm",
+    },
+    {
+        "id": "retainer_sheet",
+        "name": "Retainer Sheet",
+        "badge_color": "success",
+        "expected_items": "Erkodur 1mm, Erkodur al 1mm, Zendura A 0.76mm, One S 1mm, Pro S 1mm",
+    },
+    {
+        "id": "resin",
+        "name": "Resin",
+        "badge_color": "warning",
+        "expected_items": "Anycubic, Graphy Model Resin, Jamghe, Aqua Model Resin, Formlabs Model Resin",
+    },
+    {
+        "id": "other_consumable",
+        "name": "Other Consumables",
+        "badge_color": "secondary",
+        "expected_items": "Aligner Box, Chewies, Extractor",
+    },
+]
+
+
+def classify_cross_selling_category(item_name, category_name=""):
+    """
+    Classifies a product name (and optional category name) into one of the 5 cross-selling categories.
+    """
+    name = (item_name or "").strip().lower()
+    cat = (category_name or "").strip().lower()
+    combined = f"{name} {cat}"
+
+    # 1. Template Sheet (0.6mm / Erkolen / Template U / Template E)
+    if "template u" in combined or "templete u" in combined or "template e" in combined or "templete e" in combined:
+        return "template_sheet"
+    if "erkolen" in combined:
+        return "template_sheet"
+    if "erkodur" in combined and ("0.6" in combined or "0.60" in combined or "60" in combined):
+        return "template_sheet"
+    if "template sheet" in combined or "templete sheet" in combined:
+        return "template_sheet"
+
+    # 2. Aligner Sheet (0.8mm, 0.76mm, FLX, Viva, Nova, Pro Neo, One S 0.76, Pro S 0.76)
+    if "zendura flx" in combined or "zendura viva" in combined or "flx" in combined or "viva" in combined:
+        return "aligner_sheet"
+    if "pro neo" in combined or "proneo" in combined:
+        return "aligner_sheet"
+    if "nova" in combined and (
+            "0.76" in combined or "sheet" in combined or "aligner" in combined or "foil" in combined):
+        return "aligner_sheet"
+    if ("one s" in combined or "ones" in combined) and ("0.76" in combined or "76" in combined):
+        return "aligner_sheet"
+    if ("pro s" in combined or "pros" in combined) and ("0.76" in combined or "76" in combined):
+        return "aligner_sheet"
+    if "erkodur" in combined and ("0.8" in combined or "0.80" in combined or "80" in combined):
+        return "aligner_sheet"
+    if "aligner sheet" in combined or "aligner foil" in combined:
+        return "aligner_sheet"
+
+    # 3. Retainer Sheet (1mm, 1.0mm, Zendura A, One S 1mm, Pro S 1mm)
+    if "zendura a" in combined or "zendura-a" in combined:
+        return "retainer_sheet"
+    if ("one s" in combined or "ones" in combined) and (
+            "1mm" in combined or "1.0" in combined or "1 mm" in combined or " 1 " in f" {combined} "):
+        return "retainer_sheet"
+    if ("pro s" in combined or "pros" in combined) and (
+            "1mm" in combined or "1.0" in combined or "1 mm" in combined or " 1 " in f" {combined} "):
+        return "retainer_sheet"
+    if "erkodur" in combined and (
+            "1mm" in combined or "1.0" in combined or "1 mm" in combined or " 1 " in f" {combined} " or "1.00" in combined):
+        return "retainer_sheet"
+    if "retainer sheet" in combined or "retainer foil" in combined:
+        return "retainer_sheet"
+
+    # 4. Resin (Anycubic, Graphy, Jamghe, Aqua, Formlabs, Dtech, etc.)
+    if "anycubic" in combined or "graphy" in combined or "jamghe" in combined or "formlabs" in combined or "form labs" in combined:
+        return "resin"
+    if "aqua" in combined and ("model" in combined or "resin" in combined):
+        return "resin"
+    if ("dtech" in combined or "d-tech" in combined) and (
+            "resin" in combined or "model" in combined or "standard" in combined):
+        return "resin"
+    if "resin" in combined:
+        return "resin"
+
+    # 5. Other Consumables (Aligner box, Chewies, Extractor)
+    if "aligner box" in combined or "aligner case" in combined:
+        return "other_consumable"
+    if "chewie" in combined or "chewies" in combined or "chewer" in combined:
+        return "other_consumable"
+    if "extractor" in combined or "extraction" in combined or "aligner remover" in combined or "aligner tool" in combined:
+        return "other_consumable"
+
+
+def ensure_cross_selling_table():
+    """Ensures the isolated CrossSellingRemark table exists in the database."""
+    try:
+        from django.db import connection
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS "customer_dashboard_crosssellingremark" (
+                    "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "remark" text NOT NULL,
+                    "created_at" datetime NOT NULL,
+                    "customer_id" bigint NOT NULL REFERENCES "customer_dashboard_customer" ("id") DEFERRABLE INITIALLY DEFERRED,
+                    "salesperson_id" bigint NULL REFERENCES "customer_dashboard_salesperson" ("id") DEFERRABLE INITIALLY DEFERRED
+                );
+            """)
+    except Exception:
+        pass
+
 
 
 CROSS_SELLING_CATEGORIES = [
