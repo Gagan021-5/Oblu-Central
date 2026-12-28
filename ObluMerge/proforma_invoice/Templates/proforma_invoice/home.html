@@ -10,7 +10,6 @@
     margin-bottom: 20px;
     width: 90%;
   }
-
   .btn {
     display: block;
     margin-bottom: 10px;
@@ -23,40 +22,46 @@
 
     <!-- 1. Warehouse Execution Dashboard -->
     {% if request.user|can:"inventory.view" and not request.user|can:"proforma.create" %}
-    <a href="{% url 'warehouse_dispatch_dashboard' %}" class="btn">Warehouse Dashboard</a>
+      <a href="{% url 'warehouse_dispatch_dashboard' %}" class="btn">Warehouse Dashboard</a>
     {% endif %}
 
     <!-- 2. Document Creation & Sales Lists (Admin & Sales Roles Only) -->
     {% if request.user|can:"proforma.create" %}
-    <a href="{% url 'create_proforma' %}" class="btn">Create New Proforma</a>
-    <a href="{% url 'quotation_create' %}" class="btn">Create Quotation</a>
-    <a href="{% url 'proforma_list' %}" class="btn">View My Proformas</a>
-    <a href="{% url 'quotation_list' %}" class="btn">View Quotation</a>
+      <a href="{% url 'create_proforma' %}" class="btn">Create New Proforma</a>
+      <a href="{% url 'quotation_create' %}" class="btn">Create Quotation</a>
+      <a href="{% url 'proforma_list' %}" class="btn">View My Proformas</a>
+      <a href="{% url 'quotation_list' %}" class="btn">View Quotation</a>
     {% endif %}
 
     <!-- 3. Product Catalog (All roles except Warehouse & HR) -->
     {% if request.user|can:"product_price.view" %}
-    <a href="{% url 'proforma_product_list' %}" class="btn">View Products</a>
+      <a href="{% url 'proforma_product_list' %}" class="btn">View Products</a>
     {% endif %}
 
     <!-- 4. Price Change Approvals (Admin & Sales Head Only) -->
     {% if request.user|can:"proforma.price_approval" %}
-    <a href="{% url 'proforma_price_change_requests' %}" class="btn">Price Change Requests</a>
+      <a href="{% url 'proforma_price_change_requests' %}" class="btn">Price Change Requests</a>
     {% endif %}
 
     <!-- 5. Stock Shortage Requests -->
     {% if request.user|can:"stock.request" %}
-    <a href="{% url 'stock_request_dashboard' %}" class="btn">Stock Qty Request</a>
+      <a href="{% url 'stock_request_dashboard' %}" class="btn">Stock Qty Request</a>
     {% endif %}
 
     <!-- 6. Accounts Dispatch Queue (Admin & Accounts Operations Only) -->
     {% if request.user|can:"dispatch.queue" %}
-    <a href="{% url 'proforma_invoice_dispatch' %}" class="btn">Dispatch Dashboard</a>
+      <a href="{% url 'proforma_invoice_dispatch' %}" class="btn">Dispatch Dashboard</a>
+    {% endif %}
+
+      <!-------new or accounts dispatch ----- -->
+
+    {% if request.user|can:"dispatch.queue" %}
+      <a href="{% url 'accounts_dispatch_dashboard' %}" class="btn"> Accounts Dispatch Dashboard</a>
     {% endif %}
 
     <!-- 7. Pricing Slabs & Courier Editor (Admin & Accounts Operations Only) -->
     {% if request.user|can:"product_tier.manage" %}
-    <a href="{% url 'accountant_product_tier_manager' %}" class="btn">Bulk Product & Courier Change Price</a>
+      <a href="{% url 'accountant_product_tier_manager' %}" class="btn">Bulk Product & Courier Change Price</a>
     {% endif %}
 
   </div>

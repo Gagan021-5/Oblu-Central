@@ -55,6 +55,8 @@ from .forms import ProformaInvoiceForm, ProformaItemFormSet, ProformaPriceChange
 from django.http import Http404
 from access_control.mixins import RBACViewMixin
 from access_control.services import can, scope_queryset, get_user_effective_permissions
+import re
+import urllib.parse
 
 logger = logging.getLogger(__name__)
 
@@ -395,6 +397,35 @@ class CreateProformaInvoiceView(RBACViewMixin, View):
                                 })
                             else:
                                 item.current_price = user_val
+
+                        elif user_val > standard_price:
+                            # Auto-approve price higher than base/tier price (no pending
+                            # Auto-approve price higher than base/tier price (no pending request, no email)
+                            item.current_price = user_val
+
+
+                        # else:
+                        #     item.current_price = standard_price
+                        # item.save()
+
+                            ProformaPriceChangeRequest.objects.create(
+                                invoice=invoice,
+                                customer=selected_customer,
+                                product=product_obj,
+                                requested_by=request.user,
+                                is_product_request=True,
+                                quantity=qty,
+                                requested_price=user_val,
+                                recommended_price=standard_price,
+                                msrp_snapshot=msrp,
+                                is_under_msrp=False,
+                                reason=f"[AUTO-APPROVED] {current_row_reason}" if current_row_reason else "[AUTO-APPROVED] Price above base price",
+                                status="approved",
+                                reviewed_by=request.user,
+                                reviewed_at=timezone.now(),
+                            )
+                            invoice.is_price_altered = True
+                            invoice.save(update_fields=["is_price_altered"])
                         else:
                             item.current_price = standard_price
                         item.save()
@@ -452,12 +483,19 @@ class CreateProformaInvoiceView(RBACViewMixin, View):
 
                     # Credit Bypass Request
                     if has_credit_issue:
-                        bypass_req, _ = CreditPeriodOverdueByPassRequest.objects.get_or_create(
+                        credit_remark = request.POST.get("credit_remark", "").strip()
+                        bypass_req, created = CreditPeriodOverdueByPassRequest.objects.get_or_create(
                             customer=selected_customer,
                             proforma_invoice=invoice,
                             requested_by=request.user,
-                            defaults={'status': 'pending'}
+                            defaults={
+                                'status': 'pending',
+                                'remark': credit_remark,
+                            }
                         )
+                        if not created and credit_remark:
+                            bypass_req.remark = credit_remark
+                            bypass_req.save(update_fields=['remark'])
                         try:
                             to_emails = ["nitin.a@obluhc.com"]
                             cc_emails = [request.user.email] if request.user.email else []
@@ -843,27 +881,42 @@ class OverdueBypassListView(RBACViewMixin, ListView):
     template_name = "proforma_invoice/credit_period_overdue_bypass_list.html"
     context_object_name = "requests"
     rbac_permission = "credit.overdue"  # <-- Only Super Admin and Sales Head
+    paginate_by = 60
+
+    def get_paginate_by(self, queryset):
+        per_page = self.request.GET.get("per_page")
+        if per_page and per_page.isdigit():
+            val = int(per_page)
+            if 60 <= val <= 80:
+                return val
+        return self.paginate_by
 
     def get_queryset(self):
         qs = CreditPeriodOverdueByPassRequest.objects.select_related(
-            'customer', 'proforma_invoice', 'requested_by'
+            'customer', 'proforma_invoice', 'requested_by', 'approved_by'
         ).order_by('-created_at')
-
         # Automatically scopes requests (Super Admin / Sales Head see all)
         return scope_queryset(self.request.user, "credit.overdue", qs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        from decimal import Decimal
         from customer_dashboard.models import CustomerVoucherStatus
 
         for req in context['requests']:
-            req.overdue_history = CustomerVoucherStatus.objects.filter(
+            history = CustomerVoucherStatus.objects.filter(
                 customer=req.customer,
                 is_credit_period_crossed=True
             ).filter(
                 Q(is_unpaid=True) | Q(is_partially_paid=True)
             ).select_related('voucher').order_by('-voucher_date')
 
+            req.overdue_history = history
+            req.total_overdue_amount = sum(
+                (v.unpaid_amount or Decimal("0.00")) for v in history
+            )
+
+        context["current_per_page"] = self.get_paginate_by(self.object_list)
         return context
 
 
@@ -873,6 +926,7 @@ class ApproveOverdueBypassView(RBACViewMixin, View):
     def post(self, request, pk):
         bypass_req = get_object_or_404(CreditPeriodOverdueByPassRequest, pk=pk)
         decision = request.POST.get('decision')
+        pi = bypass_req.proforma_invoice
 
         if decision == 'yes':
             bypass_req.status = 'approved'
@@ -881,7 +935,7 @@ class ApproveOverdueBypassView(RBACViewMixin, View):
             status_label = "APPROVED ✅"
 
             # Unlock the Proforma Invoice if this was the only blocker
-            pi = bypass_req.proforma_invoice
+            # pi = bypass_req.proforma_invoice
             has_pending_stock = pi.stock_requests.filter(status="pending").exists()
             has_pending_price = pi.price_requests.filter(status="pending").exists()
             if not has_pending_stock and not has_pending_price:
@@ -889,7 +943,11 @@ class ApproveOverdueBypassView(RBACViewMixin, View):
                 pi.save()
         else:
             bypass_req.status = 'rejected'
+            bypass_req.approved_by = request.user
+            bypass_req.reviewed_at = timezone.now()
             status_label = "REJECTED ❌"
+            pi.is_price_altered = True
+            pi.save()
 
         bypass_req.save()
 
@@ -912,7 +970,16 @@ class ApproveOverdueBypassView(RBACViewMixin, View):
             logger.error(f"Credit Status Email Error: {e}")
 
         messages.success(request, f"Request processed: {status_label}")
-        return redirect('overdue_bypass_list')
+        from urllib.parse import urlencode
+        params = {"reviewed": bypass_req.pk}
+        page = request.POST.get("page", "").strip()
+        per_page = request.POST.get("per_page", "").strip()
+        if page.isdigit():
+            params["page"] = page
+        if per_page.isdigit():
+            params["per_page"] = per_page
+        list_url = reverse('overdue_bypass_list')
+        return redirect(f"{list_url}?{urlencode(params)}#req-{bypass_req.pk}")
 
 # --- Custom Access Mixin ---
 class AccountantRequiredMixin(UserPassesTestMixin):
@@ -1706,7 +1773,7 @@ def set_dispatch_status(request, pk, status):
     is_authorized = bool(
         user.is_superuser
         or getattr(user, "is_accountant", False)
-        or any(r in user_roles for r in ["admin", "accounts_operations"])
+        or any(r in user_roles for r in ["admin", "accounts", "operations", "accounts_operations"])
     )
 
     if not is_authorized:
@@ -1765,7 +1832,8 @@ def set_dispatch_status(request, pk, status):
             html_content = render_to_string('proforma_invoice/dispatch_email_notification.html', context)
             msg = EmailMultiAlternatives(subject, "", from_email, to_email)
             msg.attach_alternative(html_content, "text/html")
-            msg.send(fail_silently=True)
+            import threading
+            threading.Thread(target=msg.send, kwargs={"fail_silently": True}, daemon=True).start()
         except Exception as e:
             print(f"Email failed: {e}")
 
@@ -1801,6 +1869,7 @@ class ProformaInvoiceListViewForDispatch(RBACViewMixin, ListView):
     template_name = "proforma_invoice/proforma_list_dispatch.html"
     context_object_name = "invoices"
     rbac_permission = "proforma.dispatch"
+    paginate_by = 40
 
     def dispatch(self, request, *args, **kwargs):
         """
@@ -1817,7 +1886,7 @@ class ProformaInvoiceListViewForDispatch(RBACViewMixin, ListView):
         is_allowed = bool(
             user.is_superuser
             or getattr(user, "is_accountant", False)
-            or any(r in user_roles for r in ["admin", "accounts_operations"])
+            or any(r in user_roles for r in ["admin", "accounts", "operations", "accounts_operations"])
         )
 
         if not is_allowed:
@@ -1826,23 +1895,36 @@ class ProformaInvoiceListViewForDispatch(RBACViewMixin, ListView):
         return super().dispatch(request, *args, **kwargs)
 
     def get_queryset(self):
-        # Filter for requested and pending dispatches
-        qs = ProformaInvoice.objects.filter(
-            dispatch_requested_at__isnull=False
-        ).select_related("customer")
+        # Filter for requested and pending dispatches with prefetching
+        qs = (
+            ProformaInvoice.objects.filter(dispatch_requested_at__isnull=False)
+            .select_related("customer", "customer__salesperson")
+            .prefetch_related(
+                "items",
+                "items__product",
+                "items__product__proforma_price",
+                "price_requests"
+            )
+        )
 
         f_id = self.request.GET.get('f_id')
         f_inv = self.request.GET.get('f_inv')
         f_user = self.request.GET.get('f_user')
         f_date = self.request.GET.get('f_date')
+        f_customer = self.request.GET.get('customer', '').strip()
         sort_by = self.request.GET.get("sort_by")
 
         if f_id:
-            qs = qs.filter(id__icontains=f_id)
+            qs = qs.filter(id__icontains=f_id.strip())
         if f_inv:
-            qs = qs.filter(id__icontains=f_inv)
+            qs = qs.filter(id__icontains=f_inv.strip())
         if f_user:
-            qs = qs.filter(created_by__icontains=f_user)
+            qs = qs.filter(created_by__icontains=f_user.strip())
+        if f_customer:
+            if f_customer.isdigit():
+                qs = qs.filter(customer_id=int(f_customer))
+            else:
+                qs = qs.filter(customer__name__icontains=f_customer)
         if f_date:
             qs = qs.filter(date_created__date=f_date)
 
@@ -1858,9 +1940,13 @@ class ProformaInvoiceListViewForDispatch(RBACViewMixin, ListView):
         ).values_list('created_by', flat=True).distinct()
         context['users'] = sorted(list(set(unique_usernames)))
 
-        context['customers'] = ProformaInvoice.objects.values(
-            'customer__id', 'customer__name'
-        ).distinct().order_by('customer__name')
+        # Autocomplete suggestion list of customer names
+        context['customers'] = (
+            ProformaInvoice.objects.filter(customer__isnull=False)
+            .values_list('customer__name', flat=True)
+            .distinct()
+            .order_by('customer__name')
+        )
 
         return context
 
@@ -1923,954 +2009,6 @@ def check_price_needs_approval(user, product, requested_price):
         needs_acc = True
 
     return needs_req, needs_acc
-
-
-
-class ProformaPriceChangeRequestCreateView(LoginRequiredMixin, FormView):
-    template_name = "proforma_invoice/request_price_change.html"
-    form_class = ProformaPriceChangeRequestForm
-
-    def dispatch(self, request, *args, **kwargs):
-        invoice_id = self.kwargs["invoice_id"]
-        self.invoice = get_object_or_404(ProformaInvoice, id=invoice_id)
-
-        if request.user.is_superuser:
-            messages.error(request, "Super users cannot request price changes.")
-            return redirect("proforma_detail", pk=self.invoice.id)
-
-        # Check for pending requests
-        if ProformaPriceChangeRequest.objects.filter(
-                invoice=self.invoice,
-                status="pending"
-        ).exists():
-            messages.warning(request, "There is already a pending request for this Proforma Invoice.")
-            return redirect("proforma_detail", pk=self.invoice.id)
-
-        return super().dispatch(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["invoice"] = self.invoice
-
-        # 1. Filter out items rejected by warehouse
-        rejected_stock_ids = self.invoice.stock_requests.filter(
-            status="rejected"
-        ).values_list('product_id', flat=True)
-
-        items = self.invoice.items.select_related("product").exclude(
-            product_id__in=rejected_stock_ids
-        )
-
-        # 2. Fetch latest price request history for this PI
-        history_requests = ProformaPriceChangeRequest.objects.filter(
-            invoice=self.invoice,
-            is_product_request=True
-        ).exclude(status="pending").order_by('id')
-        req_map = {req.product_id: req for req in history_requests}
-
-        # 3. Fetch Historical Memory (Lowest price ever approved)
-        from .models import ApprovedPriceMemory
-        history_memory = ApprovedPriceMemory.objects.filter(customer=self.invoice.customer)
-        memory_map = {m.product_id: m.min_approved_price for m in history_memory}
-
-        for item in items:
-            item.last_processed_req = req_map.get(item.product.id)
-            item.last_ever_approved = memory_map.get(item.product.id)
-
-        context["items"] = items
-
-        # 4. Courier History
-        context["courier_status_history"] = ProformaPriceChangeRequest.objects.filter(
-            invoice=self.invoice,
-            is_product_request=False
-        ).exclude(status="pending").last()
-
-        return context
-
-    def form_valid(self, form):
-        # req_reason might be empty if not provided in template
-        req_reason = form.cleaned_data.get('reason', '') or "Price adjustment requested."
-        any_needs_accountant = False
-
-        # 1. Process Product Price Changes
-        rejected_stock_ids = self.invoice.stock_requests.filter(
-            status="rejected"
-        ).values_list('product_id', flat=True)
-
-        items_to_process = self.invoice.items.select_related("product__proforma_price").exclude(
-            product_id__in=rejected_stock_ids
-        )
-
-        for item in items_to_process:
-            raw_val = self.request.POST.get(f"new_price_{item.id}")
-            item_reason = self.request.POST.get(f"reason_{item.id}", "").strip()
-
-            if raw_val and raw_val.strip():
-                requested_price = Decimal(raw_val)
-                # Note: ensure check_price_needs_approval is imported
-                needs_req, needs_acc = check_price_needs_approval(self.request.user, item.product, requested_price)
-
-                if needs_req:
-                    pricing = getattr(item.product, 'proforma_price', None)
-                    ProformaPriceChangeRequest.objects.create(
-                        invoice=self.invoice,
-                        customer=self.invoice.customer,
-                        requested_by=self.request.user,
-                        product=item.product,
-                        is_product_request=True,
-                        requested_price=requested_price,
-                        recommended_price=pricing.price if pricing else 0,
-                        msrp_snapshot=pricing.msrp if pricing else 0,
-                        is_under_msrp=needs_acc,
-                        reason=f"{req_reason}\n[Note: {item_reason}]" if item_reason else req_reason,
-                        status="pending",
-                    )
-                    if needs_acc:
-                        any_needs_accountant = True
-
-        # 2. Process Courier Changes
-        requested_courier_charge = self.request.POST.get("new_courier_charge")
-        courier_reason = self.request.POST.get("courier_reason", "").strip()
-
-        if requested_courier_charge and requested_courier_charge.strip():
-            new_courier = Decimal(requested_courier_charge)
-            # Only create if it actually changed
-            if new_courier != self.invoice.courier_charge():
-                ProformaPriceChangeRequest.objects.create(
-                    invoice=self.invoice,
-                    customer=self.invoice.customer,
-                    requested_by=self.request.user,
-                    is_product_request=False,
-                    requested_courier_charge=new_courier,
-                    reason=f"{req_reason}\n[Courier: {courier_reason}]" if courier_reason else req_reason,
-                    status="pending",
-                )
-
-        # 3. Email Notification Logic
-        self.send_request_email(any_needs_accountant, req_reason)
-
-        messages.success(self.request, "Your price change request has been submitted.")
-        return redirect("proforma_detail", pk=self.invoice.id)
-
-    def form_valid(self, form):
-        # 1. INITIALIZE FLAGS AND DATA
-        # 'request_created' tracks if we actually saved anything to the database
-        # 'any_needs_accountant' tracks if any product price is below MSRP
-        request_created = False
-        any_needs_accountant = False
-
-        # Get the 'General Justification' from the bottom of the form (it is optional now)
-        general_req_reason = form.cleaned_data.get('reason', '').strip()
-
-        # 2. FILTER OUT REJECTED STOCK ITEMS
-        # We don't want users requesting price changes for items the warehouse already rejected
-        rejected_stock_ids = self.invoice.stock_requests.filter(
-            status="rejected"
-        ).values_list('product_id', flat=True)
-
-        # Get items that are NOT in the rejected list
-        items_to_process = self.invoice.items.select_related("product__proforma_price").exclude(
-            product_id__in=rejected_stock_ids
-        )
-
-        # 3. PROCESS PRODUCT PRICE CHANGES
-        for item in items_to_process:
-            # Look for 'new_price_ID' and 'reason_ID' in the POST data
-            raw_price = self.request.POST.get(f"new_price_{item.id}")
-            item_specific_reason = self.request.POST.get(f"reason_{item.id}", "").strip()
-
-            # Check if the user actually typed a price in this row
-            if raw_price and raw_price.strip():
-                try:
-                    requested_price = Decimal(raw_price)
-
-                    # Logic to check if this price needs Admin or Accountant approval
-                    needs_req, needs_acc = check_price_needs_approval(self.request.user, item.product, requested_price)
-
-                    if needs_req:
-                        # Fetch Product Metadata for the snapshot
-                        pricing = getattr(item.product, 'proforma_price', None)
-                        standard_price = pricing.price if pricing else Decimal("0.00")
-                        msrp = pricing.msrp if pricing else Decimal("0.00")
-
-                        # Merge the Reasons:
-                        # Priority 1: General Reason + Item Reason
-                        # Priority 2: Just Item Reason
-                        # Priority 3: Just General Reason
-                        if general_req_reason and item_specific_reason:
-                            combined_reason = f"{general_req_reason}\n[Item Note: {item_specific_reason}]"
-                        elif item_specific_reason:
-                            combined_reason = item_specific_reason
-                        else:
-                            combined_reason = general_req_reason
-
-                        # Create the database record for this product
-                        ProformaPriceChangeRequest.objects.create(
-                            invoice=self.invoice,
-                            customer=self.invoice.customer,
-                            requested_by=self.request.user,
-                            product=item.product,
-                            is_product_request=True,
-                            requested_price=requested_price,
-                            recommended_price=standard_price,
-                            msrp_snapshot=msrp,
-                            is_under_msrp=needs_acc,
-                            reason=combined_reason,
-                            status="pending",
-                        )
-                        request_created = True
-                        if needs_acc:
-                            any_needs_accountant = True
-
-                except (InvalidOperation, ValueError):
-                    # Skip if the user entered invalid text instead of a number
-                    continue
-
-        # 4. PROCESS COURIER CHARGE CHANGES
-        raw_courier = self.request.POST.get("new_courier_charge")
-        courier_note = self.request.POST.get("courier_reason", "").strip()
-
-        if raw_courier and raw_courier.strip():
-            try:
-                new_courier_val = Decimal(raw_courier)
-
-                # Only create a request if the value is different from the current system charge
-                current_system_charge = self.invoice.courier_charge() if callable(
-                    self.invoice.courier_charge) else self.invoice.courier_charge
-
-                if new_courier_val != current_system_charge:
-                    # Combine courier-specific reason with the general reason
-                    if general_req_reason and courier_note:
-                        combined_courier_reason = f"{general_req_reason}\n[Courier Note: {courier_note}]"
-                    else:
-                        combined_courier_reason = courier_note or general_req_reason
-
-                    ProformaPriceChangeRequest.objects.create(
-                        invoice=self.invoice,
-                        customer=self.invoice.customer,
-                        requested_by=self.request.user,
-                        is_product_request=False,
-                        requested_courier_charge=new_courier_val,
-                        reason=combined_courier_reason,
-                        status="pending",
-                    )
-                    request_created = True
-            except (InvalidOperation, ValueError):
-                pass
-
-        # 5. FINALIZATION: EMAIL AND MESSAGES
-        if request_created:
-            # ROUTING: If anything is under MSRP, notify the Accountant (Swasti)
-            # Otherwise, notify the standard Reviewer (Bhavya)
-            if any_needs_accountant:
-                to_emails = ["swasti.obluhc@gmail.com"]
-                subject_prefix = "🚨 DEEP DISCOUNT - Approval Required"
-            else:
-                to_emails = ["bhavya.obluhc@gmail.com"]
-                subject_prefix = "🔔 Price Change Request"
-
-            # Send Email
-            try:
-                email_context = {
-                    "invoice": self.invoice,
-                    "requested_by": self.request.user,
-                    "reason": general_req_reason or "Individual row reasons provided.",
-                    "review_url": "https://oblutools.com/proforma/price-change-requests/"
-                }
-                html_content = render_to_string("proforma_invoice/price_change_request_email.html", email_context)
-                subject = f"{subject_prefix} (Proforma #{self.invoice.id})"
-
-                msg = EmailMultiAlternatives(subject, "", "proforma@oblutools.com", to_emails)
-                msg.attach_alternative(html_content, "text/html")
-                msg.send()
-            except Exception as e:
-                print(f"Email failed to send: {e}")
-
-            messages.success(self.request, "Success! Your price change requests have been submitted.")
-        else:
-            # If the user clicked submit but didn't actually fill any values
-            messages.info(self.request, "No changes detected. No requests were created.")
-
-        # Always redirect back to the Proforma detail page
-        return redirect("proforma_detail", pk=self.invoice.id)
-
-    def send_request_email(self, is_deep_discount, reason):
-        if is_deep_discount:
-            to_emails = ["swasti.obluhc@gmail.com"]
-            subject_prefix = "🚨 DEEP DISCOUNT"
-        else:
-            to_emails = ["bhavya.obluhc@gmail.com"]
-            subject_prefix = "🔔 Price Request"
-
-        try:
-            email_context = {
-                "invoice": self.invoice,
-                "requested_by": self.request.user,
-                "reason": reason,
-                "review_url": "https://oblutools.com/proforma/price-change-requests/"
-            }
-            html_content = render_to_string("proforma_invoice/price_change_request_email.html", email_context)
-            subject = f"{subject_prefix} (Proforma #{self.invoice.id})"
-            from django.core.mail import EmailMultiAlternatives
-            msg = EmailMultiAlternatives(subject, "", "proforma@oblutools.com", to_emails)
-            msg.attach_alternative(html_content, "text/html")
-            msg.send()
-        except Exception as e:
-            print(f"Email error: {e}")
-# View for accountants to list all Proforma price change requests
-# ----------------------------------------------------------
-
-class ProformaPriceChangeRequestCreateView(LoginRequiredMixin, FormView):
-    template_name = "proforma_invoice/request_price_change.html"
-    form_class = ProformaPriceChangeRequestForm
-
-    def dispatch(self, request, *args, **kwargs):
-        invoice_id = self.kwargs["invoice_id"]
-        self.invoice = get_object_or_404(ProformaInvoice, id=invoice_id)
-
-        if request.user.is_superuser:
-            messages.error(request, "Super users cannot request price changes.")
-            return redirect("proforma_detail", pk=self.invoice.id)
-
-        # Check for pending requests
-        if ProformaPriceChangeRequest.objects.filter(
-                invoice=self.invoice,
-                status="pending"
-        ).exists():
-            messages.warning(request, "There is already a pending request for this Proforma Invoice.")
-            return redirect("proforma_detail", pk=self.invoice.id)
-
-        return super().dispatch(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["invoice"] = self.invoice
-
-        # 1. Filter out items rejected by warehouse
-        rejected_stock_ids = self.invoice.stock_requests.filter(
-            status="rejected"
-        ).values_list('product_id', flat=True)
-
-        items = self.invoice.items.select_related("product").exclude(
-            product_id__in=rejected_stock_ids
-        )
-
-        # 2. Fetch latest price request history for this PI
-        history_requests = ProformaPriceChangeRequest.objects.filter(
-            invoice=self.invoice,
-            is_product_request=True
-        ).exclude(status="pending").order_by('id')
-        req_map = {req.product_id: req for req in history_requests}
-
-        # 3. Fetch Historical Memory (Lowest price ever approved)
-        from .models import ApprovedPriceMemory
-        history_memory = ApprovedPriceMemory.objects.filter(customer=self.invoice.customer)
-        memory_map = {m.product_id: m.min_approved_price for m in history_memory}
-
-        for item in items:
-            item.last_processed_req = req_map.get(item.product.id)
-            item.last_ever_approved = memory_map.get(item.product.id)
-
-        context["items"] = items
-
-        # 4. Courier History
-        context["courier_status_history"] = ProformaPriceChangeRequest.objects.filter(
-            invoice=self.invoice,
-            is_product_request=False
-        ).exclude(status="pending").last()
-
-        return context
-
-    from decimal import Decimal
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["invoice"] = self.invoice
-
-        # 1. Filter out items rejected by warehouse (don't show them for price changes)
-        rejected_stock_ids = self.invoice.stock_requests.filter(
-            status="rejected"
-        ).values_list('product_id', flat=True)
-
-        items = self.invoice.items.select_related("product").exclude(
-            product_id__in=rejected_stock_ids
-        )
-
-        # 2. Fetch ALL past requests for this PI (History)
-        all_history = ProformaPriceChangeRequest.objects.filter(
-            invoice=self.invoice,
-            is_product_request=True
-        ).exclude(status="pending").order_by('-created_at')
-
-        # Group history by product
-        history_map = defaultdict(list)
-        for req in all_history:
-            history_map[req.product_id].append(req)
-
-        # 3. Fetch "Best Price Memory" for benchmarking
-        from .models import ApprovedPriceMemory
-        history_memory = ApprovedPriceMemory.objects.filter(customer=self.invoice.customer)
-        memory_map = {m.product_id: m.min_approved_price for m in history_memory}
-
-        # Attach history and memory to items for easy template access
-        for item in items:
-            item.price_history = history_map.get(item.product.id, [])
-            item.last_ever_approved = memory_map.get(item.product.id)
-
-        context["items"] = items
-
-        # 4. Pull all past Courier history
-        context["courier_history"] = ProformaPriceChangeRequest.objects.filter(
-            invoice=self.invoice,
-            is_product_request=False
-        ).exclude(status="pending").order_by('-created_at')
-
-        return context
-
-    def form_valid(self, form):
-        # 1. INITIALIZE FLAGS AND DATA
-        request_created = False  # Tracks if any PENDING requests were made
-        any_needs_accountant = False
-        is_auto_approved_any = False  # Tracks if we updated prices immediately
-
-        general_req_reason = form.cleaned_data.get('reason', '').strip()
-
-        # 2. PRE-FETCH DATA FOR COMPARISON
-        # Get the lowest prices ever approved for this specific customer
-        memory_map = {
-            m.product_id: m.min_approved_price
-            for m in ApprovedPriceMemory.objects.filter(customer=self.invoice.customer)
-        }
-
-        # Filter out items rejected by warehouse
-        rejected_stock_ids = self.invoice.stock_requests.filter(
-            status="rejected"
-        ).values_list('product_id', flat=True)
-
-        items_to_process = self.invoice.items.select_related("product__proforma_price").exclude(
-            product_id__in=rejected_stock_ids
-        )
-
-        # 3. PROCESS PRODUCT PRICE CHANGES
-        for item in items_to_process:
-            raw_price = self.request.POST.get(f"new_price_{item.id}")
-            item_specific_reason = self.request.POST.get(f"reason_{item.id}", "").strip()
-
-            if raw_price is not None and raw_price.strip() != "":
-                try:
-                    requested_price = Decimal(raw_price)
-
-                    # Get Product Pricing Metadata
-                    pricing = getattr(item.product, 'proforma_price', None)
-                    system_price = pricing.price if pricing else Decimal("0.00")
-                    msrp = pricing.msrp if pricing else Decimal("0.00")
-                    lowest_memory_price = memory_map.get(item.product.id)
-
-                    # --- AUTO-APPROVAL LOGIC ---
-                    # A: Price is >= standard system price
-                    # B: Price is >= previously approved best price for this customer
-                    is_auto_approved = False
-                    if requested_price >= system_price:
-                        is_auto_approved = True
-                    elif lowest_memory_price and requested_price >= lowest_memory_price:
-                        is_auto_approved = True
-
-                    # Determine the Reason string
-                    if general_req_reason and item_specific_reason:
-                        combined_reason = f"{general_req_reason}\n[Item Note: {item_specific_reason}]"
-                    elif item_specific_reason:
-                        combined_reason = item_specific_reason
-                    else:
-                        combined_reason = general_req_reason or "Price adjustment"
-
-                    if is_auto_approved:
-                        # ACTION: AUTO-APPROVE
-                        ProformaPriceChangeRequest.objects.create(
-                            invoice=self.invoice,
-                            customer=self.invoice.customer,
-                            requested_by=self.request.user,
-                            product=item.product,
-                            is_product_request=True,
-                            requested_price=requested_price,
-                            recommended_price=system_price,
-                            msrp_snapshot=msrp,
-                            reason=f"[AUTO-APPROVED] {combined_reason}",
-                            status="approved",
-                            reviewed_by=self.request.user,
-                            reviewed_at=timezone.now()
-                        )
-
-                        # Update the Item price immediately so Detail View reflects it
-                        item.current_price = requested_price
-                        item.save()
-
-                        is_auto_approved_any = True
-                        # Mark Invoice as having modified prices
-                        if not self.invoice.is_price_altered:
-                            self.invoice.is_price_altered = True
-                            self.invoice.save()
-
-                    else:
-                        # ACTION: CHECK IF PENDING REQUEST IS NEEDED
-                        # This function determines if the user's role requires approval for this price
-                        needs_req, needs_acc = check_price_needs_approval(self.request.user, item.product,
-                                                                          requested_price)
-
-                        if needs_req:
-                            ProformaPriceChangeRequest.objects.create(
-                                invoice=self.invoice,
-                                customer=self.invoice.customer,
-                                requested_by=self.request.user,
-                                product=item.product,
-                                is_product_request=True,
-                                requested_price=requested_price,
-                                recommended_price=system_price,
-                                msrp_snapshot=msrp,
-                                is_under_msrp=needs_acc,
-                                reason=combined_reason,
-                                status="pending",
-                            )
-                            request_created = True
-                            if needs_acc:
-                                any_needs_accountant = True
-
-                except (InvalidOperation, ValueError):
-                    continue
-
-        # 4. PROCESS COURIER CHARGE CHANGES
-        raw_courier = self.request.POST.get("new_courier_charge")
-        courier_note = self.request.POST.get("courier_reason", "").strip()
-
-        if raw_courier and raw_courier.strip():
-            try:
-                new_courier_val = Decimal(raw_courier)
-                current_system_charge = self.invoice.courier_charge() if callable(
-                    self.invoice.courier_charge) else self.invoice.courier_charge
-
-                if new_courier_val != current_system_charge:
-                    # Logic: If user increases courier, auto-approve. If they decrease, set to pending.
-                    is_courier_auto = new_courier_val >= current_system_charge
-
-                    if general_req_reason and courier_note:
-                        combined_courier_reason = f"{general_req_reason}\n[Courier Note: {courier_note}]"
-                    else:
-                        combined_courier_reason = courier_note or general_req_reason
-
-                    ProformaPriceChangeRequest.objects.create(
-                        invoice=self.invoice,
-                        customer=self.invoice.customer,
-                        requested_by=self.request.user,
-                        is_product_request=False,
-                        requested_courier_charge=new_courier_val,
-                        reason=combined_courier_reason,
-                        status="approved" if is_courier_auto else "pending",
-                        reviewed_at=timezone.now() if is_courier_auto else None
-                    )
-
-                    if not is_courier_auto:
-                        request_created = True
-                    else:
-                        is_auto_approved_any = True
-            except (InvalidOperation, ValueError):
-                pass
-
-        # 5. FINALIZATION: EMAIL AND MESSAGES
-        if request_created:
-            # Determine notification routing
-            if any_needs_accountant:
-                to_emails = ["swasti.obluhc@gmail.com"]
-                subject_prefix = "🚨 DEEP DISCOUNT - Approval Required"
-            else:
-                to_emails = ["bhavya.obluhc@gmail.com"]
-                subject_prefix = "🔔 Price Change Request"
-
-            # Send Email for the Pending requests
-            try:
-                email_context = {
-                    "invoice": self.invoice,
-                    "requested_by": self.request.user,
-                    "reason": general_req_reason or "Individual row reasons provided.",
-                    "review_url": "https://oblutools.com/proforma/price-change-requests/"
-                }
-                html_content = render_to_string("proforma_invoice/price_change_request_email.html", email_context)
-                subject = f"{subject_prefix} (Proforma #{self.invoice.id})"
-
-                msg = EmailMultiAlternatives(subject, "", "proforma@oblutools.com", to_emails)
-                msg.attach_alternative(html_content, "text/html")
-                msg.send()
-            except Exception as e:
-                print(f"Email failed to send: {e}")
-
-            messages.success(self.request, "Price change requests submitted for admin approval.")
-
-        elif is_auto_approved_any:
-            messages.success(self.request, "Prices updated successfully (Auto-approved based on history/system rates).")
-        else:
-            messages.info(self.request, "No changes were detected.")
-
-        return redirect("proforma_detail", pk=self.invoice.id)
-
-    def send_request_email(self, is_deep_discount, reason):
-        if is_deep_discount:
-            to_emails = ["swasti.obluhc@gmail.com"]
-            subject_prefix = "🚨 DEEP DISCOUNT"
-        else:
-            to_emails = ["bhavya.obluhc@gmail.com"]
-            subject_prefix = "🔔 Price Request"
-
-        try:
-            email_context = {
-                "invoice": self.invoice,
-                "requested_by": self.request.user,
-                "reason": reason,
-                "review_url": "https://oblutools.com/proforma/price-change-requests/"
-            }
-            html_content = render_to_string("proforma_invoice/price_change_request_email.html", email_context)
-            subject = f"{subject_prefix} (Proforma #{self.invoice.id})"
-            from django.core.mail import EmailMultiAlternatives
-            msg = EmailMultiAlternatives(subject, "", "proforma@oblutools.com", to_emails)
-            msg.attach_alternative(html_content, "text/html")
-            msg.send()
-        except Exception as e:
-            print(f"Email error: {e}")
-
-class ProformaPriceChangeRequestCreateView(LoginRequiredMixin, FormView):
-    template_name = "proforma_invoice/request_price_change.html"
-    form_class = ProformaPriceChangeRequestForm
-
-    def dispatch(self, request, *args, **kwargs):
-        """
-        Dynamically determine if the request is for an Invoice or Quotation,
-        and verify permissions.
-        """
-        self.invoice_id = self.kwargs.get("invoice_id")  # <-- ADD/EDIT: Resolve invoice_id
-        self.quotation_id = self.kwargs.get("quotation_id")  # <-- ADD/EDIT: Resolve quotation_id
-
-        if self.invoice_id:  # <-- ADD/EDIT: Invoice branch
-            self.parent_obj = get_object_or_404(ProformaInvoice, id=self.invoice_id)  #[cite: 2]
-            self.doc_type = "Proforma"  # <-- ADD/EDIT: Tag document type
-            self.has_pending = ProformaPriceChangeRequest.objects.filter(invoice=self.parent_obj, status="pending").exists()  #[cite: 2]
-            self.redirect_url_name = "proforma_detail"  #[cite: 2]
-        elif self.quotation_id:  # <-- ADD/EDIT: Quotation branch
-            self.parent_obj = get_object_or_404(QuotationMaker, id=self.quotation_id)  #[cite: 2]
-            self.doc_type = "Quotation"  # <-- ADD/EDIT: Tag document type
-            self.has_pending = ProformaPriceChangeRequest.objects.filter(quotation=self.parent_obj, status="pending").exists()  #[cite: 2, 3]
-            self.redirect_url_name = "quotation_detail"  #[cite: 2]
-        else:
-            from django.http import Http404
-            raise Http404("Document reference not found.")  # <-- ADD/EDIT: Fail safe
-
-        if request.user.is_superuser:  #[cite: 2]
-            messages.error(request, "Super users cannot request price changes.")  #[cite: 2]
-            return redirect(self.redirect_url_name, pk=self.parent_obj.id)  #[cite: 2]
-
-        if self.has_pending:  #[cite: 2]
-            messages.warning(request, f"There is already a pending request for this {self.doc_type}.")  # <-- ADD/EDIT: Document specific warning
-            return redirect(self.redirect_url_name, pk=self.parent_obj.id)  #[cite: 2]
-
-        return super().dispatch(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        """
-        Add unified document and items to template context.
-        """
-        context = super().get_context_data(**kwargs)
-        context["parent_obj"] = self.parent_obj  # <-- ADD/EDIT: Generic document object
-        context["doc_type"] = self.doc_type  # <-- ADD/EDIT: Pass doc type ('Proforma' or 'Quotation')
-        context["items"] = self.parent_obj.items.select_related("product")  #[cite: 2]
-        return context
-
-    def form_valid(self, form):
-        items = self.parent_obj.items.select_related("product__proforma_price")  #[cite: 2]
-        any_needs_accountant = False  #[cite: 2]
-        req_reason = form.cleaned_data.get('reason')  #[cite: 2]
-        created_requests = []  # <-- ADD/EDIT: Container for email context
-
-        # 1. LOOP THROUGH PRODUCTS
-        for item in items:  #[cite: 2]
-            raw_val = self.request.POST.get(f"new_price_{item.id}")  #[cite: 2]
-            if raw_val:  #[cite: 2]
-                requested_price = Decimal(raw_val)  #[cite: 2]
-                needs_req, needs_acc = check_price_needs_approval(self.request.user, item.product, requested_price)  #[cite: 2]
-
-                if needs_req:  #[cite: 2]
-                    pricing = getattr(item.product, 'proforma_price', None)  #[cite: 2]
-                    standard_price = pricing.price if pricing else Decimal("0.00")  #[cite: 2]
-                    msrp = pricing.msrp if pricing else Decimal("0.00")  #[cite: 2]
-
-                    # <-- ADD/EDIT: Save request linked to either Invoice or Quotation
-                    p_req = ProformaPriceChangeRequest.objects.create(
-                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,  #[cite: 2, 3]
-                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,  #[cite: 2, 3]
-                        customer=self.parent_obj.customer,  #[cite: 2]
-                        requested_by=self.request.user,  #[cite: 2]
-                        product=item.product,  #[cite: 2]
-                        is_product_request=True,  #[cite: 2]
-                        requested_price=requested_price,  #[cite: 2]
-                        recommended_price=standard_price,  #[cite: 2]
-                        msrp_snapshot=msrp,  #[cite: 2]
-                        is_under_msrp=needs_acc,  #[cite: 2]
-                        reason=req_reason,  #[cite: 2]
-                        status="pending"  #[cite: 2]
-                    )
-                    created_requests.append(p_req)  # <-- ADD/EDIT: Record for email
-
-                    if needs_acc:  #[cite: 2]
-                        any_needs_accountant = True  #[cite: 2]
-
-        # 2. COURIER LOGIC
-        requested_courier_charge = self.request.POST.get("new_courier_charge")  #[cite: 2]
-        if requested_courier_charge:  #[cite: 2]
-            new_courier = Decimal(requested_courier_charge)  #[cite: 2]
-            curr_courier = self.parent_obj.courier_charge() if callable(self.parent_obj.courier_charge) else self.parent_obj.courier_charge  #[cite: 2, 3]
-
-            if new_courier != curr_courier:  #[cite: 2]
-                c_req = ProformaPriceChangeRequest.objects.create(
-                    invoice=self.parent_obj if self.doc_type == "Proforma" else None,  # <-- ADD/EDIT: Link properly[cite: 3]
-                    quotation=self.parent_obj if self.doc_type == "Quotation" else None,  # <-- ADD/EDIT: Link properly[cite: 3]
-                    customer=self.parent_obj.customer,  #[cite: 2]
-                    requested_by=self.request.user,  #[cite: 2]
-                    is_product_request=False,  #[cite: 2]
-                    requested_courier_charge=new_courier,  #[cite: 2]
-                    recommended_courier_charge=curr_courier,  # <-- ADD/EDIT: Snapshot base courier
-                    reason=req_reason,  #[cite: 2]
-                    status="pending"  #[cite: 2]
-                )
-                created_requests.append(c_req)  # <-- ADD/EDIT: Record for email
-
-        # 3. EMAIL LOGIC
-        if created_requests:  # <-- ADD/EDIT: Only send email if at least one request was created
-            if any_needs_accountant:  #[cite: 2]
-                to_emails = ["swasti.obluhc@gmail.com", "abhijay.obluhc@gmail.com","nitin.obluhc@gmail.com"]  #[cite: 2]
-                subject_prefix = f"🚨 DEEP DISCOUNT ({self.doc_type})"  # <-- ADD/EDIT: Dynamic subject prefix
-            else:
-                to_emails = ["bhavya.obluhc@gmail.com"]  #[cite: 2]
-                subject_prefix = f"🔔 Price Request ({self.doc_type})"  # <-- ADD/EDIT: Dynamic subject prefix
-
-            cc_emails = ["abhijay.obluhc@gmail.com"]  # <-- ADD/EDIT: Default CC
-            if self.request.user.email:  #[cite: 2]
-                cc_emails.append(self.request.user.email)  #[cite: 2]
-
-            try:
-                email_context = {
-                    "doc_type": self.doc_type,  # <-- ADD/EDIT: Context for template
-                    "parent_obj": self.parent_obj,  # <-- ADD/EDIT: Context for template
-                    "customer": self.parent_obj.customer,  # <-- ADD/EDIT: Context for template
-                    "requested_by": self.request.user,  #[cite: 2]
-                    "reason": req_reason,  #[cite: 2]
-                    "price_requests": created_requests,  # <-- ADD/EDIT: Pass list to template
-                    "review_url": "https://oblutools.com/proforma/price-change-requests/"  #[cite: 2]
-                }
-                html_content = render_to_string("proforma_invoice/price_change_request_email_v2.html", email_context)  #[cite: 2]
-                subject = f"{subject_prefix} #{self.parent_obj.id} - {self.parent_obj.customer.name}"  # <-- ADD/EDIT: Subject format
-                msg = EmailMultiAlternatives(subject, "", "proforma@oblutools.com", to_emails, cc=cc_emails)  #[cite: 2]
-                msg.attach_alternative(html_content, "text/html")  #[cite: 2]
-                msg.send()  #[cite: 2]
-            except Exception as e:  #[cite: 2]
-                logger.error(f"Email error when submitting request: {e}")  #[cite: 2]
-
-            # Lock parent document
-            self.parent_obj.is_price_altered = True  # <-- ADD/EDIT: Lock document
-            self.parent_obj.save()  # <-- ADD/EDIT: Persist lock[cite: 2, 3]
-
-            messages.success(self.request, f"Your price change request for {self.doc_type} #{self.parent_obj.id} has been submitted.")  # <-- ADD/EDIT: Dynamic success message
-        else:
-            messages.info(self.request, "No price changes were requested.")  # <-- ADD/EDIT: Fallback if blank
-
-        return redirect(self.redirect_url_name, pk=self.parent_obj.id)  # <-- ADD/EDIT: Dynamic redirect[cite: 2]
-
-class ProformaPriceChangeRequestCreateView(LoginRequiredMixin, View):
-    template_name = "proforma_invoice/request_price_change.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        self.invoice_id = self.kwargs.get("invoice_id")
-        self.quotation_id = self.kwargs.get("quotation_id")
-
-        if self.invoice_id:
-            self.parent_obj = get_object_or_404(ProformaInvoice, id=self.invoice_id)
-            self.doc_type = "Proforma"
-            self.has_pending = ProformaPriceChangeRequest.objects.filter(invoice=self.parent_obj, status="pending").exists()
-            self.redirect_url_name = "proforma_detail"
-        elif self.quotation_id:
-            self.parent_obj = get_object_or_404(QuotationMaker, id=self.quotation_id)
-            self.doc_type = "Quotation"
-            self.has_pending = ProformaPriceChangeRequest.objects.filter(quotation=self.parent_obj, status="pending").exists()
-            self.redirect_url_name = "quotation_detail"
-        else:
-            from django.http import Http404
-            raise Http404("Document reference not found.")
-
-        if request.user.is_superuser:
-            messages.error(request, "Super users cannot request price changes.")
-            return redirect(self.redirect_url_name, pk=self.parent_obj.id)
-
-        if self.has_pending:
-            messages.warning(request, f"There is already a pending request for this {self.doc_type}.")
-            return redirect(self.redirect_url_name, pk=self.parent_obj.id)
-
-        return super().dispatch(request, *args, **kwargs)
-
-    def get_context_data(self):
-        items = self.parent_obj.items.select_related("product__proforma_price")
-
-        # Fetch history records linked to this document
-        if self.doc_type == "Proforma":
-            all_past_reqs = ProformaPriceChangeRequest.objects.filter(invoice=self.parent_obj).order_by("-created_at")
-        else:
-            all_past_reqs = ProformaPriceChangeRequest.objects.filter(quotation=self.parent_obj).order_by("-created_at")
-
-        for item in items:
-            item_reqs = [r for r in all_past_reqs if r.is_product_request and r.product_id == item.product_id]
-            item.last_processed_req = item_reqs[0] if item_reqs else None
-            item.price_history = item_reqs
-
-        courier_reqs = [r for r in all_past_reqs if not r.is_product_request]
-
-        return {
-            "parent_obj": self.parent_obj,
-            "doc_type": self.doc_type,
-            "invoice": self.parent_obj,
-            "items": items,
-            "courier_status_history": courier_reqs[0] if courier_reqs else None,
-            "courier_history": courier_reqs,
-        }
-
-    def get(self, request, *args, **kwargs):
-        context = self.get_context_data()
-        return render(request, self.template_name, context)
-
-    def post(self, request, *args, **kwargs):
-        items = self.parent_obj.items.select_related("product__proforma_price")
-        any_needs_accountant = False
-        general_reason = request.POST.get('reason', '').strip()
-        created_requests = []
-
-        # 1. Product Price Change Loop
-        for item in items:
-            raw_val = request.POST.get(f"new_price_{item.id}")
-            item_reason = request.POST.get(f"reason_{item.id}", "").strip()
-            final_reason = item_reason if item_reason else general_reason
-
-            if raw_val and str(raw_val).strip() != "":
-                try:
-                    requested_price = Decimal(str(raw_val).strip())
-                except Exception:
-                    continue
-
-                needs_req, needs_acc = check_price_needs_approval(request.user, item.product, requested_price)
-
-                if needs_req:
-                    pricing = getattr(item.product, 'proforma_price', None)
-                    standard_price = pricing.price if pricing else Decimal("0.00")
-                    msrp = pricing.msrp if pricing else Decimal("0.00")
-
-                    p_req = ProformaPriceChangeRequest.objects.create(
-                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,
-                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,
-                        customer=self.parent_obj.customer,
-                        requested_by=request.user,
-                        product=item.product,
-                        is_product_request=True,
-                        quantity=item.quantity,
-                        requested_price=requested_price,
-                        recommended_price=standard_price,
-                        msrp_snapshot=msrp,
-                        is_under_msrp=needs_acc,
-                        reason=final_reason,
-                        status="pending"
-                    )
-                    created_requests.append({
-                        "product": item.product,
-                        "quantity": item.quantity,
-                        "requested_price": requested_price,
-                        "recommended_price": standard_price,
-                        "msrp": msrp,
-                        "msrp_snapshot": msrp,
-                        "is_under_msrp": needs_acc,
-                        "is_product_request": True,
-                        "requested_courier_charge": None
-                    })
-
-                    if needs_acc:
-                        any_needs_accountant = True
-
-        # 2. Courier Price Change
-        requested_courier_charge = request.POST.get("new_courier_charge")
-        parsed_courier = None
-
-        if requested_courier_charge and str(requested_courier_charge).strip() != "":
-            try:
-                parsed_courier = Decimal(str(requested_courier_charge).strip())
-                curr_courier = self.parent_obj.courier_charge() if callable(self.parent_obj.courier_charge) else self.parent_obj.courier_charge
-
-                if parsed_courier != curr_courier:
-                    c_req = ProformaPriceChangeRequest.objects.create(
-                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,
-                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,
-                        customer=self.parent_obj.customer,
-                        requested_by=request.user,
-                        is_product_request=False,
-                        requested_courier_charge=parsed_courier,
-                        recommended_courier_charge=curr_courier,
-                        reason=general_reason,
-                        status="pending"
-                    )
-                    created_requests.append({
-                        "product": None,
-                        "quantity": None,
-                        "requested_price": None,
-                        "recommended_price": curr_courier,
-                        "msrp": None,
-                        "msrp_snapshot": None,
-                        "is_under_msrp": False,
-                        "is_product_request": False,
-                        "requested_courier_charge": parsed_courier
-                    })
-            except Exception as e:
-                print(f"Courier parse error: {e}")
-
-        # 3. Email Submission
-        if created_requests:
-            if any_needs_accountant:
-                to_emails = ["swasti.obluhc@gmail.com", "abhijay.obluhc@gmail.com", "nitin.obluhc@gmail.com"]
-                subject_prefix = f"🚨 DEEP DISCOUNT ({self.doc_type})"
-            else:
-                to_emails = ["bhavya@obluhc.com"]
-                subject_prefix = f"🔔 Price Request ({self.doc_type})"
-
-            cc_emails = ["abhijay.obluhc@gmail.com"]
-            if request.user.email:
-                cc_emails.append(request.user.email)
-
-            try:
-                email_context = {
-                    "doc_type": self.doc_type,
-                    "parent_obj": self.parent_obj,
-                    "invoice": self.parent_obj,
-                    "customer": self.parent_obj.customer,
-                    "requested_by": request.user,
-                    "reason": general_reason,
-                    "price_requests": created_requests,
-                    "any_under_msrp": any_needs_accountant,
-                    "requested_courier_charge": parsed_courier,
-                    "review_url": "https://oblutools.com/proforma/price-change-requests/"
-                }
-                html_content = render_to_string("proforma_invoice/price_change_request_email_v2.html", email_context)
-                subject = f"{subject_prefix} #{self.parent_obj.id} - {self.parent_obj.customer.name}"
-                msg = EmailMultiAlternatives(subject, "", "proforma@oblutools.com", to_emails, cc=cc_emails)
-                msg.attach_alternative(html_content, "text/html")
-                msg.send(fail_silently=False)
-                print(f"DEBUG RE-REQUEST: Submission email sent for {self.doc_type} #{self.parent_obj.id}")
-            except Exception as e:
-                logger.error(f"Re-request Email Error: {e}")
-
-            self.parent_obj.is_price_altered = True
-            self.parent_obj.save()
-            messages.success(request, f"✅ Price change request for {self.doc_type} #{self.parent_obj.id} submitted.")
-        else:
-            messages.warning(request, "⚠️ No price change entered. Please enter a new price to submit.")
-
-        return redirect(self.redirect_url_name, pk=self.parent_obj.id)
 
 
 
@@ -3069,369 +2207,164 @@ class ProformaPriceChangeRequestCreateView(RBACViewMixin, View):
             messages.warning(request, "⚠️ No price change entered. Please enter a new price to submit.")
 
         return redirect(self.redirect_url_name, pk=self.parent_obj.id)
-
-class ProformaPriceChangeRequestListView(AccountantRequiredMixin, ListView):
-    model = ProformaPriceChangeRequest
-    template_name = "proforma_invoice/price_change_request_list.html"
-    context_object_name = "requests"
-
-    def get_queryset(self):
-        # Default ordering: Latest first
-        queryset = ProformaPriceChangeRequest.objects.select_related(
-            "invoice", "requested_by", "reviewed_by", "customer"
-        ).prefetch_related(
-            "invoice__items__product",
-            "invoice__remarks__user"
-        ).order_by("-created_at")
-
-        # logic: Super Admin sees all, but we can default filter
-        # if self.request.user.is_superuser:
-        #     return queryset # superuser sees all by default now
-
-            # If no specific filter is selected, show 'Under MSRP' by default
-            # if not self.request.GET.get('f_status'):
-            #     queryset = queryset.filter(is_under_msrp=True)
-
-        # Get values from the URL
-        f_id = self.request.GET.get('f_id')
-        if f_id: queryset = queryset.filter(id__icontains=f_id)
-
-        f_inv = self.request.GET.get('f_inv')
-        f_user = self.request.GET.get('f_user')
-        f_status = self.request.GET.get('f_status')
-        f_date = self.request.GET.get('f_date')
-
-        # Apply Filters
-        if f_id:
-            queryset = queryset.filter(id__icontains=f_id)
-        if f_inv:
-            queryset = queryset.filter(invoice__id__icontains=f_inv)
-        if f_user:
-            queryset = queryset.filter(requested_by__username__icontains=f_user)
-        if f_status:
-            queryset = queryset.filter(status=f_status)
-        if f_date:
-            queryset = queryset.filter(created_at__date=f_date)
-
-        return queryset
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-
-        # Use the already-filtered list from the ListView
-        queryset = self.object_list
-
-        grouped_data = {}
-        for req in queryset:
-            inv_id = req.invoice.id
-            if inv_id not in grouped_data:
-                grouped_data[inv_id] = {
-                    'invoice': req.invoice,
-                    'requests': [],
-                    'all_reviewers': [],
-                    'is_pending': False,
-                    'start_time': req.created_at,
-                    'end_time': None,
-                }
-
-            group = grouped_data[inv_id]
-            group['requests'].append(req)
-
-            if req.reviewed_by:
-                group['all_reviewers'].append(req.reviewed_by.username)
-
-            if req.status == 'pending':
-                group['is_pending'] = True
-
-            # Use reviewed_at from your model
-            if req.status != 'pending' and req.reviewed_at:
-                if not group['end_time'] or req.reviewed_at > group['end_time']:
-                    group['end_time'] = req.reviewed_at
-
-        for group in grouped_data.values():
-            group['unique_reviewers'] = list(dict.fromkeys(group['all_reviewers']))
-
-            # Duration calc
-            calc_end = group['end_time'] if (not group['is_pending'] and group['end_time']) else timezone.now()
-            diff = calc_end - group['start_time']
-            group['duration_display'] = f"{diff.days}d {diff.seconds // 3600}h {(diff.seconds // 60) % 60}m"
-            group['is_running'] = group['is_pending']
-
-        # THIS NAME MUST MATCH THE TEMPLATE
-        context['grouped_requests'] = grouped_data.values()
-        return context
-        # In your views.py (the one that renders the dashboard)
-    from django.db.models import Prefetch
-
-    def price_change_requests_list(request):
-        # Get all requests
-        all_requests = ProformaPriceChangeRequest.objects.all().order_by('-created_at')
-
-        # Logic to group them by Invoice in memory
-        grouped_data = {}
-        for req in all_requests:
-            inv_id = req.invoice.id
-            if inv_id not in grouped_data:
-                grouped_data[inv_id] = {
-                    'invoice': req.invoice,
-                    'items': [],
-                    'status': 'PENDING',  # You can calculate aggregate status
-                    'requested_by': req.requested_by,
-                    'created_at': req.created_at,
-                }
-            grouped_data[inv_id]['items'].append(req)
-
-        return render(request, 'price_change_request_list.html', {'grouped_requests': grouped_data.values()})
-
-#pagination version
-class ProformaPriceChangeRequestListView(AccountantRequiredMixin, ListView):
-    model = ProformaPriceChangeRequest
-    template_name = "proforma_invoice/price_change_request_list.html"
-    context_object_name = "requests"
-    paginate_by = 50  # <--- ADD THIS LINE
+    def post(self, request, *args, **kwargs):
+        items = self.parent_obj.items.select_related("product__proforma_price")
+        any_needs_accountant = False
+        general_reason = request.POST.get('reason', '').strip()
+        created_requests = []
 
 
-    def get_queryset(self):
-        # Default ordering: Latest first
-        queryset = ProformaPriceChangeRequest.objects.select_related(
-            "invoice", "requested_by", "reviewed_by", "customer"
-        ).prefetch_related(
-            "invoice__items__product",
-            "invoice__remarks__user"
-        ).order_by("-created_at")
+        # 1. Product Price Change Loop
+        for item in items:
+            raw_val = request.POST.get(f"new_price_{item.id}")
+            item_reason = request.POST.get(f"reason_{item.id}", "").strip()
+            final_reason = item_reason if item_reason else general_reason
 
-        # logic: Super Admin sees all, but we can default filter
-        # if self.request.user.is_superuser:
-        #     return queryset # superuser sees all by default now
+            if raw_val and str(raw_val).strip() != "":
+                try:
+                    requested_price = Decimal(str(raw_val).strip())
+                except Exception:
+                    continue
 
-            # If no specific filter is selected, show 'Under MSRP' by default
-            # if not self.request.GET.get('f_status'):
-            #     queryset = queryset.filter(is_under_msrp=True)
+                pricing = getattr(item.product, 'proforma_price', None)
+                standard_price = pricing.price if pricing else Decimal("0.00")
+                msrp = pricing.msrp if pricing else Decimal("0.00")
 
-        # Get values from the URL
-        f_id = self.request.GET.get('f_id')
-        if f_id: queryset = queryset.filter(id__icontains=f_id)
+                needs_req, needs_acc = check_price_needs_approval(request.user, item.product, requested_price)
 
-        f_inv = self.request.GET.get('f_inv')
-        f_user = self.request.GET.get('f_user')
-        f_status = self.request.GET.get('f_status')
-        f_date = self.request.GET.get('f_date')
+                if needs_req:
+                    # pricing = getattr(item.product, 'proforma_price', None)
+                    # standard_price = pricing.price if pricing else Decimal("0.00")
+                    # msrp = pricing.msrp if pricing else Decimal("0.00")
 
-        # Apply Filters
-        if f_id:
-            queryset = queryset.filter(id__icontains=f_id)
-        if f_inv:
-            queryset = queryset.filter(invoice__id__icontains=f_inv)
-        if f_user:
-            queryset = queryset.filter(requested_by__username__icontains=f_user)
-        if f_status:
-            queryset = queryset.filter(status=f_status)
-        if f_date:
-            queryset = queryset.filter(created_at__date=f_date)
+                    p_req = ProformaPriceChangeRequest.objects.create(
+                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,
+                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,
+                        customer=self.parent_obj.customer,
+                        requested_by=request.user,
+                        product=item.product,
+                        is_product_request=True,
+                        quantity=item.quantity,
+                        requested_price=requested_price,
+                        recommended_price=standard_price,
+                        msrp_snapshot=msrp,
+                        is_under_msrp=needs_acc,
+                        reason=final_reason,
+                        status="pending"
+                    )
+                    created_requests.append({
+                        "product": item.product,
+                        "quantity": item.quantity,
+                        "requested_price": requested_price,
+                        "recommended_price": standard_price,
+                        "msrp": msrp,
+                        "msrp_snapshot": msrp,
+                        "is_under_msrp": needs_acc,
+                        "is_product_request": True,
+                        "requested_courier_charge": None
+                    })
 
-        return queryset
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-
-        # Use the already-filtered list from the ListView
-        # queryset = self.object_list
-
-        # instead of the full queryset to keep performance high.
-        queryset = context['page_obj']
-
-
-        grouped_data = {}
-        for req in queryset:
-            inv_id = req.invoice.id
-            if inv_id not in grouped_data:
-                grouped_data[inv_id] = {
-                    'invoice': req.invoice,
-                    'requests': [],
-                    'all_reviewers': [],
-                    'is_pending': False,
-                    'start_time': req.created_at,
-                    'end_time': None,
-                }
-
-            group = grouped_data[inv_id]
-            group['requests'].append(req)
-
-            if req.reviewed_by:
-                group['all_reviewers'].append(req.reviewed_by.username)
-
-            if req.status == 'pending':
-                group['is_pending'] = True
-
-            # Use reviewed_at from your model
-            if req.status != 'pending' and req.reviewed_at:
-                if not group['end_time'] or req.reviewed_at > group['end_time']:
-                    group['end_time'] = req.reviewed_at
-
-        for group in grouped_data.values():
-            group['unique_reviewers'] = list(dict.fromkeys(group['all_reviewers']))
-
-            # Duration calc
-            calc_end = group['end_time'] if (not group['is_pending'] and group['end_time']) else timezone.now()
-            diff = calc_end - group['start_time']
-            group['duration_display'] = f"{diff.days}d {diff.seconds // 3600}h {(diff.seconds // 60) % 60}m"
-            group['is_running'] = group['is_pending']
-
-        # THIS NAME MUST MATCH THE TEMPLATE
-        context['grouped_requests'] = grouped_data.values()
-        return context
-        # In your views.py (the one that renders the dashboard)
-    from django.db.models import Prefetch
-
-    def price_change_requests_list(request):
-        # Get all requests
-        all_requests = ProformaPriceChangeRequest.objects.all().order_by('-created_at')
-
-        # Logic to group them by Invoice in memory
-        grouped_data = {}
-        for req in all_requests:
-            inv_id = req.invoice.id
-            if inv_id not in grouped_data:
-                grouped_data[inv_id] = {
-                    'invoice': req.invoice,
-                    'items': [],
-                    'status': 'PENDING',  # You can calculate aggregate status
-                    'requested_by': req.requested_by,
-                    'created_at': req.created_at,
-                }
-            grouped_data[inv_id]['items'].append(req)
-
-        return render(request, 'price_change_request_list.html', {'grouped_requests': grouped_data.values()})
+                    if needs_acc:
+                        any_needs_accountant = True
+                else:
+                    # Price >= base price -> auto-approve immediately and update item price
+                    ProformaPriceChangeRequest.objects.create(
+                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,
+                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,
+                        customer=self.parent_obj.customer,
+                        requested_by=request.user,
+                        product=item.product,
+                        is_product_request=True,
+                        quantity=item.quantity,
+                        requested_price=requested_price,
+                        recommended_price=standard_price,
+                        msrp_snapshot=msrp,
+                        is_under_msrp=False,
+                        reason=f"[AUTO-APPROVED] {final_reason}" if final_reason else "[AUTO-APPROVED] Price >= base price",
+                        status="approved",
+                        reviewed_by=request.user,
+                        reviewed_at=timezone.now(),
+                    )
+                    item.current_price = requested_price
+                    item.save(update_fields=["current_price"])
 
 
-class ProformaPriceChangeRequestListView(AccountantRequiredMixin, ListView):
-    model = ProformaPriceChangeRequest
-    template_name = "proforma_invoice/price_change_request_list.html"
-    context_object_name = "requests"
-    paginate_by = 40
-    def get_queryset(self):
-        # Default ordering: Latest first
-        queryset = ProformaPriceChangeRequest.objects.select_related(
-            "invoice", "quotation","requested_by", "reviewed_by", "customer"          #added quotaion here
-        ).prefetch_related(
-            "invoice__items", "quotation__items",
-            "invoice__remarks__user"
-        ).order_by("-created_at")
+        # 2. Courier Price Change
+        requested_courier_charge = request.POST.get("new_courier_charge")
+        parsed_courier = None
 
-        # # logic: Super Admin sees all, but we can default filter
-        # if self.request.user.is_superuser:
-        #     return queryset # superuser sees all by default now
+        if requested_courier_charge and str(requested_courier_charge).strip() != "":
+            try:
+                parsed_courier = Decimal(str(requested_courier_charge).strip())
+                curr_courier = self.parent_obj.courier_charge() if callable(self.parent_obj.courier_charge) else self.parent_obj.courier_charge
 
-            # If no specific filter is selected, show 'Under MSRP' by default
-            # if not self.request.GET.get('f_status'):
-            #     queryset = queryset.filter(is_under_msrp=True)
+                if parsed_courier != curr_courier:
+                    c_req = ProformaPriceChangeRequest.objects.create(
+                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,
+                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,
+                        customer=self.parent_obj.customer,
+                        requested_by=request.user,
+                        is_product_request=False,
+                        requested_courier_charge=parsed_courier,
+                        recommended_courier_charge=curr_courier,
+                        reason=general_reason,
+                        status="pending"
+                    )
+                    created_requests.append({
+                        "product": None,
+                        "quantity": None,
+                        "requested_price": None,
+                        "recommended_price": curr_courier,
+                        "msrp": None,
+                        "msrp_snapshot": None,
+                        "is_under_msrp": False,
+                        "is_product_request": False,
+                        "requested_courier_charge": parsed_courier
+                    })
+            except Exception as e:
+                print(f"Courier parse error: {e}")
 
-        # Get values from the URL
-        f_id = self.request.GET.get('f_id')
-        if f_id: queryset = queryset.filter(id__icontains=f_id)
-
-        f_inv = self.request.GET.get('f_inv')
-        f_user = self.request.GET.get('f_user')
-        f_status = self.request.GET.get('f_status')
-        f_date = self.request.GET.get('f_date')
-
-        # Apply Filters
-        if f_id:
-            queryset = queryset.filter(id__icontains=f_id)
-        if f_inv:
-            queryset = queryset.filter(Q(invoice__id__icontains=f_inv) | Q(quotation__id__icontains=f_inv)
-)
-        if f_user:
-            queryset = queryset.filter(requested_by__username__icontains=f_user)
-        if f_status:
-            queryset = queryset.filter(status=f_status)
-        if f_date:
-            queryset = queryset.filter(created_at__date=f_date)
-
-        return queryset
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        queryset = self.object_list
-
-        grouped_data = {}
-        for req in queryset:
-            # 1. Determine if this is an Invoice request or a Quotation request
-            if req.invoice:
-                group_id = f"INV-{req.invoice.id}"
-                parent_obj = req.invoice
-                d_type = "Proforma"  # 👈 Store the type here
-
-            elif req.quotation:
-                group_id = f"QUO-{req.quotation.id}"
-                parent_obj = req.quotation
-                d_type = "Quotation"  # 👈 Store the type here
-
+        # 3. Email Submission
+        if created_requests:
+            if any_needs_accountant:
+                to_emails = ["swasti.obluhc@gmail.com", "abhijay.obluhc@gmail.com", "nitin.obluhc@gmail.com"]
+                subject_prefix = f"🚨 DEEP DISCOUNT ({self.doc_type})"
             else:
-                # Skip if neither exists (safety check)
-                continue
+                to_emails = ["bhavya@obluhc.com"]
+                subject_prefix = f"🔔 Price Request ({self.doc_type})"
 
-            # 2. Initialize the group if this ID hasn't been seen yet
-            if group_id not in grouped_data:
-                grouped_data[group_id] = {
-                    # We keep the key name 'invoice' so your HTML template doesn't break,
-                    # but it will now hold either an Invoice or a Quotation object.
-                    'invoice': parent_obj,
-                    'requests': [],
-                    'display_type': d_type,
-                    'all_reviewers': [],
-                    'is_pending': False,
-                    'start_time': req.created_at,
-                    'end_time': None,
+            cc_emails = ["abhijay.obluhc@gmail.com"]
+            if request.user.email:
+                cc_emails.append(request.user.email)
+
+            try:
+                email_context = {
+                    "doc_type": self.doc_type,
+                    "parent_obj": self.parent_obj,
+                    "invoice": self.parent_obj,
+                    "customer": self.parent_obj.customer,
+                    "requested_by": request.user,
+                    "reason": general_reason,
+                    "price_requests": created_requests,
+                    "any_under_msrp": any_needs_accountant,
+                    "requested_courier_charge": parsed_courier,
+                    "review_url": "https://oblutools.com/proforma/price-change-requests/"
                 }
+                html_content = render_to_string("proforma_invoice/price_change_request_email_v2.html", email_context)
+                subject = f"{subject_prefix} #{self.parent_obj.id} - {self.parent_obj.customer.name}"
+                msg = EmailMultiAlternatives(subject, "", "proforma@oblutools.com", to_emails, cc=cc_emails)
+                msg.attach_alternative(html_content, "text/html")
+                msg.send(fail_silently=False)
+            except Exception as e:
+                logger.error(f"Re-request Email Error: {e}")
 
-            group = grouped_data[group_id]
-            group['requests'].append(req)
+            self.parent_obj.is_price_altered = True
+            self.parent_obj.save()
+            messages.success(request, f"✅ Price change request for {self.doc_type} #{self.parent_obj.id} submitted.")
+        else:
+            messages.warning(request, "⚠️ No price change entered. Please enter a new price to submit.")
 
-            if req.reviewed_by:
-                group['all_reviewers'].append(req.reviewed_by.username)
-
-            if req.status == 'pending':
-                group['is_pending'] = True
-
-            # 3. Track the latest review time for duration calculation
-            if req.status != 'pending' and req.reviewed_at:
-                if not group['end_time'] or req.reviewed_at > group['end_time']:
-                    group['end_time'] = req.reviewed_at
-
-        # 4. Final calculation for duration and unique reviewers
-        for group in grouped_data.values():
-            group['unique_reviewers'] = list(dict.fromkeys(group['all_reviewers']))
-
-            # Duration calc
-            calc_end = group['end_time'] if (not group['is_pending'] and group['end_time']) else timezone.now()
-            diff = calc_end - group['start_time']
-            group['duration_display'] = f"{diff.days}d {diff.seconds // 3600}h {(diff.seconds // 60) % 60}m"
-            group['is_running'] = group['is_pending']
-
-        context['grouped_requests'] = grouped_data.values()
-        return context
-
-
-    def price_change_requests_list(request):
-        # Get all requests
-        all_requests = ProformaPriceChangeRequest.objects.all().order_by('-created_at')
-
-        # Logic to group them by Invoice in memory
-        grouped_data = {}
-        for req in all_requests:
-            inv_id = req.invoice.id
-            if inv_id not in grouped_data:
-                grouped_data[inv_id] = {
-                    'invoice': req.invoice,
-                    'items': [],
-                    'status': 'PENDING',  # You can calculate aggregate status
-                    'requested_by': req.requested_by,
-                    'created_at': req.created_at,
-                }
-            grouped_data[inv_id]['items'].append(req)
-
-        return render(request, 'price_change_request_list.html', {'grouped_requests': grouped_data.values()})
+        return redirect(self.redirect_url_name, pk=self.parent_obj.id)
 
 
 class ProformaPriceChangeRequestListView(RBACViewMixin, ListView):
@@ -4654,7 +3587,7 @@ class ProformaPriceChangeRequestRejectView(RBACViewMixin, View):
         if not any_pending and price_request.requested_by.email:
             try:
                 d_type = "Quotation" if price_request.quotation else "Proforma"
-                target_url = f"https://oblutools.com/proforma/{'quotations' if d_type == 'Quotation' else 'proformas'}/{parent_obj.id}/"
+                target_url = f"https://oblutools.com/proforma/{'quotation' if d_type == 'Quotation' else 'proformas'}/{parent_obj.id}/"
 
                 context = {
                     "doc_type": d_type,
@@ -5760,6 +4693,7 @@ class CreateQuotationMakerView(RBACViewMixin, View):
                         if user_val < standard_price:
                             if is_permitted:
                                 item.current_price = user_val
+                                item.requested_price = user_val
                             else:
                                 has_price_issue = True
                                 is_under_msrp = user_val < msrp
@@ -5792,11 +4726,32 @@ class CreateQuotationMakerView(RBACViewMixin, View):
                                     "requested_courier_charge": None,
                                     "is_product_request": True
                                 })
+
+                        elif user_val > standard_price:
+                            # Auto-approve price higher than base/tier price (no pending request, no email)
+                            item.current_price = user_val
+                            item.requested_price = user_val
+                            ProformaPriceChangeRequest.objects.create(
+                                quotation=proposal,
+                                customer=selected_customer,
+                                product=product_obj,
+                                requested_by=request.user,
+                                is_product_request=True,
+                                quantity=qty,
+                                requested_price=user_val,
+                                recommended_price=standard_price,
+                                msrp_snapshot=msrp,
+                                is_under_msrp=False,
+                                reason=f"[AUTO-APPROVED] {req_reason}" if req_reason else "[AUTO-APPROVED] Price above base price",
+                                status="approved",
+                                reviewed_by=request.user,
+                                reviewed_at=timezone.now(),
+                            )
+                            proposal.is_price_altered = True
+                            proposal.save(update_fields=["is_price_altered"])
                         else:
                             item.current_price = standard_price
-
                         item.save()
-
                     # ================= 4. HANDLE COURIER REQUEST =================
                     has_courier_issue = False
                     if req_courier != "" and not request.user.is_superuser:
@@ -5958,6 +4913,17 @@ class QuotationMakerDetailView(RBACViewMixin, DetailView):
         altered_prices = {}
         use_requested_values = False
 
+        theme_param = self.request.GET.get("theme")
+        is_college_theme = (theme_param == "college") or (
+                    not theme_param and getattr(quotation, "template_theme", "standard") == "college")
+
+        if is_college_theme:
+            self.template_name = "proforma_invoice/quotation_detail_college.html"
+        elif latest_price_req and latest_price_req.status in ["approved", "pending"]:
+            self.template_name = "proforma_invoice/quotation_detail_altered.html"
+        else:
+            self.template_name = "proforma_invoice/quotation_maker_detail.html"
+
         if latest_price_req:
             if latest_price_req.status in ["approved", "pending"]:
                 self.template_name = "proforma_invoice/quotation_detail_altered.html"
@@ -6055,6 +5021,7 @@ class QuotationMakerDetailView(RBACViewMixin, DetailView):
             "igst": igst,
             "cgst": cgst,
             "sgst": sgst,
+            "utgst": sgst,
             "total_gst": total_gst,
             "gross_total": gross_total,
             "round_off": round_off,
@@ -6593,7 +5560,7 @@ class AddItemToDocumentView(RBACViewMixin, View):
 
                     try:
                         to_emails = ["accounts@obluhc.com"]
-                        cc_emails = ["swasti.obluhc@gmail.com", "abhijay.obluhc@gmail.com", "nitin.a@obluhc.com"]
+                        cc_emails = ["swasti.obluhc@gmail.com", "abhijay.obluhc@gmail.com", "nitin.a@obluhc.com","operations@obluhc.com"]
                         if request.user.email:
                             cc_emails.append(request.user.email)
 
@@ -6853,15 +5820,278 @@ class SearchInventoryProductApiView(RBACViewMixin, View):
 # dispatch management views
 
 from .models import (
-DispatchRequest,
+    DispatchRequest,
     ShipmentMethod,
     DispatchInvoice,
     DispatchRemark,
     DispatchStateHistory,
     DispatchPhoto,
     WarehouseDispatch,
-    DocketPhoto
+    DocketPhoto,
+    Vendor,
+    DispatchShipment,
+    DispatchLineItem,
 )
+import re
+import urllib.parse
+from email.message import EmailMessage
+
+
+class DispatchWorkflowService:
+    """
+    Consolidated helper class for the dispatch workflow (kept inside views.py
+    to avoid extra modules). Handles:
+    - Per-product Warehouse vs. Vendor shipment grouping
+    - Automatic Pending / Partially Dispatched / Completed status syncing
+    - Threaded email delivery (real AWS SES MessageId in prod, SMTP/console fallback locally)
+    """
+
+    @staticmethod
+    def is_admin_user(user):
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser:
+            return True
+        emp = getattr(user, "employee_profile", None)
+        if not emp:
+            return False
+        return emp.role_assignments.filter(is_active=True, role__role_key="admin").exists()
+
+    @staticmethod
+    def ensure_line_items(dispatch):
+        invoice_items = list(dispatch.invoice.items.select_related("product"))
+        existing_ids = set(
+            dispatch.line_items.values_list("invoice_item_id", flat=True)
+        )
+        to_create = [
+            DispatchLineItem(
+                dispatch_request=dispatch,
+                invoice_item=item,
+                source_type="warehouse",
+            )
+            for item in invoice_items
+            if item.id not in existing_ids
+        ]
+        if to_create:
+            DispatchLineItem.objects.bulk_create(to_create)
+
+    @classmethod
+    def create_shipments_from_assignments(
+        cls,
+        dispatch,
+        invoice_number,
+        shipment_method,
+        assignments,
+        changed_by=None,
+    ):
+        cls.ensure_line_items(dispatch)
+        grouped = {}
+
+        for line in dispatch.line_items.select_related("invoice_item", "vendor"):
+            source_type, vendor_obj = assignments.get(
+                line.invoice_item_id, ("warehouse", None)
+            )
+            if source_type == "vendor" and vendor_obj is not None:
+                line.source_type = "vendor"
+                line.vendor = vendor_obj
+            else:
+                line.source_type = "warehouse"
+                line.vendor = None
+            line.save(update_fields=["source_type", "vendor"])
+
+            key = (line.source_type, line.vendor_id)
+            grouped.setdefault(key, []).append(line)
+
+        created_shipments = []
+        ordered_keys = sorted(grouped.keys(), key=lambda k: (0 if k[0] == "warehouse" else 1, k[1] or 0))
+
+        for source_type, vendor_id in ordered_keys:
+            lines = grouped[(source_type, vendor_id)]
+            initial_status = (
+                "waiting_for_packing"
+                if source_type == "warehouse"
+                else "waiting_for_vendor_docket"
+            )
+            shipment = DispatchShipment.objects.create(
+                dispatch_request=dispatch,
+                source_type=source_type,
+                vendor_id=vendor_id,
+                invoice_number=invoice_number,
+                shipment_method=shipment_method,
+                status=initial_status,
+            )
+            DispatchLineItem.objects.filter(id__in=[l.id for l in lines]).update(
+                shipment=shipment
+            )
+            created_shipments.append(shipment)
+
+        cls.sync_dispatch_overall_status(dispatch, changed_by=changed_by)
+        return created_shipments
+
+    @staticmethod
+    def get_primary_warehouse_shipment(dispatch):
+        return (
+            dispatch.shipments
+            .filter(source_type="warehouse")
+            .exclude(status="cancelled")
+            .order_by("id")
+            .first()
+        )
+
+    @staticmethod
+    def sync_dispatch_overall_status(dispatch, changed_by=None):
+        shipments = list(dispatch.shipments.exclude(status="cancelled"))
+        if not shipments:
+            return dispatch.status
+
+        total = len(shipments)
+        completed_count = sum(1 for s in shipments if s.status == "completed")
+        old_status = dispatch.status
+        invoice = dispatch.invoice
+
+        if completed_count == total:
+            new_dispatch_status = "completed"
+            new_invoice_status = "dispatched"
+            if not invoice.dispatched_at:
+                invoice.dispatched_at = timezone.now()
+        elif completed_count > 0:
+            new_dispatch_status = "partially_dispatched"
+            new_invoice_status = "partially_dispatched"
+        else:
+            statuses = {s.status for s in shipments}
+            if "packed_awaiting_approval" in statuses:
+                new_dispatch_status = "packed_awaiting_approval"
+            elif "dispatched_by_warehouse" in statuses:
+                new_dispatch_status = "dispatched_by_warehouse"
+            elif "packing_approved" in statuses:
+                new_dispatch_status = "packing_approved"
+            elif "waiting_for_packing" in statuses:
+                new_dispatch_status = "waiting_for_packing"
+            elif "waiting_for_vendor_docket" in statuses:
+                new_dispatch_status = "waiting_for_vendor_docket"
+            else:
+                new_dispatch_status = old_status
+            new_invoice_status = "initiated"
+
+        if old_status != new_dispatch_status:
+            dispatch.status = new_dispatch_status
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                event_type="status",
+                from_status=old_status,
+                to_status=new_dispatch_status,
+                changed_by=changed_by,
+            )
+
+        invoice.dispatch_status = new_invoice_status
+        invoice.save(update_fields=["dispatch_status", "dispatched_at"])
+        return new_dispatch_status
+
+    @staticmethod
+    def build_tracking_summary_lines(dispatch):
+        lines = []
+        shipments = list(dispatch.shipments.select_related("vendor", "shipment_method"))
+        if shipments:
+            for s in shipments:
+                if s.docket_number or s.tracking_url_override:
+                    url = s.get_tracking_url()
+                    line = f"- {s.source_label}: Docket {s.docket_number or 'N/A'}"
+                    if url:
+                        line += f" | Track: {url}"
+                    lines.append(line)
+        else:
+            wd = getattr(dispatch, "warehousedispatch", None)
+            if wd and wd.docket_number:
+                url = dispatch.get_primary_tracking_url()
+                line = f"- Docket: {wd.docket_number}"
+                if url:
+                    line += f" | Track: {url}"
+                lines.append(line)
+        return lines
+
+    @staticmethod
+    def send_threaded_dispatch_email(
+        dispatch,
+        body_text,
+        html_content=None,
+        to_emails=None,
+        cc_emails=None,
+        from_email="proforma@oblutools.com",
+    ):
+        to_emails = [e for e in (to_emails or []) if e]
+        cc_emails = [e for e in (cc_emails or []) if e and e not in to_emails]
+        if not to_emails:
+            return False
+
+        invoice = dispatch.invoice
+        base_subject = f"Dispatch: PI #{invoice.id} - {invoice.customer.name}"
+        is_initial = not bool(dispatch.email_thread_id)
+        subject = base_subject if is_initial else f"Re: {base_subject}"
+        fallback_msg_id = f"<dispatch-pi-{invoice.id}@oblutools.com>"
+
+        email_backend = getattr(settings, "EMAIL_BACKEND", "")
+        is_ses_smtp = (
+            "smtp.EmailBackend" in email_backend
+            and "amazonaws.com" in getattr(settings, "EMAIL_HOST", "")
+        )
+
+        if is_ses_smtp:
+            try:
+                import boto3
+
+                msg = EmailMessage()
+                msg["From"] = from_email
+                msg["To"] = ", ".join(to_emails)
+                if cc_emails:
+                    msg["Cc"] = ", ".join(cc_emails)
+                msg["Subject"] = subject
+
+                if dispatch.email_thread_id:
+                    msg["In-Reply-To"] = dispatch.email_thread_id
+                    msg["References"] = dispatch.email_thread_id
+
+                msg.set_content(body_text or "")
+                if html_content:
+                    msg.add_alternative(html_content, subtype="html")
+
+                region = getattr(settings, "AWS_S3_REGION_NAME", "ap-south-1")
+                client = boto3.client("ses", region_name=region)
+                resp = client.send_raw_email(RawMessage={"Data": msg.as_bytes()})
+
+                if is_initial and resp.get("MessageId"):
+                    real_id = f"<{resp['MessageId']}@{region}.amazonses.com>"
+                    dispatch.email_thread_id = real_id
+                    dispatch.save(update_fields=["email_thread_id"])
+                return True
+            except Exception as exc:
+                logger.error(f"SES threaded email failed for PI #{invoice.id}, falling back to SMTP: {exc}")
+
+        ref_id = dispatch.email_thread_id or fallback_msg_id
+        if is_initial:
+            headers = {"Message-ID": ref_id}
+        else:
+            headers = {
+                "In-Reply-To": ref_id,
+                "References": ref_id,
+            }
+
+        mail = EmailMultiAlternatives(
+            subject=subject,
+            body=body_text or "",
+            from_email=from_email,
+            to=to_emails,
+            cc=cc_emails,
+            headers=headers,
+        )
+        if html_content:
+            mail.attach_alternative(html_content, "text/html")
+        mail.send(fail_silently=True)
+
+        if is_initial and not dispatch.email_thread_id:
+            dispatch.email_thread_id = ref_id
+            dispatch.save(update_fields=["email_thread_id"])
+        return True
 
 # ============================================================================
 # DISPATCH PIPELINE & WAREHOUSE DASHBOARDS (RBAC ALIGNED)
@@ -6925,6 +6155,9 @@ def move_dispatch_status(dispatch, new_status, user):
 # =========================================================================
 # DASHBOARDS & DETAIL VIEWS (PURE RBAC)
 # =========================================================================
+from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
+
+
 class AccountsDispatchDashboardView(RBACViewMixin, TemplateView):
     template_name = "dispatch/accounts_dashboard.html"
     rbac_permission = "dispatch.queue"
@@ -6936,20 +6169,42 @@ class AccountsDispatchDashboardView(RBACViewMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        now = timezone.now()
+
         dispatches = (
             DispatchRequest.objects
-            .select_related("invoice", "invoice__customer", "shipment_method")
-            .order_by("-created_at")
+            .select_related("invoice", "invoice__customer", "shipment_method", "warehousedispatch")
+            .prefetch_related(
+                Prefetch(
+                    "history",
+                    queryset=DispatchStateHistory.objects.order_by("-changed_at"),
+                    to_attr="prefetched_history",
+                ),
+                "shipments__vendor",
+                "shipments__shipment_method",
+                "shipments__items",
+            )
+            .annotate(
+                priority_group=Case(
+                    When(status="completed", then=Value(2)),
+                    When(status="cancelled", then=Value(3)),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("priority_group", "-created_at")
         )
 
         for dispatch in dispatches:
-            latest_history = dispatch.history.order_by("-changed_at").first()
-            if latest_history:
-                dispatch.time_in_stage = timezone.now() - latest_history.changed_at
-            else:
-                dispatch.time_in_stage = timezone.now() - dispatch.created_at
+            latest_history = dispatch.prefetched_history[0] if dispatch.prefetched_history else None
+            ref_time = latest_history.changed_at if latest_history else dispatch.created_at
+            dispatch.time_in_stage = now - ref_time
+            dispatch.progress = dispatch.get_shipment_progress()
+            dispatch.source_labels = dispatch.get_source_labels()
+            dispatch.primary_tracking_url = dispatch.get_primary_tracking_url()
 
         context["dispatches"] = dispatches
+        context["vendors"] = Vendor.objects.filter(is_active=True).order_by("name")
         context["is_accountant"] = is_accounts_user(self.request.user)
         return context
 
@@ -6965,23 +6220,92 @@ class WarehouseDispatchDashboardView(RBACViewMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        now = timezone.now()
+        warehouse_statuses = [
+            "waiting_for_packing",
+            "packed_awaiting_approval",
+            "packing_approved",
+            "dispatched_by_warehouse",
+            "completed",
+        ]
+
+        # Only show dispatches that have a Warehouse shipment OR legacy dispatches with no shipments.
+        # Vendor-only shipments (Hydrotech, Ark, Akkilum, Ideal, Liberal, Villa India) never appear here.
         dispatches = (
             DispatchRequest.objects
-            .filter(status__in=["waiting_for_packing", "packing_approved"])
+            .filter(
+                Q(shipments__source_type="warehouse", shipments__status__in=warehouse_statuses)
+                | Q(shipments__isnull=True, status__in=warehouse_statuses)
+            )
+            .distinct()
             .select_related("invoice", "invoice__customer", "shipment_method")
+            .prefetch_related(
+                "invoice_files",
+                "shipments__items",
+                Prefetch(
+                    "history",
+                    queryset=DispatchStateHistory.objects.order_by("-changed_at"),
+                    to_attr="prefetched_history",
+                ),
+            )
             .order_by("-created_at")
         )
 
-        for dispatch in dispatches:
-            latest_history = dispatch.history.order_by("-changed_at").first()
-            if latest_history:
-                dispatch.time_in_stage = timezone.now() - latest_history.changed_at
-            else:
-                dispatch.time_in_stage = timezone.now() - dispatch.created_at
+        to_pack_count = 0
+        to_dispatch_count = 0
+        visible_dispatches = []
 
-        context["dispatches"] = dispatches
+        for dispatch in dispatches:
+            wh_shipment = next(
+                (s for s in dispatch.shipments.all() if s.source_type == "warehouse" and s.status != "cancelled"),
+                None,
+            )
+            dispatch.warehouse_shipment = wh_shipment
+            dispatch.warehouse_status = wh_shipment.status if wh_shipment else dispatch.status
+            dispatch.warehouse_item_count = wh_shipment.items.count() if wh_shipment else dispatch.invoice.items.count()
+            latest_history = dispatch.prefetched_history[0] if dispatch.prefetched_history else None
+            ref_time = latest_history.changed_at if latest_history else dispatch.created_at
+            dispatch.time_in_stage = now - ref_time
+
+            if dispatch.warehouse_status == "waiting_for_packing":
+                to_pack_count += 1
+            elif dispatch.warehouse_status == "packing_approved":
+                to_dispatch_count += 1
+            visible_dispatches.append(dispatch)
+
+        context["dispatches"] = visible_dispatches
+        context["to_pack_count"] = to_pack_count
+        context["to_dispatch_count"] = to_dispatch_count
         context["is_warehouse"] = is_warehouse_user(self.request.user)
         return context
+
+
+# =========================================================================
+# WORKFLOW TRANSITION ACTIONS (PURE RBAC + THREADED EMAILS)
+# =========================================================================
+def get_pi_dispatch_thread_info(invoice, is_initial=False):
+    """
+    Returns (subject, headers) with a constant base Subject so Gmail/Outlook
+    group all dispatch emails for a Proforma Invoice into a single thread.
+    """
+    thread_msg_id = f"<dispatch-pi-{invoice.id}@oblutools.com>"
+    base_subject = f"Dispatch: PI #{invoice.id} - {invoice.customer.name}"
+
+    if is_initial:
+        subject = base_subject
+        headers = {"Message-ID": thread_msg_id}
+    else:
+        subject = f"Re: {base_subject}"
+        headers = {
+            "In-Reply-To": thread_msg_id,
+            "References": thread_msg_id,
+        }
+    return subject, headers
+
+
+def get_dispatch_email_thread_info(dispatch, status_label):
+    """Keeps existing callers working while keeping the base Subject identical."""
+    return get_pi_dispatch_thread_info(dispatch.invoice, is_initial=False)
 
 
 class DispatchDetailView(RBACViewMixin, TemplateView):
@@ -6999,24 +6323,53 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
             DispatchRequest.objects.select_related(
                 "invoice",
                 "invoice__customer",
-                "shipment_method"
+                "shipment_method",
             ),
-            pk=self.kwargs["pk"]
+            pk=self.kwargs["pk"],
         )
 
+        # Ensure every product line on the PI has a DispatchLineItem record
+        DispatchWorkflowService.ensure_line_items(dispatch)
+
+        shipments = list(
+            dispatch.shipments
+            .select_related("vendor", "shipment_method")
+            .prefetch_related("items__invoice_item__product", "packing_photos", "docket_photos")
+            .order_by("id")
+        )
+        warehouse_shipments = [s for s in shipments if s.source_type == "warehouse"]
+        vendor_shipments = [s for s in shipments if s.source_type == "vendor"]
+        primary_wh_shipment = warehouse_shipments[0] if warehouse_shipments else None
+
         context["dispatch"] = dispatch
+        context["shipments"] = shipments
+        context["warehouse_shipments"] = warehouse_shipments
+        context["vendor_shipments"] = vendor_shipments
+        context["warehouse_shipment"] = primary_wh_shipment
+        context["warehouse_action_status"] = (
+            primary_wh_shipment.status if primary_wh_shipment else dispatch.status
+        )
+        context["shipment_progress"] = dispatch.get_shipment_progress()
+        context["primary_tracking_url"] = dispatch.get_primary_tracking_url()
+        context["line_items"] = (
+            dispatch.line_items
+            .select_related("invoice_item__product", "vendor", "shipment")
+            .order_by("id")
+        )
+        context["vendors"] = Vendor.objects.filter(is_active=True).order_by("name")
+
         context["photos"] = dispatch.photos.all().order_by("-uploaded_at")
         context["remarks"] = dispatch.remarks.all()
         context["history"] = dispatch.history.all()
-
-        try:
-            context["invoice_file"] = dispatch.invoice_file
-        except:
-            context["invoice_file"] = None
+        context["invoice_files"] = (
+            dispatch.invoice_files
+            .select_related("uploaded_by")
+            .order_by("-uploaded_at")
+        )
 
         try:
             context["warehouse_dispatch"] = dispatch.warehousedispatch
-        except:
+        except Exception:
             context["warehouse_dispatch"] = None
 
         if context["warehouse_dispatch"]:
@@ -7034,33 +6387,70 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
             .order_by("name")
         )
 
-        # Dynamic RBAC roles passed to template
         context["is_accountant"] = is_accounts_user(self.request.user)
         context["is_warehouse"] = is_warehouse_user(self.request.user)
+        context["is_admin_override"] = DispatchWorkflowService.is_admin_user(self.request.user)
+
+        # 1-Click WhatsApp Share URL
+        whatsapp_share_url = None
+        warehouse_dispatch = context.get("warehouse_dispatch")
+        customer = getattr(dispatch.invoice, "customer", None) if dispatch.invoice else None
+        primary_docket = (
+            (warehouse_dispatch.docket_number if warehouse_dispatch else None)
+            or (primary_wh_shipment.docket_number if primary_wh_shipment else None)
+            or next((s.docket_number for s in vendor_shipments if s.docket_number), None)
+        )
+
+        if customer and customer.phone and primary_docket:
+            raw_phone = re.sub(r"\D", "", str(customer.phone))
+            if len(raw_phone) == 10:
+                clean_phone = f"91{raw_phone}"
+            elif raw_phone.startswith("0") and len(raw_phone) == 11:
+                clean_phone = f"91{raw_phone[1:]}"
+            else:
+                clean_phone = raw_phone
+
+            courier = dispatch.shipment_method.name if dispatch.shipment_method else "Courier"
+            tracking_link = context["primary_tracking_url"]
+            pi_label = f"PI #{dispatch.invoice.id}" if dispatch.invoice else "your invoice"
+            msg_lines = [
+                f"Hello *{customer.name}*,",
+                "",
+                f"Your order for *{pi_label}* has been dispatched! 🚀",
+                "",
+                f"📦 *Courier:* {courier}",
+                f"🔢 *Docket No:* {primary_docket}",
+            ]
+            if tracking_link:
+                msg_lines.append(f"📍 *Track Online:* {tracking_link}")
+            msg_lines.extend([
+                "",
+                "Thank you for choosing *Oblu Healthcare LLP*!",
+                "For any queries, please feel free to reach out to us.",
+            ])
+            encoded_message = urllib.parse.quote("\n".join(msg_lines))
+            whatsapp_share_url = f"https://wa.me/{clean_phone}?text={encoded_message}"
+
+        context["whatsapp_share_url"] = whatsapp_share_url
         return context
 
-
-# =========================================================================
-# WORKFLOW TRANSITION ACTIONS (PURE RBAC)
-# =========================================================================
 
 class NotifyWarehouseView(RBACViewMixin, View):
     rbac_permission = "proforma.dispatch"
 
     def post(self, request, pk):
         if not is_accounts_user(request.user):
-            raise PermissionDenied("Only Accounts & Operations and Super Admin can notify the warehouse.")
+            raise PermissionDenied("Only Accounts & Operations and Super Admin can process dispatch assignments.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
 
-        # Supports both requested and initiated states
         if dispatch.status not in ["requested", "initiated"]:
             messages.error(request, "This dispatch is not in Requested or Initiated state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        invoice_number = request.POST.get("invoice_number")
+        invoice_number = request.POST.get("invoice_number", "").strip()
         shipment_method_id = request.POST.get("shipment_method")
-        invoice_pdf = request.FILES.get("invoice_pdf")
+        invoice_pdf = request.FILES.getlist("invoice_pdf")
 
         if not invoice_number:
             messages.error(request, "Invoice Number is required.")
@@ -7076,37 +6466,82 @@ class NotifyWarehouseView(RBACViewMixin, View):
 
         shipment_method = get_object_or_404(ShipmentMethod, pk=shipment_method_id)
 
+        # Read per-product source assignments (Warehouse vs 3rd-party Vendor)
+        assignments = {}
+        vendor_cache = {v.id: v for v in Vendor.objects.filter(is_active=True)}
+        for item in dispatch.invoice.items.all():
+            raw = request.POST.get(f"source_{item.id}", "warehouse")
+            if raw.startswith("vendor:"):
+                vid_str = raw.split(":", 1)[1]
+                vendor_obj = vendor_cache.get(int(vid_str)) if vid_str.isdigit() else None
+                if vendor_obj:
+                    assignments[item.id] = ("vendor", vendor_obj)
+                    continue
+            assignments[item.id] = ("warehouse", None)
+
         dispatch.invoice_number = invoice_number
         dispatch.shipment_method = shipment_method
-        dispatch.save()
+        dispatch.save(update_fields=["invoice_number", "shipment_method"])
 
-        DispatchInvoice.objects.update_or_create(
-            dispatch_request=dispatch,
-            defaults={"pdf": invoice_pdf, "uploaded_by": request.user}
+        for pdf_file in invoice_pdf:
+            DispatchInvoice.objects.create(
+                dispatch_request=dispatch,
+                pdf=pdf_file,
+                uploaded_by=request.user,
+            )
+
+        created_shipments = DispatchWorkflowService.create_shipments_from_assignments(
+            dispatch=dispatch,
+            invoice_number=invoice_number,
+            shipment_method=shipment_method,
+            assignments=assignments,
+            changed_by=request.user,
         )
 
-        old_status = dispatch.status
-        dispatch.status = "waiting_for_packing"
-        dispatch.save()
-
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="waiting_for_packing",
-            changed_by=request.user
-        )
+        has_warehouse = any(s.source_type == "warehouse" for s in created_shipments)
+        vendor_names = [s.vendor.name for s in created_shipments if s.source_type == "vendor" and s.vendor]
 
         try:
-            warehouse_emails = ["warehouse@obluhc.com"]
-            subject = f"📦 Packing Required (PI #{dispatch.invoice.id})"
-            html = render_to_string("dispatch/emails/warehouse_notification.html", {"dispatch": dispatch})
-            msg = EmailMultiAlternatives(subject=subject, body="Packing Required", from_email="proforma@obluhc.com", to=warehouse_emails)
-            msg.attach_alternative(html, "text/html")
-            msg.send()
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            if has_warehouse:
+                warehouse_emails = ["warehouse@obluhc.com"]
+                cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com", "accounts@obluhc.com"]
+                if request.user.email and request.user.email not in cc_emails:
+                    cc_emails.append(request.user.email)
+                html = render_to_string(
+                    "dispatch/warehouse_notification.html",
+                    {"dispatch": dispatch, "dispatch_url": dispatch_url},
+                )
+                extra_note = f"\nVendor shipments awaiting docket: {', '.join(vendor_names)}" if vendor_names else ""
+                DispatchWorkflowService.send_threaded_dispatch_email(
+                    dispatch=dispatch,
+                    body_text=f"Packing required for PI #{dispatch.invoice.id}.{extra_note}\nOpen: {dispatch_url}",
+                    html_content=html,
+                    to_emails=warehouse_emails,
+                    cc_emails=cc_emails,
+                )
+            else:
+                to_emails = ["accounts@obluhc.com"]
+                cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+                DispatchWorkflowService.send_threaded_dispatch_email(
+                    dispatch=dispatch,
+                    body_text=(
+                        f"3rd-party vendor shipment(s) created for PI #{dispatch.invoice.id}: "
+                        f"{', '.join(vendor_names) or 'Vendor'}.\n"
+                        f"Awaiting docket number entry: {dispatch_url}"
+                    ),
+                    to_emails=to_emails,
+                    cc_emails=cc_emails,
+                )
         except Exception as e:
-            print(f"Warehouse email error: {e}")
+            logger.error(f"Dispatch notification email error: {e}")
 
-        messages.success(request, "Warehouse notified successfully.")
+        if has_warehouse and vendor_names:
+            messages.success(request, f"Warehouse notified & vendor shipment(s) created for: {', '.join(vendor_names)}.")
+        elif has_warehouse:
+            messages.success(request, "Warehouse notified successfully.")
+        else:
+            messages.success(request, f"Vendor shipment(s) created ({', '.join(vendor_names)}). Enter docket number to complete.")
         return redirect("dispatch_detail", pk=dispatch.id)
 
 
@@ -7118,49 +6553,80 @@ class WarehousePackingSubmitView(RBACViewMixin, View):
             raise PermissionDenied("Only Warehouse staff can submit packing photos.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "waiting_for_packing":
+        if current_status != "waiting_for_packing":
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        remark = request.POST.get("remark", "")
+        remark = request.POST.get("remark", "").strip()
+        weight_raw = request.POST.get("weight_kg", "").strip()
         photos = request.FILES.getlist("photos")
 
         if not photos:
             messages.error(request, "Please upload packing photos.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
+        if wh_shipment and weight_raw:
+            try:
+                wh_shipment.weight_kg = Decimal(weight_raw)
+            except Exception:
+                pass
+
         for photo in photos:
             DispatchPhoto.objects.create(
                 dispatch_request=dispatch,
+                shipment=wh_shipment,
                 image=photo,
-                uploaded_by=request.user
+                uploaded_by=request.user,
             )
+
+        if weight_raw and remark:
+            remark = f"Weight: {weight_raw} kg | {remark}"
+        elif weight_raw:
+            remark = f"Weight: {weight_raw} kg"
 
         if remark:
             DispatchRemark.objects.create(
                 dispatch_request=dispatch,
                 user=request.user,
-                message=remark
+                message=remark,
             )
 
-        old_status = dispatch.status
-        dispatch.status = "packed_awaiting_approval"
-        dispatch.save()
-
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="packed_awaiting_approval",
-            changed_by=request.user
-        )
+        if wh_shipment:
+            wh_shipment.status = "packed_awaiting_approval"
+            wh_shipment.save()
+            DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+        else:
+            old_status = dispatch.status
+            dispatch.status = "packed_awaiting_approval"
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                from_status=old_status,
+                to_status="packed_awaiting_approval",
+                changed_by=request.user,
+            )
 
         try:
-            subject = f"📦 Packing Submitted (PI #{dispatch.invoice.id})"
-            msg = EmailMultiAlternatives(subject=subject, body="Packing submitted.", from_email="proforma@oblutools.com", to=["accounts@obluhc.com"])
-            msg.send()
+            to_emails = ["accounts@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+            if request.user.email and request.user.email not in cc_emails:
+                cc_emails.append(request.user.email)
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            weight_line = f"\nWeight: {weight_raw} kg" if weight_raw else ""
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Packing photos have been submitted by the warehouse for PI #{dispatch.invoice.id}."
+                    f"{weight_line}\n\nPlease review and approve: {dispatch_url}"
+                ),
+                to_emails=to_emails,
+                cc_emails=cc_emails,
+            )
         except Exception as e:
-            print(f"Accounts notification error: {e}")
+            logger.error(f"Packing submission email error: {e}")
 
         messages.success(request, "Packing submitted successfully.")
         return redirect("dispatch_detail", pk=dispatch.id)
@@ -7174,28 +6640,43 @@ class ApprovePackingView(RBACViewMixin, View):
             raise PermissionDenied("Only Accounts & Operations and Super Admin can approve packing.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "packed_awaiting_approval":
+        if current_status != "packed_awaiting_approval":
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        old_status = dispatch.status
-        dispatch.status = "packing_approved"
-        dispatch.save()
-
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="packing_approved",
-            changed_by=request.user
-        )
+        if wh_shipment:
+            wh_shipment.status = "packing_approved"
+            wh_shipment.save(update_fields=["status"])
+            DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+        else:
+            old_status = dispatch.status
+            dispatch.status = "packing_approved"
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                from_status=old_status,
+                to_status="packing_approved",
+                changed_by=request.user,
+            )
 
         try:
-            subject = f"✅ Packing Approved (PI #{dispatch.invoice.id})"
-            msg = EmailMultiAlternatives(subject=subject, body="Packing Approved", from_email="proforma@oblutools.com", to=["warehouse@obluhc.com"])
-            msg.send()
+            to_emails = ["warehouse@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com", "accounts@obluhc.com"]
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Packing has been approved for PI #{dispatch.invoice.id}.\n"
+                    f"Warehouse may now hand over to carrier and enter docket number: {dispatch_url}"
+                ),
+                to_emails=to_emails,
+                cc_emails=cc_emails,
+            )
         except Exception as e:
-            print(f"Warehouse packing approved email error: {e}")
+            logger.error(f"Packing approved email error: {e}")
 
         messages.success(request, "Packing approved.")
         return redirect("dispatch_detail", pk=dispatch.id)
@@ -7209,37 +6690,51 @@ class RejectPackingView(RBACViewMixin, View):
             raise PermissionDenied("Only Accounts & Operations and Super Admin can reject packing.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "packed_awaiting_approval":
+        if current_status != "packed_awaiting_approval":
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        rejection_remark = request.POST.get("rejection_remark", "")
-
+        rejection_remark = request.POST.get("rejection_remark", "").strip()
         if rejection_remark:
             DispatchRemark.objects.create(
                 dispatch_request=dispatch,
                 user=request.user,
-                message=f"PACKING REJECTED: {rejection_remark}"
+                message=f"PACKING REJECTED: {rejection_remark}",
             )
 
-        old_status = dispatch.status
-        dispatch.status = "waiting_for_packing"
-        dispatch.save()
-
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="waiting_for_packing",
-            changed_by=request.user
-        )
+        if wh_shipment:
+            wh_shipment.status = "waiting_for_packing"
+            wh_shipment.save(update_fields=["status"])
+            DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+        else:
+            old_status = dispatch.status
+            dispatch.status = "waiting_for_packing"
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                from_status=old_status,
+                to_status="waiting_for_packing",
+                changed_by=request.user,
+            )
 
         try:
-            subject = f"❌ Packing Rejected (PI #{dispatch.invoice.id})"
-            msg = EmailMultiAlternatives(subject=subject, body=rejection_remark, from_email="proforma@oblutools.com", to=["warehouse@obluhc.com"])
-            msg.send()
+            to_emails = ["warehouse@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "accounts@obluhc.com", "operations@obluhc.com"]
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Packing for PI #{dispatch.invoice.id} was rejected by Accounts.\n\n"
+                    f"Reason:\n{rejection_remark}\n\nPlease check: {dispatch_url}"
+                ),
+                to_emails=to_emails,
+                cc_emails=cc_emails,
+            )
         except Exception as e:
-            print(f"Warehouse packing rejection email error: {e}")
+            logger.error(f"Packing rejection email error: {e}")
 
         messages.warning(request, "Packing rejected.")
         return redirect("dispatch_detail", pk=dispatch.id)
@@ -7253,8 +6748,10 @@ class WarehouseDispatchView(RBACViewMixin, View):
             raise PermissionDenied("Only Warehouse staff can complete carrier dispatch.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "packing_approved":
+        if current_status != "packing_approved":
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
@@ -7269,13 +6766,13 @@ class WarehouseDispatchView(RBACViewMixin, View):
             messages.error(request, "Please upload at least one docket photo.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        warehouse_dispatch, created = WarehouseDispatch.objects.update_or_create(
+        warehouse_dispatch, _ = WarehouseDispatch.objects.update_or_create(
             dispatch_request=dispatch,
             defaults={
                 "docket_number": docket_number,
                 "dispatched_at": timezone.now(),
                 "dispatched_by": request.user,
-            }
+            },
         )
 
         DispatchStateHistory.objects.create(
@@ -7283,34 +6780,52 @@ class WarehouseDispatchView(RBACViewMixin, View):
             event_type="docket",
             from_status="",
             to_status=docket_number,
-            changed_by=request.user
+            changed_by=request.user,
         )
 
         for photo in docket_photos:
             DocketPhoto.objects.create(
                 warehouse_dispatch=warehouse_dispatch,
+                shipment=wh_shipment,
                 image=photo,
-                uploaded_by=request.user
+                uploaded_by=request.user,
             )
 
-        old_status = dispatch.status
-        dispatch.status = "dispatched_by_warehouse"
-        dispatch.save()
-
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            event_type="status",
-            from_status=old_status,
-            to_status="dispatched_by_warehouse",
-            changed_by=request.user
-        )
+        if wh_shipment:
+            wh_shipment.docket_number = docket_number
+            wh_shipment.dispatched_at = timezone.now()
+            wh_shipment.status = "dispatched_by_warehouse"
+            wh_shipment.save()
+            DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+        else:
+            old_status = dispatch.status
+            dispatch.status = "dispatched_by_warehouse"
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                event_type="status",
+                from_status=old_status,
+                to_status="dispatched_by_warehouse",
+                changed_by=request.user,
+            )
 
         try:
-            subject = f"🚚 Dispatched (PI #{dispatch.invoice.id})"
-            msg = EmailMultiAlternatives(subject=subject, body=f"Docket Number: {docket_number}", from_email="proforma@oblutools.com", to=["accounts@obluhc.com"])
-            msg.send()
+            to_emails = ["accounts@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            track_url = wh_shipment.get_tracking_url() if wh_shipment else dispatch.get_primary_tracking_url()
+            track_line = f"\nTrack Link: {track_url}" if track_url else ""
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"PI #{dispatch.invoice.id} (Our Warehouse) has been handed over to carrier.\n"
+                    f"Docket Number: {docket_number}{track_line}\n\nView details: {dispatch_url}"
+                ),
+                to_emails=to_emails,
+                cc_emails=cc_emails,
+            )
         except Exception as e:
-            print(f"Dispatch email error: {e}")
+            logger.error(f"Dispatch marked email error: {e}")
 
         messages.success(request, "Dispatch marked successfully.")
         return redirect("dispatch_detail", pk=dispatch.id)
@@ -7324,8 +6839,10 @@ class EditDocketNumberView(RBACViewMixin, View):
             raise PermissionDenied("Only Accounts & Operations and Super Admin can edit the docket number.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "dispatched_by_warehouse":
+        if current_status != "dispatched_by_warehouse":
             messages.error(request, "Docket cannot be edited in the current dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
@@ -7343,16 +6860,151 @@ class EditDocketNumberView(RBACViewMixin, View):
 
         warehouse_dispatch.docket_number = new_docket_number
         warehouse_dispatch.save(update_fields=["docket_number"])
+        if wh_shipment:
+            wh_shipment.docket_number = new_docket_number
+            wh_shipment.save(update_fields=["docket_number"])
 
         DispatchStateHistory.objects.create(
             dispatch_request=dispatch,
             event_type="docket",
             from_status=old_docket_number,
             to_status=new_docket_number,
-            changed_by=request.user
+            changed_by=request.user,
         )
 
         messages.success(request, "Docket number updated successfully.")
+        return redirect("dispatch_detail", pk=dispatch.id)
+
+
+class VendorDocketSubmitView(RBACViewMixin, View):
+    rbac_permission = "proforma.dispatch"
+
+    def post(self, request, pk):
+        if not is_accounts_user(request.user):
+            raise PermissionDenied("Only Accounts & Operations and Super Admin can enter vendor docket details.")
+
+        shipment = get_object_or_404(
+            DispatchShipment.objects.select_related("dispatch_request__invoice__customer", "vendor", "shipment_method"),
+            pk=pk,
+            source_type="vendor",
+        )
+        dispatch = shipment.dispatch_request
+        docket_number = request.POST.get("docket_number", "").strip()
+        tracking_url = request.POST.get("tracking_url", "").strip()
+        docket_photos = request.FILES.getlist("docket_photos")
+
+        if not docket_number:
+            messages.error(request, "Docket number is required.")
+            return redirect("dispatch_detail", pk=dispatch.id)
+
+        now = timezone.now()
+        shipment.docket_number = docket_number
+        if tracking_url:
+            shipment.tracking_url_override = tracking_url
+        shipment.dispatched_at = shipment.dispatched_at or now
+        shipment.completed_at = now
+        shipment.status = "completed"
+        shipment.save()
+
+        if docket_photos:
+            wd, _ = WarehouseDispatch.objects.get_or_create(
+                dispatch_request=dispatch,
+                defaults={
+                    "docket_number": docket_number,
+                    "dispatched_at": now,
+                    "dispatched_by": request.user,
+                },
+            )
+            for photo in docket_photos:
+                DocketPhoto.objects.create(
+                    warehouse_dispatch=wd,
+                    shipment=shipment,
+                    image=photo,
+                    uploaded_by=request.user,
+                )
+
+        DispatchStateHistory.objects.create(
+            dispatch_request=dispatch,
+            event_type="docket",
+            from_status=shipment.vendor.name if shipment.vendor else "Vendor",
+            to_status=f"{docket_number} (Completed)",
+            changed_by=request.user,
+        )
+
+        new_overall = DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+
+        try:
+            recipients = []
+            if dispatch.requested_by and dispatch.requested_by.email:
+                recipients.append(dispatch.requested_by.email)
+            if not recipients:
+                recipients = ["accounts@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+            track_url = shipment.get_tracking_url()
+            track_line = f"\nTrack Link: {track_url}" if track_url else ""
+            status_note = "FULLY COMPLETED" if new_overall == "completed" else "PARTIALLY DISPATCHED"
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Vendor shipment ({shipment.source_label}) completed for PI #{dispatch.invoice.id} "
+                    f"({dispatch.invoice.customer.name}).\n"
+                    f"Overall Status: {status_note}\n"
+                    f"Docket Number: {docket_number}{track_line}"
+                ),
+                to_emails=recipients,
+                cc_emails=cc_emails,
+            )
+        except Exception as e:
+            logger.error(f"Vendor docket email error: {e}")
+
+        messages.success(request, f"{shipment.source_label} shipment completed with docket {docket_number}.")
+        return redirect("dispatch_detail", pk=dispatch.id)
+
+
+class CompleteShipmentView(RBACViewMixin, View):
+    rbac_permission = "proforma.dispatch"
+
+    def post(self, request, pk):
+        if not is_accounts_user(request.user):
+            raise PermissionDenied("Only Accounts & Operations and Super Admin can complete shipments.")
+
+        shipment = get_object_or_404(
+            DispatchShipment.objects.select_related("dispatch_request__invoice__customer", "shipment_method"),
+            pk=pk,
+        )
+        dispatch = shipment.dispatch_request
+        shipment.status = "completed"
+        shipment.completed_at = timezone.now()
+        shipment.save(update_fields=["status", "completed_at"])
+
+        new_overall = DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+
+        try:
+            recipients = []
+            if dispatch.requested_by and dispatch.requested_by.email:
+                recipients.append(dispatch.requested_by.email)
+            if not recipients:
+                recipients = ["accounts@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+            tracking_lines = "\n".join(DispatchWorkflowService.build_tracking_summary_lines(dispatch)) or f"Docket: {shipment.docket_number or 'N/A'}"
+            status_note = "FULLY COMPLETED" if new_overall == "completed" else "PARTIALLY DISPATCHED"
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"{shipment.source_label} shipment completed for PI #{dispatch.invoice.id} "
+                    f"({dispatch.invoice.customer.name}).\n"
+                    f"Overall Status: {status_note}\n\n{tracking_lines}"
+                ),
+                to_emails=recipients,
+                cc_emails=cc_emails,
+            )
+        except Exception as e:
+            logger.error(f"Complete shipment email error: {e}")
+
+        if new_overall == "completed":
+            messages.success(request, "All shipments completed — invoice is now Fully Dispatched!")
+        else:
+            messages.success(request, f"{shipment.source_label} completed. Overall status: Partially Dispatched.")
         return redirect("dispatch_detail", pk=dispatch.id)
 
 
@@ -7364,42 +7016,101 @@ class CompleteDispatchView(RBACViewMixin, View):
             raise PermissionDenied("Only Accounts & Operations and Super Admin can complete dispatch.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        admin_override = DispatchWorkflowService.is_admin_user(request.user)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        is_normal_warehouse_close = (
+            dispatch.status == "dispatched_by_warehouse"
+            or (wh_shipment is not None and wh_shipment.status == "dispatched_by_warehouse")
+        )
 
-        if dispatch.status != "dispatched_by_warehouse":
+        # Normal users must wait until Warehouse finishes dispatch; Admins can complete anytime!
+        if not is_normal_warehouse_close and not admin_override:
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
         old_status = dispatch.status
-        dispatch.status = "completed"
-        dispatch.save()
-
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="completed",
-            changed_by=request.user
-        )
-
         invoice = dispatch.invoice
-        invoice.dispatch_status = "dispatched"
-        invoice.dispatched_at = timezone.now()
-        invoice.save()
+        now = timezone.now()
+        complete_mode = request.POST.get("complete_mode", "full")
+        force_reason = request.POST.get("force_reason", "").strip()
+
+        if is_normal_warehouse_close and complete_mode != "partial" and not force_reason:
+            # Standard step: complete the warehouse shipment and auto-recompute overall status
+            if wh_shipment:
+                wh_shipment.status = "completed"
+                wh_shipment.completed_at = now
+                wh_shipment.save(update_fields=["status", "completed_at"])
+                new_status = DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+            else:
+                new_status = "completed"
+                dispatch.status = "completed"
+                dispatch.save(update_fields=["status"])
+                DispatchStateHistory.objects.create(
+                    dispatch_request=dispatch,
+                    from_status=old_status,
+                    to_status="completed",
+                    changed_by=request.user,
+                )
+                invoice.dispatch_status = "dispatched"
+                invoice.dispatched_at = now
+                invoice.save(update_fields=["dispatch_status", "dispatched_at"])
+        else:
+            # Admin Override (Partial or Full anytime)
+            if not admin_override:
+                raise PermissionDenied("Only Admin can force-complete before all steps finish.")
+
+            if complete_mode == "partial":
+                new_status = "partially_dispatched"
+                invoice_status = "partially_dispatched"
+            else:
+                dispatch.shipments.exclude(status__in=["completed", "cancelled"]).update(
+                    status="completed",
+                    completed_at=now,
+                )
+                new_status = "completed"
+                invoice_status = "dispatched"
+                invoice.dispatched_at = invoice.dispatched_at or now
+
+            dispatch.status = new_status
+            dispatch.save(update_fields=["status"])
+            invoice.dispatch_status = invoice_status
+            invoice.save(update_fields=["dispatch_status", "dispatched_at"])
+
+            note = f"{new_status} (Admin Override" + (f": {force_reason})" if force_reason else ")")
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                from_status=old_status,
+                to_status=note,
+                changed_by=request.user,
+            )
 
         try:
             recipients = []
             if dispatch.requested_by and dispatch.requested_by.email:
                 recipients.append(dispatch.requested_by.email)
-
-            if recipients:
-                subject = f"✅ Order Dispatched (PI #{invoice.id})"
-                body = f"Your dispatch request for PI #{invoice.id} has been completed."
-                msg = EmailMultiAlternatives(subject=subject, body=body, from_email="proforma@oblutools.com", to=recipients)
-                msg.send()
+            if not recipients:
+                recipients = ["accounts@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+            tracking_summary = "\n".join(DispatchWorkflowService.build_tracking_summary_lines(dispatch)) or "Docket: N/A"
+            label = "COMPLETED" if new_status == "completed" else "PARTIALLY DISPATCHED"
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Your dispatch request for PI #{invoice.id} ({invoice.customer.name}) is now {label}.\n\n"
+                    f"{tracking_summary}"
+                ),
+                to_emails=recipients,
+                cc_emails=cc_emails,
+            )
         except Exception as e:
-            print(f"Final complete dispatch email error: {e}")
+            logger.error(f"Complete dispatch email error: {e}")
 
-        messages.success(request, "Dispatch completed successfully.")
+        if new_status == "completed":
+            messages.success(request, "Dispatch completed successfully.")
+        else:
+            messages.success(request, "Dispatch marked as Partially Dispatched.")
         return redirect("dispatch_detail", pk=dispatch.id)
+
 
 #price and courier tier management page
 #price and courier tier management page
