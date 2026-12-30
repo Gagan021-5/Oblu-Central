@@ -24,7 +24,7 @@ class DesignationAdmin(admin.ModelAdmin):
 
 @admin.register(m.Employee)
 class EmployeeAdmin(admin.ModelAdmin):
-    list_display = ('full_name', 'employee_code', 'company', 'department', 'leave_policy_mode', 'status')
+    list_display = ('full_name', 'employee_code', 'company', 'department', 'leave_policy_mode', 'status', 'created_at')
     list_filter = ('leave_policy_mode', 'status', 'company', 'employment_type')
     filter_horizontal = ('managed_companies',)
 
