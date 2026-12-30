@@ -339,6 +339,10 @@ class Employee(TimeStampedModel):
         name = f"{self.first_name} {self.last_name}".strip()
         return name if name else (self.email or self.employee_code)
 
+    @property
+    def name(self):
+        return self.full_name
+
 
 class EmployeeBankDetail(TimeStampedModel):
     employee = models.OneToOneField(Employee, on_delete=models.CASCADE, related_name='bank_detail')
@@ -1293,7 +1297,8 @@ class EmployeeLeaveBalance(models.Model):
     comp_off = models.FloatField(default=0.0)
 
     def __str__(self):
-        return f"Leave Balance for {self.e_name.name}"
+        emp_name = self.e_name.full_name if self.e_name_id else "Unassigned"
+        return f"Leave Balance for {emp_name}"
 
     # These properties allow you to "see" the Dept/Desig without saving them here
     @property

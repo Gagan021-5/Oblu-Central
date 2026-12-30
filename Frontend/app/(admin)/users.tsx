@@ -164,7 +164,7 @@ export default function UsersScreen() {
 
   const handleMetricCardPress = (metricId: "staff" | "calls" | "customers" | "leaves", route: string) => {
     triggerLightHaptic();
-    if (metricId === "leaves" || (metricId === "staff" && !isAdmin)) {
+    if ((metricId === "leaves" || metricId === "staff") && !isAdmin) {
       safePush(getMaintenanceRoute(metricId === "staff" ? "security" : "hrms"));
       return;
     }
@@ -180,7 +180,7 @@ export default function UsersScreen() {
       return;
     }
 
-    if (isSubAppUnderMaintenance(appId) && !(appId === "security" && isAdmin)) {
+    if (isSubAppUnderMaintenance(appId) && !((appId === "security" || appId === "hrms") && isAdmin)) {
       safePush(getMaintenanceRoute(appId));
       return;
     }
@@ -595,6 +595,7 @@ export default function UsersScreen() {
                     callsCount={totalCalls || 180}
                     pendingLeavesCount={hrmsData?.stats?.pending_leaves ?? 0}
                     leadsCount={leads.length}
+                    isAdmin={isAdmin}
                   />
                 </View>
 

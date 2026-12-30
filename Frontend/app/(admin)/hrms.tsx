@@ -9,12 +9,14 @@ import {
   ScrollView,
   ActivityIndicator,
   Modal,
+  Alert,
 } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { isAdminUser } from "@/services/permissionService";
 import { Typography, FontSizes } from "@/constants/theme";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { FilterChip } from "@/components/ui/FilterChip";
@@ -31,18 +33,19 @@ import {
 export default function HRMSScreen() {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
-  const { user } = useAuth();
+  const { user, permissionProfile } = useAuth();
 
   const [hrmsData, setHrmsData] = useState<HRMSDashboardData | null>(null);
   const [hrmsEmployees, setHrmsEmployees] = useState<EmployeeDirectoryItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDept, setSelectedDept] = useState("all");
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isPunching, setIsPunching] = useState(false);
   const [actionLeaveId, setActionLeaveId] = useState<number | null>(null);
   const [activeHRModal, setActiveHRModal] = useState<string | null>(null);
 
-  const isAdmin = (user?.role || "").toLowerCase().includes("admin");
+  const isAdmin = isAdminUser(user, permissionProfile);
 
   const loadData = useCallback(async () => {
     try {
@@ -54,6 +57,8 @@ export default function HRMSScreen() {
       setHrmsEmployees(emps);
     } catch {
       // Graceful fallback
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -72,11 +77,14 @@ export default function HRMSScreen() {
     setIsPunching(true);
     try {
       const res = await punchAttendanceApi();
-      if (res && (res as any)?.status === "success" || (res as any)?.success) {
+      if (res && ((res as any)?.status === "success" || (res as any)?.success)) {
         await loadData();
+        Alert.alert("Attendance", res.message || "Attendance recorded.");
+      } else {
+        Alert.alert("Attendance", res?.message || "Could not record attendance.");
       }
     } catch {
-      // Graceful fallback
+      Alert.alert("Attendance", "Punch failed. Please try again.");
     } finally {
       setIsPunching(false);
     }
@@ -86,15 +94,29 @@ export default function HRMSScreen() {
     setActionLeaveId(leaveId);
     try {
       const res = await handleLeaveActionApi(leaveId, action);
-      if (res && (res as any)?.status === "success" || (res as any)?.success) {
+      if (res && ((res as any)?.status === "success" || (res as any)?.success)) {
         await loadData();
+        Alert.alert("Leave Request", res.message || `Leave ${action}d.`);
+      } else {
+        Alert.alert("Leave Request", res?.message || "Action failed.");
       }
     } catch {
-      // Graceful fallback
+      Alert.alert("Leave Request", "Could not update leave status.");
     } finally {
       setActionLeaveId(null);
     }
   };
+
+  const departmentOptions = useMemo(() => {
+    const names = new Set<string>();
+    (hrmsData?.departments || []).forEach((d) => {
+      if (d?.name?.trim()) names.add(d.name.trim());
+    });
+    hrmsEmployees.forEach((e) => {
+      if (e?.department?.trim()) names.add(e.department.trim());
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [hrmsData?.departments, hrmsEmployees]);
 
   const filteredStaff = useMemo(() => {
     let list = [...hrmsEmployees];
@@ -118,13 +140,13 @@ export default function HRMSScreen() {
 
   const stats = useMemo(() => {
     return {
-      workforce: hrmsData?.stats?.total_employees ?? hrmsEmployees.length ?? 2,
+      workforce: hrmsData?.stats?.total_employees ?? hrmsEmployees.length ?? 0,
       presentToday: hrmsData?.stats?.present_today ?? 0,
-      absentToday: hrmsData?.stats?.absent_today ?? 2,
+      absentToday: hrmsData?.stats?.absent_today ?? 0,
       pendingLeaves: hrmsData?.stats?.pending_leaves ?? 0,
-      departments: hrmsData?.stats?.total_departments ?? 0,
+      departments: hrmsData?.stats?.total_departments ?? departmentOptions.length,
     };
-  }, [hrmsData, hrmsEmployees]);
+  }, [hrmsData, hrmsEmployees, departmentOptions.length]);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
@@ -479,6 +501,62 @@ export default function HRMSScreen() {
               </View>
             </View>
 
+            {/* ── Today's Live Attendance Check-Ins ── */}
+            {hrmsData?.recent_attendance && hrmsData.recent_attendance.length > 0 && (
+              <View style={{ marginBottom: 16 }}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={[styles.sectionHeading, { color: isDark ? "#F1F7F4" : "#101513" }]}>
+                    Today's Check-Ins ({hrmsData.recent_attendance.length})
+                  </Text>
+                </View>
+                <View style={{ gap: 8 }}>
+                  {hrmsData.recent_attendance.map((att) => (
+                    <View
+                      key={att.id}
+                      style={[
+                        styles.staffCard,
+                        {
+                          marginBottom: 0,
+                          backgroundColor: isDark ? "#12201B" : "#FFFFFF",
+                          borderColor: isDark ? "rgba(53, 214, 160, 0.18)" : "rgba(13, 43, 32, 0.08)",
+                          borderTopColor: isDark ? "rgba(53, 214, 160, 0.38)" : "rgba(255, 255, 255, 0.98)",
+                          borderBottomColor: isDark ? "#080F0C" : "rgba(13, 43, 32, 0.14)",
+                          shadowColor: isDark ? "#000000" : "#0D2B20",
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.avatarBox,
+                          { backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "#DDF4EA" },
+                        ]}
+                      >
+                        <Ionicons name="checkmark-circle" size={20} color="#10B981" />
+                      </View>
+                      <View style={styles.staffInfo}>
+                        <Text style={[styles.staffName, { color: isDark ? "#F1F7F4" : "#101513" }]} numberOfLines={1}>
+                          {att.employee_name}
+                        </Text>
+                        <Text style={[styles.staffSub, { color: isDark ? "#8FA09A" : "#5E6964" }]} numberOfLines={1}>
+                          {att.employee_code} • {att.department} • {att.mode}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          { backgroundColor: isDark ? "rgba(53, 214, 160, 0.14)" : "#DDF4EA" },
+                        ]}
+                      >
+                        <Text style={[styles.statusBadgeText, { color: isDark ? "#35D6A0" : "#00A879" }]}>
+                          {att.check_in}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+
             {/* ── Pending Leave Applications Section ── */}
             <View style={styles.sectionHeaderRow}>
               <Text style={[styles.sectionHeading, { color: isDark ? "#F1F7F4" : "#101513" }]}>
@@ -498,7 +576,11 @@ export default function HRMSScreen() {
               </View>
             </View>
 
-            {hrmsData?.pending_leaves && hrmsData.pending_leaves.length > 0 ? (
+            {loading && !hrmsData ? (
+              <View style={styles.emptyLeaveBox}>
+                <ActivityIndicator size="small" color={isDark ? "#35D6A0" : "#00A879"} />
+              </View>
+            ) : hrmsData?.pending_leaves && hrmsData.pending_leaves.length > 0 ? (
               <View style={{ gap: 10, marginBottom: 16 }}>
                 {hrmsData.pending_leaves.map((leave) => (
                   <View
@@ -520,7 +602,7 @@ export default function HRMSScreen() {
                           {leave.employee_name} ({leave.employee_code})
                         </Text>
                         <Text style={[styles.leaveSub, { color: isDark ? "#8FA09A" : "#5E6964" }]}>
-                          {leave.leave_type} • {((leave as any)?.days_count ?? (leave as any)?.days ?? 1)} day(s) • {leave.start_date} to {leave.end_date}
+                          {leave.leave_type} • {(leave.total_days ?? (leave as any)?.days_count ?? (leave as any)?.days ?? 1)} day(s) • {leave.start_date} to {leave.end_date}
                         </Text>
                       </View>
                       <View
@@ -638,36 +720,28 @@ export default function HRMSScreen() {
                 isActive={selectedDept === "all"}
                 onPress={() => setSelectedDept("all")}
               />
-              <FilterChip
-                label="Sales"
-                isActive={selectedDept === "sales"}
-                onPress={() => setSelectedDept("sales")}
-              />
-              <FilterChip
-                label="Warehouse"
-                isActive={selectedDept === "warehouse"}
-                onPress={() => setSelectedDept("warehouse")}
-              />
-              <FilterChip
-                label="HR"
-                isActive={selectedDept === "hr"}
-                onPress={() => setSelectedDept("hr")}
-              />
-              <FilterChip
-                label="Operations"
-                isActive={selectedDept === "operations"}
-                onPress={() => setSelectedDept("operations")}
-              />
+              {departmentOptions.map((dept) => (
+                <FilterChip
+                  key={dept}
+                  label={dept}
+                  isActive={selectedDept.toLowerCase() === dept.toLowerCase()}
+                  onPress={() => setSelectedDept(dept)}
+                />
+              ))}
             </View>
           </View>
         }
         renderItem={({ item }) => {
           const initials = (item.name || "Staff")
             .split(" ")
+            .filter(Boolean)
             .map((w) => w[0])
             .join("")
             .slice(0, 2)
             .toUpperCase();
+          const isActive = item.status
+            ? item.status.toLowerCase() === "active"
+            : (item as any)?.is_active !== false;
 
           return (
             <View
@@ -708,7 +782,7 @@ export default function HRMSScreen() {
                 style={[
                   styles.statusBadge,
                   {
-                    backgroundColor: ((item as any)?.is_active !== false)
+                    backgroundColor: isActive
                       ? isDark ? "rgba(53, 214, 160, 0.14)" : "#DDF4EA"
                       : isDark ? "rgba(239, 68, 68, 0.14)" : "#FEE2E2",
                   },
@@ -717,10 +791,10 @@ export default function HRMSScreen() {
                 <Text
                   style={[
                     styles.statusBadgeText,
-                    { color: ((item as any)?.is_active !== false) ? (isDark ? "#35D6A0" : "#00A879") : "#EF4444" },
+                    { color: isActive ? (isDark ? "#35D6A0" : "#00A879") : "#EF4444" },
                   ]}
                 >
-                  {((item as any)?.is_active !== false) ? "Active" : "Inactive"}
+                  {isActive ? "Active" : (item.status || "Inactive")}
                 </Text>
               </View>
             </View>

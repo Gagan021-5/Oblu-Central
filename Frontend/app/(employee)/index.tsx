@@ -138,7 +138,8 @@ export default function EmployeeHomeScreen() {
       return;
     }
 
-    if (isSubAppUnderMaintenance(appId)) {
+    const isAdmin = isAdminUser(user, userProfile);
+    if (isSubAppUnderMaintenance(appId) && !(appId === "hrms" && isAdmin)) {
       router.push(getMaintenanceRoute(appId) as any);
       return;
     }
@@ -146,6 +147,7 @@ export default function EmployeeHomeScreen() {
     const routes: Record<string, string> = {
       customers: "/(employee)/customers/dashboard",
       calls: "/(user)/status",
+      hrms: isAdmin ? "/(admin)/hrms" : "/(employee)/hrms",
     };
     const route = routes[appId];
     if (route) {

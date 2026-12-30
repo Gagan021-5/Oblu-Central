@@ -103,11 +103,11 @@ export async function fetchHRMSDashboardApi(): Promise<HRMSDashboardData> {
 
   return {
     stats: {
-      total_employees: 12,
-      present_today: 4,
-      absent_today: 8,
-      pending_leaves: 2,
-      total_departments: 5,
+      total_employees: 0,
+      present_today: 0,
+      absent_today: 0,
+      pending_leaves: 0,
+      total_departments: 0,
     },
     user_punch: {
       has_punched_in: false,

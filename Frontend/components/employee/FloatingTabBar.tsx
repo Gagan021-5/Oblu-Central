@@ -271,7 +271,9 @@ const FloatingTabBarComponent: React.FC<FloatingTabBarProps> = ({
       iconInactive: "briefcase-outline",
       isActive: isHome,
       onPress: () => {
-        if (isSubAppUnderMaintenance("hrms")) {
+        if (isAdmin) {
+          router.push("/(admin)/hrms" as any);
+        } else if (isSubAppUnderMaintenance("hrms")) {
           router.push(getMaintenanceRoute("hrms") as any);
         } else {
           router.replace({ pathname: "/(employee)", params: { tab: "dashboard" } } as any);

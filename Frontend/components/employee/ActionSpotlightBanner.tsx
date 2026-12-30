@@ -34,6 +34,7 @@ export interface ActionSpotlightBannerProps {
   callsCount?: number;
   pendingLeavesCount?: number;
   leadsCount?: number;
+  isAdmin?: boolean;
   onQuickActionPress?: () => void;
 }
 
@@ -43,6 +44,7 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
   callsCount = 0,
   pendingLeavesCount = 0,
   leadsCount = 0,
+  isAdmin = false,
   onQuickActionPress,
 }) => {
   const { isDark } = useTheme();
@@ -99,14 +101,14 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
       });
     }
 
-    if (pendingLeavesCount > 0 && !isSubAppUnderMaintenance("hrms")) {
+    if (pendingLeavesCount > 0 && (!isSubAppUnderMaintenance("hrms") || isAdmin)) {
       items.push({
         id: "leaves",
         icon: "time-outline",
         title: "Leave Approvals",
         subtitle: `${pendingLeavesCount} employee request${pendingLeavesCount > 1 ? "s" : ""} pending review`,
         actionLabel: "Approve →",
-        route: "/(employee)/hrms",
+        route: isAdmin ? "/(admin)/hrms" : "/(employee)/hrms",
         isLive: true,
       });
     }
@@ -148,7 +150,7 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
     }
 
     return items;
-  }, [cards, followUpsCount, callsCount, pendingLeavesCount, leadsCount]);
+  }, [cards, followUpsCount, callsCount, pendingLeavesCount, leadsCount, isAdmin]);
 
   // Gentle auto-scrolling every 5.5 seconds when user is not touching
   useEffect(() => {
