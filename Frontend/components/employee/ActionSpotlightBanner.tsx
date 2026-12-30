@@ -34,7 +34,6 @@ export interface ActionSpotlightBannerProps {
   callsCount?: number;
   pendingLeavesCount?: number;
   leadsCount?: number;
-  isAdmin?: boolean;
   onQuickActionPress?: () => void;
 }
 
@@ -44,7 +43,6 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
   callsCount = 0,
   pendingLeavesCount = 0,
   leadsCount = 0,
-  isAdmin = false,
   onQuickActionPress,
 }) => {
   const { isDark } = useTheme();
@@ -101,254 +99,254 @@ export const ActionSpotlightBanner: React.FC<ActionSpotlightBannerProps> = ({
       });
     }
 
-    if (pendingLeavesCount > 0 && (!isSubAppUnderMaintenance("hrms") || isAdmin)) {
-      items.push({
-        id: "leaves",
-        icon: "time-outline",
-        title: "Leave Approvals",
-        subtitle: `${pendingLeavesCount} employee request${pendingLeavesCount > 1 ? "s" : ""} pending review`,
-        actionLabel: "Approve →",
-        route: isAdmin ? "/(admin)/hrms" : "/(employee)/hrms",
-        isLive: true,
-      });
-    }
+      if (pendingLeavesCount > 0 && !isSubAppUnderMaintenance("hrms")) {
+        items.push({
+          id: "leaves",
+          icon: "time-outline",
+          title: "Leave Approvals",
+          subtitle: `${pendingLeavesCount} employee request${pendingLeavesCount > 1 ? "s" : ""} pending review`,
+          actionLabel: "Approve →",
+          route: "/(employee)/hrms",
+          isLive: true,
+        });
+      }
 
-    if (!isSubAppUnderMaintenance("proforma")) {
-      items.push({
-        id: "proforma",
-        icon: "flash-outline",
-        title: "Commercial Dispatch",
-        subtitle: "Issue quick proforma or tax quotation",
-        actionLabel: "Create →",
-        route: "/(employee)/proforma",
-        isLive: false,
-      });
-    }
+      if (!isSubAppUnderMaintenance("proforma")) {
+        items.push({
+          id: "proforma",
+          icon: "flash-outline",
+          title: "Commercial Dispatch",
+          subtitle: "Issue quick proforma or tax quotation",
+          actionLabel: "Create →",
+          route: "/(employee)/proforma",
+          isLive: false,
+        });
+      }
 
-    if (items.length < 2 && leadsCount > 0 && !isSubAppUnderMaintenance("leads")) {
-      items.push({
-        id: "leads",
-        icon: "filter-outline",
-        title: "Lead Pipeline",
-        subtitle: `${leadsCount} warm prospect${leadsCount > 1 ? "s" : ""} awaiting outreach`,
-        actionLabel: "Pipeline →",
-        route: "/(employee)/leads",
-        isLive: true,
-      });
-    }
+      if (items.length < 2 && leadsCount > 0 && !isSubAppUnderMaintenance("leads")) {
+        items.push({
+          id: "leads",
+          icon: "filter-outline",
+          title: "Lead Pipeline",
+          subtitle: `${leadsCount} warm prospect${leadsCount > 1 ? "s" : ""} awaiting outreach`,
+          actionLabel: "Pipeline →",
+          route: "/(employee)/leads",
+          isLive: true,
+        });
+      }
 
-    if (items.length === 0) {
-      items.push({
-        id: "customers",
-        icon: "people-outline",
-        title: "Customer Portfolio",
-        subtitle: "Review assigned accounts, dues & follow-ups",
-        actionLabel: "Open →",
-        route: "/(employee)/customers",
-        isLive: false,
-      });
-    }
+      if (items.length === 0) {
+        items.push({
+          id: "customers",
+          icon: "people-outline",
+          title: "Customer Portfolio",
+          subtitle: "Review assigned accounts, dues & follow-ups",
+          actionLabel: "Open →",
+          route: "/(employee)/customers",
+          isLive: false,
+        });
+      }
 
-    return items;
-  }, [cards, followUpsCount, callsCount, pendingLeavesCount, leadsCount, isAdmin]);
+      return items;
+}, [cards, followUpsCount, callsCount, pendingLeavesCount, leadsCount]);
 
-  // Gentle auto-scrolling every 5.5 seconds when user is not touching
-  useEffect(() => {
-    if (spotlightCards.length <= 1) return;
+// Gentle auto-scrolling every 5.5 seconds when user is not touching
+useEffect(() => {
+  if (spotlightCards.length <= 1) return;
 
-    const interval = setInterval(() => {
-      if (isInteracting.current) return;
-      setActiveIndex((prev) => {
-        const next = (prev + 1) % spotlightCards.length;
-        flatListRef.current?.scrollToIndex({ index: next, animated: true });
-        return next;
-      });
-    }, 5500);
+  const interval = setInterval(() => {
+    if (isInteracting.current) return;
+    setActiveIndex((prev) => {
+      const next = (prev + 1) % spotlightCards.length;
+      flatListRef.current?.scrollToIndex({ index: next, animated: true });
+      return next;
+    });
+  }, 5500);
 
-    return () => clearInterval(interval);
-  }, [spotlightCards.length]);
+  return () => clearInterval(interval);
+}, [spotlightCards.length]);
 
-  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const x = e.nativeEvent.contentOffset.x;
-    const idx = Math.round(x / cardWidth);
-    if (idx !== activeIndex && idx >= 0 && idx < spotlightCards.length) {
-      setActiveIndex(idx);
-    }
-  };
+const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+  const x = e.nativeEvent.contentOffset.x;
+  const idx = Math.round(x / cardWidth);
+  if (idx !== activeIndex && idx >= 0 && idx < spotlightCards.length) {
+    setActiveIndex(idx);
+  }
+};
 
-  const handleCardPress = (item: SpotlightCardItem) => {
-    triggerLightHaptic();
-    if (item.onPress) {
-      item.onPress();
-    } else if (item.route) {
-      router.push(item.route as any);
-    } else if (onQuickActionPress) {
-      onQuickActionPress();
-    }
-  };
+const handleCardPress = (item: SpotlightCardItem) => {
+  triggerLightHaptic();
+  if (item.onPress) {
+    item.onPress();
+  } else if (item.route) {
+    router.push(item.route as any);
+  } else if (onQuickActionPress) {
+    onQuickActionPress();
+  }
+};
 
-  return (
-    <View
-      style={styles.bannerContainer}
-      onLayout={(e) => {
-        const w = Math.floor(e.nativeEvent.layout.width);
-        if (w > 0 && w !== measuredWidth) setMeasuredWidth(w);
+return (
+  <View
+    style={styles.bannerContainer}
+    onLayout={(e) => {
+      const w = Math.floor(e.nativeEvent.layout.width);
+      if (w > 0 && w !== measuredWidth) setMeasuredWidth(w);
+    }}
+  >
+    <FlatList
+      ref={flatListRef}
+      data={spotlightCards}
+      keyExtractor={(item) => item.id}
+      horizontal
+      pagingEnabled
+      showsHorizontalScrollIndicator={false}
+      snapToInterval={cardWidth}
+      decelerationRate="fast"
+      onScroll={handleScroll}
+      scrollEventThrottle={16}
+      onTouchStart={() => {
+        isInteracting.current = true;
       }}
-    >
-      <FlatList
-        ref={flatListRef}
-        data={spotlightCards}
-        keyExtractor={(item) => item.id}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={cardWidth}
-        decelerationRate="fast"
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
-        onTouchStart={() => {
-          isInteracting.current = true;
-        }}
-        onTouchEnd={() => {
-          setTimeout(() => {
-            isInteracting.current = false;
-          }, 3000);
-        }}
-        renderItem={({ item }) => (
-          <View style={[styles.cardWrapper, { width: cardWidth }]}>
-            <Pressable
-              onPress={() => handleCardPress(item)}
-              style={({ pressed }) => [
-                styles.cardContainer,
+      onTouchEnd={() => {
+        setTimeout(() => {
+          isInteracting.current = false;
+        }, 3000);
+      }}
+      renderItem={({ item }) => (
+        <View style={[styles.cardWrapper, { width: cardWidth }]}>
+          <Pressable
+            onPress={() => handleCardPress(item)}
+            style={({ pressed }) => [
+              styles.cardContainer,
+              {
+                backgroundColor: isDark ? "#131822" : "#FFFFFF",
+                borderColor: isDark ? "rgba(16, 185, 129, 0.28)" : "rgba(0, 168, 121, 0.22)",
+                transform: [{ scale: pressed ? 0.985 : 1 }],
+              },
+            ]}
+            accessibilityRole="button"
+          >
+            {/* Left: 36x36 Icon Container with Live Dot */}
+            <View
+              style={[
+                styles.iconBox,
                 {
-                  backgroundColor: isDark ? "#131822" : "#FFFFFF",
-                  borderColor: isDark ? "rgba(16, 185, 129, 0.28)" : "rgba(0, 168, 121, 0.22)",
-                  transform: [{ scale: pressed ? 0.985 : 1 }],
+                  backgroundColor: isDark ? "#1A1E2B" : "#EEF7F1",
+                  borderColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 168, 121, 0.20)",
                 },
               ]}
-              accessibilityRole="button"
             >
-              {/* Left: 36x36 Icon Container with Live Dot */}
-              <View
-                style={[
-                  styles.iconBox,
-                  {
-                    backgroundColor: isDark ? "#1A1E2B" : "#EEF7F1",
-                    borderColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 168, 121, 0.20)",
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={item.icon}
-                  size={19}
-                  color={isDark ? "#10B981" : "#00A879"}
-                />
-                {item.isLive && (
-                  <View style={styles.liveHaloBox}>
-                    <Animated.View
-                      style={[
-                        styles.liveHaloPulse,
-                        {
-                          backgroundColor: isDark ? "#10B981" : "#00A879",
-                          transform: [
-                            {
-                              scale: haloAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [1, 2.2],
-                              }),
-                            },
-                          ],
-                          opacity: haloAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0.65, 0],
-                          }),
-                        },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.liveCenterDot,
-                        { backgroundColor: isDark ? "#10B981" : "#00A879" },
-                      ]}
-                    />
-                  </View>
-                )}
-              </View>
-
-              {/* Center: Title & Muted Subtitle */}
-              <View style={styles.textContainer}>
-                <View style={styles.titleRow}>
-                  <Text
+              <Ionicons
+                name={item.icon}
+                size={19}
+                color={isDark ? "#10B981" : "#00A879"}
+              />
+              {item.isLive && (
+                <View style={styles.liveHaloBox}>
+                  <Animated.View
                     style={[
-                      styles.cardTitle,
-                      { color: isDark ? "#F8FAFC" : "#101513" },
+                      styles.liveHaloPulse,
+                      {
+                        backgroundColor: isDark ? "#10B981" : "#00A879",
+                        transform: [
+                          {
+                            scale: haloAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [1, 2.2],
+                            }),
+                          },
+                        ],
+                        opacity: haloAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.65, 0],
+                        }),
+                      },
                     ]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.8}
-                  >
-                    {item.title}
-                  </Text>
+                  />
+                  <View
+                    style={[
+                      styles.liveCenterDot,
+                      { backgroundColor: isDark ? "#10B981" : "#00A879" },
+                    ]}
+                  />
                 </View>
+              )}
+            </View>
+
+            {/* Center: Title & Muted Subtitle */}
+            <View style={styles.textContainer}>
+              <View style={styles.titleRow}>
                 <Text
                   style={[
-                    styles.cardSubtitle,
-                    { color: isDark ? "#94A3B8" : "#5E6964" },
+                    styles.cardTitle,
+                    { color: isDark ? "#F8FAFC" : "#101513" },
                   ]}
                   numberOfLines={1}
-                  ellipsizeMode="tail"
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
                 >
-                  {item.subtitle}
+                  {item.title}
                 </Text>
               </View>
-
-              {/* Right: Emerald Pill Button */}
-              <View
+              <Text
                 style={[
-                  styles.actionButton,
-                  { backgroundColor: isDark ? "#10B981" : "#00A879" },
+                  styles.cardSubtitle,
+                  { color: isDark ? "#94A3B8" : "#5E6964" },
+                ]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {item.subtitle}
+              </Text>
+            </View>
+
+            {/* Right: Emerald Pill Button */}
+            <View
+              style={[
+                styles.actionButton,
+                { backgroundColor: isDark ? "#10B981" : "#00A879" },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.actionButtonText,
+                  { color: isDark ? "#06281E" : "#FFFFFF" },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.actionButtonText,
-                    { color: isDark ? "#06281E" : "#FFFFFF" },
-                  ]}
-                >
-                  {item.actionLabel}
-                </Text>
-              </View>
-            </Pressable>
-          </View>
-        )}
-      />
-
-      {/* Pagination Dots */}
-      {spotlightCards.length > 1 && (
-        <View style={styles.paginationRow}>
-          {spotlightCards.map((_, i) => {
-            const isActive = i === activeIndex;
-            return (
-              <View
-                key={i}
-                style={[
-                  styles.dot,
-                  isActive
-                    ? [
-                        styles.dotActive,
-                        { backgroundColor: isDark ? "#10B981" : "#00A879" },
-                      ]
-                    : {
-                        backgroundColor: isDark ? "rgba(255, 255, 255, 0.12)" : "#D8E0DC",
-                      },
-                ]}
-              />
-            );
-          })}
+                {item.actionLabel}
+              </Text>
+            </View>
+          </Pressable>
         </View>
       )}
-    </View>
-  );
+    />
+
+    {/* Pagination Dots */}
+    {spotlightCards.length > 1 && (
+      <View style={styles.paginationRow}>
+        {spotlightCards.map((_, i) => {
+          const isActive = i === activeIndex;
+          return (
+            <View
+              key={i}
+              style={[
+                styles.dot,
+                isActive
+                  ? [
+                    styles.dotActive,
+                    { backgroundColor: isDark ? "#10B981" : "#00A879" },
+                  ]
+                  : {
+                    backgroundColor: isDark ? "rgba(255, 255, 255, 0.12)" : "#D8E0DC",
+                  },
+              ]}
+            />
+          );
+        })}
+      </View>
+    )}
+  </View>
+);
 };
 
 const styles = StyleSheet.create({

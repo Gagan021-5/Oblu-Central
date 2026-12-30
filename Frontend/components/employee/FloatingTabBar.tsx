@@ -271,14 +271,12 @@ const FloatingTabBarComponent: React.FC<FloatingTabBarProps> = ({
       iconInactive: "briefcase-outline",
       isActive: isHome,
       onPress: () => {
-        if (isAdmin) {
-          router.push("/(admin)/hrms" as any);
-        } else if (isSubAppUnderMaintenance("hrms")) {
-          router.push(getMaintenanceRoute("hrms") as any);
-        } else {
-          router.replace({ pathname: "/(employee)", params: { tab: "dashboard" } } as any);
-        }
-      },
+          if (isSubAppUnderMaintenance("hrms")) {
+            router.push(getMaintenanceRoute("hrms") as any);
+          } else {
+            router.replace({ pathname: "/(employee)", params: { tab: "dashboard" } } as any);
+          }
+        },
     },
     {
       key: "staff",
@@ -389,7 +387,7 @@ const FloatingTabBarComponent: React.FC<FloatingTabBarProps> = ({
           <>
             <TabButton item={currentNavItems[0]} isDark={isDark} userGender={user?.gender} />
             <TabButton item={currentNavItems[1]} isDark={isDark} userGender={user?.gender} />
-            
+
             <Pressable
               style={styles.fabButton}
               onPress={() => {

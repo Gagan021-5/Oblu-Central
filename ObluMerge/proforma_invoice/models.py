@@ -92,6 +92,9 @@ def validity_default():
     return timezone.now() + timedelta(weeks=2)
 
 
+
+
+
 class ProformaInvoice(models.Model):
     """
     The main proforma invoice model — similar to a quotation but restricted to items in stock.
