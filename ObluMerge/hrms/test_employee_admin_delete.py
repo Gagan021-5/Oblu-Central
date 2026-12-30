@@ -4,7 +4,7 @@ from datetime import date, time, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from access_control.models import Role, RoleAssignment
@@ -22,6 +22,12 @@ from hrms.models import (
 )
 
 
+@override_settings(
+    STORAGES={
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }
+)
 class EmployeeAdminDeleteTests(TestCase):
     """Ensure Django Admin delete_selected works cleanly for Employee records."""
 
