@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -28,6 +31,7 @@ import java.io.FileInputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteOrder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -397,35 +401,41 @@ class CallSyncWorker(
           .minByOrNull { kotlin.math.abs(it.lastModified() - callEndMs) }
 
         if (matchedCache != null && matchedCache.exists()) {
-          var uploadResult = uploadRecordingUri(
-            apiBaseUrl = apiBaseUrl,
-            token = accessToken,
-            uri = Uri.fromFile(matchedCache),
-            fileName = matchedCache.name,
-            mimeType = "audio/mp4",
-            entry = entry,
-            isoFormat = isoFormat
-          )
-          if (uploadResult == 401 && !refreshToken.isNullOrEmpty()) {
-            val refreshed = refreshAccessToken(apiBaseUrl, refreshToken)
-            if (!refreshed.isNullOrEmpty()) {
-              accessToken = refreshed
-              prefs.edit().putString(KEY_ACCESS_TOKEN, accessToken).apply()
-              uploadResult = uploadRecordingUri(
-                apiBaseUrl = apiBaseUrl,
-                token = accessToken,
-                uri = Uri.fromFile(matchedCache),
-                fileName = matchedCache.name,
-                mimeType = "audio/mp4",
-                entry = entry,
-                isoFormat = isoFormat
-              )
-            }
-          }
-          uploadedOk = uploadResult in 200..299
-          if (uploadedOk) {
+          if (!hasAudibleAudio(matchedCache)) {
+            // Do not upload silent Android-blocked mic fallback recordings
             cachedFiles.remove(matchedCache)
             try { matchedCache.delete() } catch (_: Exception) {}
+          } else {
+            var uploadResult = uploadRecordingUri(
+              apiBaseUrl = apiBaseUrl,
+              token = accessToken,
+              uri = Uri.fromFile(matchedCache),
+              fileName = matchedCache.name,
+              mimeType = "audio/mp4",
+              entry = entry,
+              isoFormat = isoFormat
+            )
+            if (uploadResult == 401 && !refreshToken.isNullOrEmpty()) {
+              val refreshed = refreshAccessToken(apiBaseUrl, refreshToken)
+              if (!refreshed.isNullOrEmpty()) {
+                accessToken = refreshed
+                prefs.edit().putString(KEY_ACCESS_TOKEN, accessToken).apply()
+                uploadResult = uploadRecordingUri(
+                  apiBaseUrl = apiBaseUrl,
+                  token = accessToken,
+                  uri = Uri.fromFile(matchedCache),
+                  fileName = matchedCache.name,
+                  mimeType = "audio/mp4",
+                  entry = entry,
+                  isoFormat = isoFormat
+                )
+              }
+            }
+            uploadedOk = uploadResult in 200..299
+            if (uploadedOk) {
+              cachedFiles.remove(matchedCache)
+              try { matchedCache.delete() } catch (_: Exception) {}
+            }
           }
         }
       }
@@ -776,6 +786,115 @@ class CallSyncWorker(
       -1
     } finally {
       conn?.disconnect()
+    }
+  }
+
+  /**
+   * Decodes PCM samples from a fallback mic recording to verify there is real
+   * audible voice energy rather than digital zero/near-zero silence caused by
+   * Android call-audio restrictions.
+   */
+  private fun hasAudibleAudio(file: File): Boolean {
+    var extractor: MediaExtractor? = null
+    var codec: MediaCodec? = null
+    return try {
+      extractor = MediaExtractor()
+      extractor.setDataSource(file.absolutePath)
+      var trackIndex = -1
+      var trackFormat: MediaFormat? = null
+      for (i in 0 until extractor.trackCount) {
+        val fmt = extractor.getTrackFormat(i)
+        val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+        if (mime.startsWith("audio/")) {
+          trackIndex = i
+          trackFormat = fmt
+          break
+        }
+      }
+      if (trackIndex < 0 || trackFormat == null) return false
+
+      extractor.selectTrack(trackIndex)
+      val mime = trackFormat.getString(MediaFormat.KEY_MIME) ?: return false
+      val durationUs = if (trackFormat.containsKey(MediaFormat.KEY_DURATION)) {
+        trackFormat.getLong(MediaFormat.KEY_DURATION)
+      } else {
+        0L
+      }
+      codec = MediaCodec.createDecoderByType(mime)
+      codec.configure(trackFormat, null, null, 0)
+      codec.start()
+
+      val info = MediaCodec.BufferInfo()
+      var peakAbs = 0
+      var sumSquares = 0.0
+      var sampleCount = 0L
+
+      fun sampleWindow(maxWindowSamples: Long): Boolean {
+        var inputDone = false
+        var outputDone = false
+        var iterations = 0
+        var windowSamples = 0L
+        while (!outputDone && windowSamples < maxWindowSamples && iterations < 250) {
+          iterations++
+          if (!inputDone) {
+            val inIdx = codec!!.dequeueInputBuffer(5000)
+            if (inIdx >= 0) {
+              val inBuf = codec!!.getInputBuffer(inIdx)
+              val sampleSize = if (inBuf != null) extractor!!.readSampleData(inBuf, 0) else -1
+              if (sampleSize < 0) {
+                codec!!.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                inputDone = true
+              } else {
+                codec!!.queueInputBuffer(inIdx, 0, sampleSize, extractor!!.sampleTime, 0)
+                extractor!!.advance()
+              }
+            }
+          }
+
+          val outIdx = codec!!.dequeueOutputBuffer(info, 5000)
+          if (outIdx >= 0) {
+            val outBuf = codec!!.getOutputBuffer(outIdx)
+            if (outBuf != null && info.size > 0) {
+              outBuf.position(info.offset)
+              outBuf.limit(info.offset + info.size)
+              val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+              while (shortBuf.hasRemaining() && windowSamples < maxWindowSamples) {
+                val s = kotlin.math.abs(shortBuf.get().toInt())
+                if (s > peakAbs) peakAbs = s
+                sumSquares += s.toDouble() * s.toDouble()
+                sampleCount++
+                windowSamples++
+              }
+            }
+            codec!!.releaseOutputBuffer(outIdx, false)
+            if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+              outputDone = true
+            }
+            if (peakAbs >= 600 && sampleCount >= 4000L) {
+              return true
+            }
+          }
+        }
+        return false
+      }
+
+      // Check initial ~4s window, then seek to midpoint if silent (handles outgoing ring delay)
+      if (sampleWindow(16000L * 4L)) return true
+      if (durationUs > 8_000_000L) {
+        extractor.seekTo(durationUs / 2L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        codec.flush()
+        if (sampleWindow(16000L * 4L)) return true
+      }
+
+      if (sampleCount == 0L) return false
+      val rms = kotlin.math.sqrt(sumSquares / sampleCount.toDouble())
+      peakAbs >= 350 || rms >= 60.0
+    } catch (_: Exception) {
+      false
+    } finally {
+      try { codec?.stop() } catch (_: Exception) {}
+      try { codec?.release() } catch (_: Exception) {}
+      try { extractor?.release() } catch (_: Exception) {}
     }
   }
 }

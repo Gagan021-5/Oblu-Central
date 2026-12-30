@@ -199,3 +199,33 @@ class WhatsAppSyncViewUnitTests(SimpleTestCase):
         self.assertEqual(resp.data["synced"], 1)
         kwargs = mock_call_log_cls.call_args_list[0].kwargs
         self.assertEqual(kwargs["source"], "whatsapp_business")
+
+
+class CallLogAdminTracingTests(SimpleTestCase):
+    def test_call_log_admin_exposes_recording_columns_and_filter(self):
+        from django.contrib import admin
+        from .admin import CallLogAdmin, HasRecordingFilter
+
+        ma = CallLogAdmin(CallLog, admin.site)
+        self.assertIn("recording_filename", ma.list_display)
+        self.assertIn("storage_key", ma.list_display)
+        self.assertIn(HasRecordingFilter, ma.list_filter)
+        self.assertIn("audio_file", ma.search_fields)
+        self.assertIn("recording_filename", ma.search_fields)
+
+        with_audio = SimpleNamespace(audio_file=SimpleNamespace(name="call_recordings/Aman_Poddar/2026/12/2026-12-30/rec.m4a"))
+        without_audio = SimpleNamespace(audio_file=None)
+        self.assertEqual(ma.storage_key(with_audio), "call_recordings/Aman_Poddar/2026/12/2026-12-30/rec.m4a")
+        self.assertEqual(ma.storage_key(without_audio), "-")
+
+        # Verify HasRecordingFilter builds expected queryset filters
+        from unittest.mock import MagicMock
+        qs = MagicMock()
+        qs.filter.return_value = qs
+        qs.exclude.return_value = qs
+
+        for val in ("yes", "no", "fallback", "dialer"):
+            flt = HasRecordingFilter(None, {"has_recording": [val]}, CallLog, ma)
+            flt.queryset(None, qs)
+        self.assertEqual(qs.filter.call_count, 4)
+        self.assertEqual(qs.exclude.call_count, 1)

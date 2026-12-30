@@ -199,10 +199,13 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
       lower.endsWith(".m4a") || lower.endsWith(".mp4") -> "audio/mp4"
       lower.endsWith(".mp3") -> "audio/mpeg"
       lower.endsWith(".amr") -> "audio/amr"
+      lower.endsWith(".awb") -> "audio/amr-wb"
       lower.endsWith(".wav") -> "audio/wav"
       lower.endsWith(".aac") -> "audio/aac"
       lower.endsWith(".ogg") -> "audio/ogg"
+      lower.endsWith(".opus") -> "audio/ogg"
       lower.endsWith(".3gp") -> "audio/3gpp"
+      lower.endsWith(".flac") -> "audio/flac"
       else -> "audio/mp4"
     }
   }
@@ -212,11 +215,13 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
     return lower.endsWith(".m4a") ||
       lower.endsWith(".mp3") ||
       lower.endsWith(".amr") ||
+      lower.endsWith(".awb") ||
       lower.endsWith(".wav") ||
       lower.endsWith(".aac") ||
       lower.endsWith(".ogg") ||
       lower.endsWith(".3gp") ||
-      lower.endsWith(".opus")
+      lower.endsWith(".opus") ||
+      lower.endsWith(".flac")
   }
 
   private fun isLikelyCallRecordingPath(pathOrName: String): Boolean {

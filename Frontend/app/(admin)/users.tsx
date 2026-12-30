@@ -180,11 +180,10 @@ export default function UsersScreen() {
         return;
       }
 
-      if (isSubAppUnderMaintenance(appId) && !((appId === "security" || appId === "hrms") && isAdmin)) {
-        if (isSubAppUnderMaintenance(appId) && !(appId === "security" && isAdmin)) {
-          safePush(getMaintenanceRoute(appId));
-          return;
-        }
+      if (isSubAppUnderMaintenance(appId) && !(appId === "security" && isAdmin)) {
+        safePush(getMaintenanceRoute(appId));
+        return;
+      }
 
         const metricMapping: Record<string, "staff" | "calls" | "customers" | "leaves"> = {
           security: "staff",

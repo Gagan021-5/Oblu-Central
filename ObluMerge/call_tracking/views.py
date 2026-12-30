@@ -354,11 +354,13 @@ class CallRecordingStreamView(APIView):
         ext_map = {
             ".mp3": "audio/mpeg",
             ".amr": "audio/amr",
+            ".awb": "audio/amr-wb",
             ".3gp": "audio/3gpp",
             ".aac": "audio/aac",
             ".ogg": "audio/ogg",
             ".opus": "audio/ogg",
             ".wav": "audio/wav",
+            ".flac": "audio/flac",
             ".m4a": "audio/mp4",
             ".mp4": "audio/mp4",
         }
