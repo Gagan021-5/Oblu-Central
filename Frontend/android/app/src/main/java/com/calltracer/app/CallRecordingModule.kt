@@ -184,6 +184,9 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
   }
 
   private fun hasAudioPermission(): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+      return true
+    }
     val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -191,6 +194,54 @@ class CallRecordingModule(private val reactContext: ReactApplicationContext) :
     }
     return ContextCompat.checkSelfPermission(reactContext, perm) ==
       PackageManager.PERMISSION_GRANTED
+  }
+
+  @ReactMethod
+  fun hasAllFilesAccess(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        promise.resolve(Environment.isExternalStorageManager())
+      } else {
+        promise.resolve(true)
+      }
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun openAllFilesAccessSettings(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+          data = Uri.parse("package:${reactContext.packageName}")
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        reactContext.startActivity(intent)
+        promise.resolve(true)
+        return
+      }
+      promise.resolve(true)
+    } catch (_: Exception) {
+      try {
+        val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        reactContext.startActivity(fallback)
+        promise.resolve(true)
+      } catch (_: Exception) {
+        try {
+          val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${reactContext.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          reactContext.startActivity(appInfo)
+          promise.resolve(true)
+        } catch (_: Exception) {
+          promise.resolve(false)
+        }
+      }
+    }
   }
 
   private fun guessMimeType(name: String): String {

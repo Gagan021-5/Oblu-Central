@@ -44,7 +44,7 @@ import { CustomerCard } from "@/components/employee/CustomerCard";
 import { LeadCard } from "@/components/employee/LeadCard";
 import { fetchDashboardStatsApi, fetchCustomersFromApi, DashboardStats } from "@/services/customerService";
 import { fetchLeadsFromApi } from "@/services/leadService";
-import { ensureCallAndAudioPermissions } from "@/services/callLogSync";
+import { ensureCallAndAudioPermissions, syncCallLogs } from "@/services/callLogSync";
 import { registerBackgroundSync } from "@/services/backgroundSync";
 import { Customer } from "@/data/customerTypes";
 import { Lead } from "@/data/mockLeads";
@@ -158,6 +158,8 @@ export default function EmployeeHomeScreen() {
     const [userProfile, setUserProfile] = useState<UserPermissionProfile | null>(null);
     const [waPermModalVisible, setWaPermModalVisible] = useState(false);
     const waPermCheckedRef = useRef(false);
+    const [allFilesModalVisible, setAllFilesModalVisible] = useState(false);
+    const allFilesCheckedRef = useRef(false);
 
     useEffect(() => {
       if (Platform.OS !== "android" || !waPermModalVisible) return;
@@ -168,6 +170,16 @@ export default function EmployeeHomeScreen() {
               if (enabled) {
                 setWaPermModalVisible(false);
                 NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.().catch?.(() => { });
+                if (Number(Platform.Version) >= 30 && !allFilesCheckedRef.current) {
+                  allFilesCheckedRef.current = true;
+                  NativeModules.CallRecordingScanner?.hasAllFilesAccess?.()
+                    .then((hasAll: boolean) => {
+                      if (!hasAll) {
+                        setAllFilesModalVisible(true);
+                      }
+                    })
+                    .catch(() => { });
+                }
               }
             })
             .catch(() => { });
@@ -175,6 +187,23 @@ export default function EmployeeHomeScreen() {
       });
       return () => sub.remove();
     }, [waPermModalVisible]);
+
+    useEffect(() => {
+      if (Platform.OS !== "android" || !allFilesModalVisible) return;
+      const sub = AppState.addEventListener("change", (nextState) => {
+        if (nextState === "active") {
+          NativeModules.CallRecordingScanner?.hasAllFilesAccess?.()
+            .then((granted: boolean) => {
+              if (granted) {
+                setAllFilesModalVisible(false);
+                syncCallLogs().catch(() => { });
+              }
+            })
+            .catch(() => { });
+        }
+      });
+      return () => sub.remove();
+    }, [allFilesModalVisible]);
     const [stats, setStats] = useState<DashboardStats | null>(null);
     const [statsLoading, setStatsLoading] = useState(true);
     const [hrmsLoading, setHrmsLoading] = useState(true);
@@ -337,6 +366,30 @@ export default function EmployeeHomeScreen() {
                     setWaPermModalVisible(true);
                   } else {
                     NativeModules.CallRecordingScanner?.syncWhatsAppLogsNow?.().catch?.(() => { });
+                    if (Number(Platform.Version) >= 30 && !allFilesCheckedRef.current) {
+                      allFilesCheckedRef.current = true;
+                      NativeModules.CallRecordingScanner?.hasAllFilesAccess?.()
+                        .then((hasAll: boolean) => {
+                          if (!hasAll) {
+                            setAllFilesModalVisible(true);
+                          }
+                        })
+                        .catch(() => { });
+                    }
+                  }
+                })
+                .catch(() => { });
+            } else if (
+              Platform.OS === "android" &&
+              Number(Platform.Version) >= 30 &&
+              !isAdminUser(user, data) &&
+              !allFilesCheckedRef.current
+            ) {
+              allFilesCheckedRef.current = true;
+              NativeModules.CallRecordingScanner?.hasAllFilesAccess?.()
+                .then((hasAll: boolean) => {
+                  if (!hasAll) {
+                    setAllFilesModalVisible(true);
                   }
                 })
                 .catch(() => { });
@@ -2267,6 +2320,91 @@ export default function EmployeeHomeScreen() {
                 >
                   <Text style={{ fontFamily: Typography.bold, fontSize: 13, color: "#FFFFFF" }}>
                     Allow Access
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        {/* One-time All Files Access Prompt for MIUI/HyperOS Dialer Recordings */}
+        <Modal
+          visible={allFilesModalVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setAllFilesModalVisible(false)}
+        >
+          <View style={[styles.modalBackdrop, { backgroundColor: "rgba(0,0,0,0.52)", justifyContent: "center", padding: 20 }]}>
+            <View
+              style={{
+                backgroundColor: t.surface,
+                borderRadius: Radius.xl,
+                borderWidth: 1,
+                borderColor: t.border,
+                padding: 20,
+                gap: 12,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                <View
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 14,
+                    backgroundColor: t.primarySurface,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="folder-open-outline" size={24} color={t.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontFamily: Typography.headingSemi, fontSize: 16, color: t.text }}>
+                    Enable Call Recording Folder Access
+                  </Text>
+                  <Text style={{ fontFamily: Typography.regular, fontSize: 12, color: t.textSecondary, marginTop: 2 }}>
+                    Required on Xiaomi / Redmi / HyperOS phones
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={{ fontFamily: Typography.regular, fontSize: 13.5, lineHeight: 20, color: t.textSecondary }}>
+                On Redmi / Xiaomi phones, built-in call recordings are stored in a hidden MIUI folder (MIUI/sound_recorder/call_rec). Allow &quot;All files access&quot; for Oblu so your recorded calls sync automatically.
+              </Text>
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() => setAllFilesModalVisible(false)}
+                  style={{
+                    flex: 0.9,
+                    paddingVertical: 11,
+                    borderRadius: Radius.md,
+                    borderWidth: 1,
+                    borderColor: t.border,
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ fontFamily: Typography.semiBold, fontSize: 13, color: t.textSecondary }}>
+                    Later
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    NativeModules.CallRecordingScanner?.openAllFilesAccessSettings?.().catch?.(() => { });
+                  }}
+                  style={{
+                    flex: 1.4,
+                    paddingVertical: 11,
+                    borderRadius: Radius.md,
+                    backgroundColor: t.primary,
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ fontFamily: Typography.bold, fontSize: 13, color: "#FFFFFF" }}>
+                    Allow All Files
                   </Text>
                 </TouchableOpacity>
               </View>

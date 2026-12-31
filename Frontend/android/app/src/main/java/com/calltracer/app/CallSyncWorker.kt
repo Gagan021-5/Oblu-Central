@@ -572,6 +572,34 @@ class CallSyncWorker(
     }
   }
 
+  private fun hasAudioReadAccess(): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+      return true
+    }
+    val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+      Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    return ContextCompat.checkSelfPermission(appContext, audioPerm) == PackageManager.PERMISSION_GRANTED
+  }
+
+  private fun guessMimeType(name: String): String {
+    val lower = name.lowercase()
+    return when {
+      lower.endsWith(".m4a") || lower.endsWith(".mp4") -> "audio/mp4"
+      lower.endsWith(".mp3") -> "audio/mpeg"
+      lower.endsWith(".amr") -> "audio/amr"
+      lower.endsWith(".awb") -> "audio/amr-wb"
+      lower.endsWith(".wav") -> "audio/wav"
+      lower.endsWith(".aac") -> "audio/aac"
+      lower.endsWith(".ogg") || lower.endsWith(".opus") -> "audio/ogg"
+      lower.endsWith(".3gp") -> "audio/3gpp"
+      lower.endsWith(".flac") -> "audio/flac"
+      else -> "audio/mp4"
+    }
+  }
+
   private fun findMatchingDialerRecording(
     callStartMs: Long,
     callEndMs: Long,
@@ -582,12 +610,7 @@ class CallSyncWorker(
     val windowEndMs = callEndMs + 5 * 60 * 1000L
     val digits = phoneNumber.filter { it.isDigit() }
     val tailDigits = if (digits.length >= 7) digits.takeLast(7) else ""
-    val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      Manifest.permission.READ_MEDIA_AUDIO
-    } else {
-      Manifest.permission.READ_EXTERNAL_STORAGE
-    }
-    if (ContextCompat.checkSelfPermission(appContext, audioPerm) != PackageManager.PERMISSION_GRANTED) {
+    if (!hasAudioReadAccess()) {
       return null
     }
 
@@ -720,7 +743,7 @@ class CallSyncWorker(
       }.thenBy { minOf(kotlin.math.abs(it.lastModified() - callEndMs), kotlin.math.abs(it.lastModified() - callStartMs)) }
     )
     if (match != null) {
-      return Triple(Uri.fromFile(match), match.name, "audio/mp4")
+      return Triple(Uri.fromFile(match), match.name, guessMimeType(match.name))
     }
     return null
   }
