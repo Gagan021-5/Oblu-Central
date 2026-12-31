@@ -468,8 +468,112 @@
       gap: 16px;
     }
 
+    .analytics-grid > * {
+      min-width: 0;
+    }
+
     .chart-box {
       padding: 18px;
+    }
+
+    .chart-stage {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      width: 100%;
+    }
+
+    .chart-yaxis {
+      flex: 0 0 42px;
+      user-select: none;
+    }
+
+    .chart-scroll {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      cursor: grab;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .chart-scroll.dragging {
+      cursor: grabbing;
+      user-select: none;
+    }
+
+    .chart-slider-wrap {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      margin-top: 10px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+    }
+
+    .chart-slider-wrap.visible {
+      display: flex;
+    }
+
+    .chart-slider-label {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .chart-slider {
+      flex: 1;
+      height: 6px;
+      appearance: none;
+      -webkit-appearance: none;
+      background: var(--border);
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .chart-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: 2px solid var(--surface);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+    }
+
+    .chart-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: 2px solid var(--surface);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+
+    .chart-tooltip.show {
+      opacity: 1;
     }
 
     .chart-meta {
@@ -688,7 +792,12 @@
             <span id="chartRangePill" class="user-pill">Today</span>
           </div>
           <div class="chart-box">
-            <div id="chartSvgWrap" style="width: 100%; overflow-x: auto;"></div>
+            <div id="chartSvgWrap"></div>
+            <div id="chartSliderWrap" class="chart-slider-wrap">
+              <span class="chart-slider-label">Slide timeline</span>
+              <input id="chartSlider" class="chart-slider" type="range" min="0" max="100" value="100" aria-label="Scroll daily call volume chart" />
+              <span id="chartWindowPill" class="chart-slider-label"></span>
+            </div>
             <div class="chart-meta">
               <span>Peak: <strong id="chartPeak">-</strong></span>
               <span>Daily Avg: <strong id="chartAvg">-</strong></span>
@@ -723,6 +832,7 @@
     let scope = HAS_TEAM ? "team" : "me";
     let sourceFilter = "all";
     let preset = "today";
+    let lastAnalyticsPayload = null;
     let callType = "all";
     let page = 1;
     let totalPages = 1;
@@ -761,6 +871,9 @@
       document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
       document.getElementById("viewTimeline").style.display = tab === "timeline" ? "block" : "none";
       document.getElementById("viewAnalytics").style.display = tab === "analytics" ? "block" : "none";
+      if (tab === "analytics" && lastAnalyticsPayload) {
+        renderAnalytics(lastAnalyticsPayload.d, lastAnalyticsPayload.range);
+      }
     }
 
     function getDateRange() {
@@ -885,6 +998,7 @@
     }
 
     function renderAnalytics(d, range) {
+      lastAnalyticsPayload = { d, range };
       document.getElementById("chartRangePill").textContent = range.label;
       const total = Number(d.total_calls || 0);
       const inc = Number(d.calls_by_type?.incoming || 0);
@@ -938,14 +1052,21 @@
 
       const vals = pts.map(p => p.val);
       const maxVal = Math.max(...vals, 1);
+      const midVal = Math.round(maxVal / 2);
       const sum = vals.reduce((a, b) => a + b, 0);
       const peakIdx = vals.indexOf(Math.max(...vals));
       document.getElementById("chartPeak").textContent = `${Math.max(...vals)} (${pts[peakIdx]?.label || "-"})`;
       document.getElementById("chartAvg").textContent = (sum / pts.length).toFixed(1);
 
-      const W = Math.max(620, pts.length * 36);
-      const H = 210;
-      const padL = 36, padR = 18, padT = 18, padB = 30;
+      const wrap = document.getElementById("chartSvgWrap");
+      const sliderWrap = document.getElementById("chartSliderWrap");
+      const slider = document.getElementById("chartSlider");
+      const windowPill = document.getElementById("chartWindowPill");
+      const availW = Math.max((wrap.clientWidth || 720) - 42, 320);
+      const perPointW = pts.length > 14 ? 44 : 0;
+      const W = pts.length > 14 ? Math.max(availW, pts.length * perPointW) : availW;
+      const H = 240;
+      const padL = 16, padR = 20, padT = 22, padB = 32;
       const cw = W - padL - padR, ch = H - padT - padB;
       const coords = pts.map((p, i) => {
         const x = pts.length === 1 ? padL + cw / 2 : padL + (i / (pts.length - 1)) * cw;
@@ -954,28 +1075,92 @@
       });
       const poly = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
       const area = `${coords[0].x.toFixed(1)},${padT + ch} ${poly} ${coords[coords.length - 1].x.toFixed(1)},${padT + ch}`;
-      const step = pts.length > 14 ? Math.ceil(pts.length / 10) : 1;
+      const labelStep = pts.length > 14 ? 1 : 1;
 
-      document.getElementById("chartSvgWrap").innerHTML = `
-        <svg width="100%" viewBox="0 0 ${W} ${H}" style="min-width:${Math.min(W, 620)}px;display:block;">
-          <defs>
-            <linearGradient id="obluArea" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#00a879" stop-opacity="0.32" />
-              <stop offset="100%" stop-color="#00a879" stop-opacity="0.02" />
-            </linearGradient>
-          </defs>
-          <line x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" stroke="var(--border)" />
-          <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="4 4" />
-          <text x="4" y="${padT + 4}" fill="var(--muted)" font-size="10">${maxVal}</text>
-          <text x="4" y="${padT + ch}" fill="var(--muted)" font-size="10">0</text>
-          <polygon points="${area}" fill="url(#obluArea)" />
-          <polyline fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${poly}" />
-          ${coords.map((c, idx) => `
-            <circle cx="${c.x}" cy="${c.y}" r="3.5" fill="var(--primary)"><title>${c.label}: ${c.val} calls</title></circle>
-            ${(idx % step === 0 || idx === coords.length - 1) ? `<text x="${c.x}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="10">${c.label}</text>` : ""}
-          `).join("")}
-        </svg>
+      wrap.innerHTML = `
+        <div class="chart-stage">
+          <svg class="chart-yaxis" width="42" height="${H}" viewBox="0 0 42 ${H}">
+            <text x="36" y="${padT + 4}" text-anchor="end" fill="var(--muted)" font-size="11">${maxVal}</text>
+            <text x="36" y="${padT + ch / 2 + 4}" text-anchor="end" fill="var(--muted)" font-size="11">${midVal}</text>
+            <text x="36" y="${padT + ch + 4}" text-anchor="end" fill="var(--muted)" font-size="11">0</text>
+          </svg>
+          <div class="chart-scroll" id="chartScrollPane">
+            <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block;">
+              <defs>
+                <linearGradient id="obluArea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#00a879" stop-opacity="0.32" />
+                  <stop offset="100%" stop-color="#00a879" stop-opacity="0.02" />
+                </linearGradient>
+              </defs>
+              <line x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" stroke="var(--border)" />
+              <line x1="${padL}" y1="${padT + ch / 2}" x2="${W - padR}" y2="${padT + ch / 2}" stroke="var(--border)" stroke-dasharray="4 4" opacity="0.7" />
+              <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="4 4" />
+              <polygon points="${area}" fill="url(#obluArea)" />
+              <polyline fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${poly}" />
+              ${coords.map((c, idx) => `
+                <circle class="chart-pt" data-label="${c.label}" data-val="${c.val}" cx="${c.x}" cy="${c.y}" r="${idx === peakIdx && c.val > 0 ? 5 : 3.5}" fill="var(--primary)" style="cursor:pointer;"><title>${c.label}: ${c.val} calls</title></circle>
+                ${(idx % labelStep === 0 || idx === coords.length - 1) ? `<text x="${c.x}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="11">${c.label}</text>` : ""}
+              `).join("")}
+            </svg>
+          </div>
+          <div id="chartTooltip" class="chart-tooltip"></div>
+        </div>
       `;
+
+      const scrollPane = document.getElementById("chartScrollPane");
+      const tooltip = document.getElementById("chartTooltip");
+      if (scrollPane && tooltip) {
+        scrollPane.querySelectorAll(".chart-pt").forEach(ptEl => {
+          ptEl.addEventListener("mouseenter", () => {
+            tooltip.textContent = `${ptEl.dataset.label}: ${ptEl.dataset.val} calls`;
+            tooltip.classList.add("show");
+          });
+          ptEl.addEventListener("mouseleave", () => {
+            tooltip.classList.remove("show");
+          });
+        });
+
+        let dragging = false;
+        let dragStartX = 0;
+        let dragScrollLeft = 0;
+        const stopDrag = () => {
+          if (!dragging) return;
+          dragging = false;
+          scrollPane.classList.remove("dragging");
+        };
+        scrollPane.addEventListener("mousedown", (e) => {
+          dragging = true;
+          dragStartX = e.pageX - scrollPane.getBoundingClientRect().left;
+          dragScrollLeft = scrollPane.scrollLeft;
+          scrollPane.classList.add("dragging");
+        });
+        scrollPane.addEventListener("mouseup", stopDrag);
+        scrollPane.addEventListener("mouseleave", stopDrag);
+        scrollPane.addEventListener("mousemove", (e) => {
+          if (!dragging) return;
+          e.preventDefault();
+          const x = e.pageX - scrollPane.getBoundingClientRect().left;
+          scrollPane.scrollLeft = dragScrollLeft - (x - dragStartX);
+        });
+
+        const maxScroll = Math.max(0, W - availW);
+        if (maxScroll > 12) {
+          sliderWrap.classList.add("visible");
+          slider.max = String(Math.round(maxScroll));
+          scrollPane.scrollLeft = maxScroll;
+          slider.value = slider.max;
+          windowPill.textContent = `${pts.length} days`;
+          slider.oninput = () => {
+            scrollPane.scrollLeft = Number(slider.value || 0);
+          };
+          scrollPane.addEventListener("scroll", () => {
+            slider.value = String(Math.round(scrollPane.scrollLeft));
+          }, { passive: true });
+        } else {
+          sliderWrap.classList.remove("visible");
+          windowPill.textContent = "";
+        }
+      }
     }
 
     async function loadStats() {
